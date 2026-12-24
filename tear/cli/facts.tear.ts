@@ -53,6 +53,9 @@ const REFUSAL = {
 
 /** Inference's words for a tier that may spend nothing more today. */
 const REFUSED = "tier stavka/heavy reached its daily spend cap of 5 USD";
+/** Its words when the cap is not reached yet, and the calls on their way can reach it. */
+const HELD =
+  "tier stavka/heavy can reach its daily spend cap of 5 USD with the calls being made now; ask again when they have ended";
 
 /** As many commands as a session lists, newest first; the place of the last is told apart from them. */
 const FULL = Array.from({ length: 200 }, (_, at) => ({ command_id: `c3-${240 - at}` }));
@@ -138,9 +141,47 @@ const CASES: Readonly<Record<string, Case>> = {
   },
   "a debrief the cap refused": {
     args: ["session", "debrief", ...ONE],
-    told: answer(`${S}/debrief`, { without_model: "model_failed", model_error: REFUSED }),
-    says: [REFUSED],
-    never: ["was asked"],
+    told: answer(`${S}/debrief`, {
+      without_model: "model_failed",
+      model_error: REFUSED,
+      model_limit: { reason: "spend_cap", reset_at_ms: 1_700_006_400_000 },
+    }),
+    says: [
+      REFUSED,
+      "stavka session rewrite",
+      "rewrite is refused the same way",
+      "not used up",
+      "higher cap",
+      "Models page",
+      "00:00 UTC",
+    ],
+    never: ["was asked", "calls being made now"],
+  },
+  "a debrief refused while other calls hold the cap": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, {
+      without_model: "model_failed",
+      model_error: HELD,
+      model_limit: { reason: "spend_cap", reset_at_ms: null },
+    }),
+    says: [HELD, "rewrite is refused the same way", "not used up", "higher cap"],
+    never: ["was asked", "00:00 UTC"],
+  },
+  "a debrief the provider's outage left without a model": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, { without_model: "model_failed", model_error: "Internal error" }),
+    says: ["did not write it: Internal error", "stavka session rewrite"],
+    never: ["was asked", "spend cap", "higher cap"],
+  },
+  "a debrief a rate limit stopped": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, {
+      without_model: "model_failed",
+      model_error: "rate limited",
+      model_limit: { reason: "rate_limit", reset_at_ms: null },
+    }),
+    says: ["did not write it: rate limited"],
+    never: ["spend cap", "higher cap"],
   },
   "a grant that ran out": {
     args: ["session", "show", ...ONE],

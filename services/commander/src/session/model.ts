@@ -1,4 +1,11 @@
-import { AiGrant, DebriefCause, DebriefWithoutModel, Match, Refusal } from "@stavka/commander-api";
+import {
+  AiGrant,
+  DebriefCause,
+  DebriefModelLimit,
+  DebriefWithoutModel,
+  Match,
+  Refusal,
+} from "@stavka/commander-api";
 import {
   type Command,
   CommanderMode,
@@ -455,6 +462,8 @@ export const DebriefDoc = Schema.Struct({
   without_model: Schema.optionalKey(DebriefWithoutModel),
   /** What inference answered when the model did not write it. */
   model_error: Schema.optionalKey(Schema.String),
+  /** The limit inference answered with, when that is why the model did not write it. */
+  model_limit: Schema.optionalKey(DebriefModelLimit),
   /** The owner's one authorization to have the model write a model-less debrief again. */
   rewrite: Schema.optionalKey(Schema.Struct({ requested_by: Schema.String, at_ms: Nat })),
 });

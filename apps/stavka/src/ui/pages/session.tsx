@@ -66,6 +66,7 @@ import {
   playerHold,
   playersLine,
   REWRITE_TEXT,
+  rewriteAtCapText,
   squadControl,
   timelineGapText,
   triggerText,
@@ -386,6 +387,7 @@ function DebriefBar(props: {
   );
   const cause = debriefCauseText(debrief, props.match !== undefined);
   const rewritable = epoch !== undefined && model === null && debrief.rewritable === true;
+  const atCap = rewriteAtCapText(debrief);
   const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export${epoch === undefined ? "" : `?mission_epoch=${epoch}`}`;
   return (
     <>
@@ -399,6 +401,7 @@ function DebriefBar(props: {
             <span className="mt-1 block">
               {none ? "" : "The model can rewrite it. "}
               {REWRITE_TEXT}
+              {atCap === null ? "" : ` ${atCap}`}
             </span>
           ) : null}
         </span>
