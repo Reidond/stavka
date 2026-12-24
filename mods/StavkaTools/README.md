@@ -619,6 +619,16 @@ would carry them. It checks that:
 - the label of a site says whether a base there brings its control point into
   radio reach, by the distance between the two (993 m at most, since the game's
   base stands up to 7 m from the site);
+- a site given up after a failed build, and those beside it, are not offered while
+  there is another, however long ago it was; shorter steps are looked at before
+  it is back; it is back when no other is left and its time is over, twice as
+  late after the second failure, and at once for a new base, except where
+  supplies were lost. The run says of every site that a build there failed, and
+  sets the times itself;
+- when the truck source (a stand-in) finds no way to any site, they are offered
+  all the same;
+- what each end of a delivery or a build says against its site: nothing, enough
+  the second time, or enough;
 - the label of a site that leads to such a base says so, and after one and two
   failed builds the labels of the sites toward that base say how many failed,
   and no others do.

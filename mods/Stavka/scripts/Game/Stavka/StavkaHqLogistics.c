@@ -141,6 +141,8 @@ class StavkaHqDelivery
   int replans;
   // paused: the stage to pick up again when Stavka is back in control.
   string resume;
+  // It was stopped on the drive to the site, or there.
+  bool haltedLate;
   // Seconds spent paused, or halted while Stavka is in control.
   float idle;
   // Exactly the agents this delivery kept off the AI's maximum LOD, once each.
@@ -978,6 +980,29 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (!delivery.leased || !delivery.group) return;
     groups = 1;
     membersAlive = AliveMembers(delivery.group);
+  }
+
+  override void Doubt(vector placePos)
+  {
+    StavkaHqSiteWay way = SiteWay(placePos);
+    if (way && way.state < 0) way.state = 2;
+  }
+
+  override float LastLeg(string faction, string taskId)
+  {
+    StavkaHqDelivery delivery = m_Deliveries.Get(Key(faction, taskId));
+    if (!delivery || !Late(delivery)) return -1;
+    if (!delivery.truck) return 0;
+    return vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.placePos);
+  }
+
+  // On the drive to the site, or there.
+  protected static bool Late(StavkaHqDelivery delivery)
+  {
+    string at = delivery.stage;
+    if (at == "halted") return delivery.haltedLate;
+    if (at == "paused") at = delivery.resume;
+    return at == "to_site" || at == "offered";
   }
 
   // Construction asks this right before placing the HQ from the truck.
@@ -3076,6 +3101,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // match as no evidence. Nothing is reported from here, so a player's
     // takeover stays the player's.
     if (was == "loading") CloseLoad(delivery, "cut_short");
+    delivery.haltedLate = Late(delivery);
     delivery.stage = "halted";
     delivery.idle = 0;
     if (delivery.truck) m_Left.Set(delivery.truck, delivery.truck.GetOrigin());
