@@ -270,8 +270,8 @@ class StavkaJoinSmoke
     Go(2, 5);
   }
 
-  // The nearest places for a pair, apart from each other and from every base:
-  // one for each, and one for the squad of four.
+  // The nearest places for a pair, apart from each other and from every base,
+  // where the bridge raises squads: one for each, and one for the squad of four.
   void FindSpots(vector home)
   {
     for (float away = 400; away <= 2000; away += 100)
@@ -279,7 +279,7 @@ class StavkaJoinSmoke
       for (int turn = 0; turn < 360; turn += 10)
       {
         vector place = Ground(home + Vector(Math.Sin(turn * Math.DEG2RAD), 0, Math.Cos(turn * Math.DEG2RAD)) * away);
-        if (!Apart(place) || !Open(place)) continue;
+        if (!Apart(place) || !bridge.registry.HeldAt(place) || !bridge.registry.HeldAt(place + inland * APART) || !Open(place)) continue;
         spots.Insert(place);
         if (spots.Count() > pairs.Count()) return;
       }
