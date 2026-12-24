@@ -60,11 +60,13 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { game, over, late, unsent, written } = w.state;
     if (game.acked === null) return [choice<Act>({ op: "tick" })];
     if (!over) return [choice<Act>({ op: "end" })];
-    if (unsent === "asked") return [choice<Act>({ op: "wait" })];
     const writing = w.calls.filter((call) => tierOf(call) === "heavy");
     if (writing.length > 0)
       return writing.map(({ id: call }) => choice<Act>({ op: "answer", call }));
     if (written) return [];
+    // Its call waits for the alarm, or is on its way to the provider.
+    const shown = w.snapshots.stavka.debrief as Shown | null;
+    if (unsent === "asked" || shown?.status === "writing") return [choice<Act>({ op: "wait" })];
     return [
       choice<Act>({ op: "rewrite" }),
       ...(late || unsent !== "no" ? [] : [choice<Act>({ op: "late" }, 3)]),
@@ -96,7 +98,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           body: { mission_epoch: state.game.epoch },
         });
       case "wait":
-        state.unsent = "waited";
+        if (state.unsent === "asked") state.unsent = "waited";
         return send({ as: "wait", ms: WAIT_MS });
       case "answer":
         state.written = true;

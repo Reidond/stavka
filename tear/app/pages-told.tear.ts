@@ -448,8 +448,19 @@ const CASES: Readonly<Record<string, Case>> = {
     },
   ),
   "a debrief by the model": debrief(
-    { model: "anthropic/claude-x-1", without_model: undefined },
+    { model: "anthropic/claude-x-1", without_model: undefined, rewritable: false },
     { says: ["Written by the model anthropic/claude-x-1"], withholds: ["Rewrite the debrief"] },
+  ),
+  // The Commander offers this one although a model wrote it: the game reported after it.
+  "an interim debrief by the model that the match outlived": debrief(
+    { model: "anthropic/claude-x-1", without_model: undefined, cause: "timed_out" },
+    {
+      says: [
+        "Written by the model anthropic/claude-x-1",
+        "The match went on after this interim debrief was written",
+      ],
+      offers: ["Rewrite the debrief with the model"],
+    },
   ),
   "a debrief that gets written": {
     path: WAR_ROOM,
