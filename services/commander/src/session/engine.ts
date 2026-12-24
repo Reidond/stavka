@@ -2695,12 +2695,14 @@ export const makeSessionEngine = Effect.gen(function* () {
         return;
       }
       // The model could not write it; the log itself is kept as the text. A
-      // rewrite that inference refused before any provider call was not the
-      // owner's one call: it may be asked for again.
+      // rewrite that no model answered was not the owner's one call and may
+      // be asked for again: inference refused it before any provider call, or
+      // a limit answered it (the tier's spend cap, the provider's own rate or
+      // usage limit).
       const { rewrite: _rewrite, ...kept } = doc;
+      const unanswered = result.status === "limited" || refusedBeforeProvider(result);
       // What an earlier call was limited by says nothing of this one.
-      const { model_limit: _limit, ...failed } =
-        job.rewrite === true && refusedBeforeProvider(result) ? kept : doc;
+      const { model_limit: _limit, ...failed } = job.rewrite === true && unanswered ? kept : doc;
       yield* repo.saveDebrief({
         ...failed,
         status: "failed",
@@ -4300,7 +4302,10 @@ export const makeSessionEngine = Effect.gen(function* () {
     }
     for (const writing of yield* repo.listWritingDebriefs) {
       if (now - writing.started_at_ms <= settings.debriefDeadlineMs + 60_000) continue;
-      const { model_limit: _limit, ...debrief } = writing;
+      // A debrief that has the owner's rewrite and is being written is that
+      // rewrite (`notRewritable`). Its call was lost with the object, in a
+      // deployment or a move, and answered nobody: it may be asked for again.
+      const { model_limit: _limit, rewrite: _rewrite, ...debrief } = writing;
       yield* repo.saveDebrief({
         ...debrief,
         status: "failed",

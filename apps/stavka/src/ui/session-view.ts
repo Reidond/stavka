@@ -1397,9 +1397,14 @@ export const debriefWriterText = (
   }
 };
 
-/** What the owner authorizes by having the model write or rewrite a debrief. */
+/**
+ * What the owner authorizes by having the model write or rewrite a debrief. A
+ * call that a limit answered (the tier's spend cap, the provider's rate or
+ * usage limit) or that the Commander lost in a restart leaves the offer
+ * (`rewritable`); any other answer uses it up.
+ */
 export const REWRITE_TEXT =
-  "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once.";
+  "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once: a call that a limit refused, or that no result came back from, does not count.";
 
 /**
  * How long calls that were being made when a debrief was refused can still hold

@@ -698,7 +698,15 @@ decision, 2026-12-23.* What was decided:
 debrief describes. A grant the owner revoked, or one whose budget is spent,
 gives no model; an interim debrief still needs a live grant. A debrief written
 without a model says why, and the owner may have the model rewrite it once: that
-click authorizes one heavy call outside any grant. *Away decision, 2026-12-10.*
+click authorizes one heavy call outside any grant. A call that no model
+answered does not use that one rewrite up, and the offer stays: one that
+inference refused before any provider (the tier's daily spend cap, a tier
+without a saved model or a price), one that the provider's own limit answered
+(its rate limit, an account without balance), and one that was lost because the
+Commander restarted while the model wrote, as in a deployment. Each new try is
+a new click of the owner. Anything else uses it up: a debrief, an answer that
+is none, a provider that fails, a rejected key, a call that ran out of time.
+*Away decision, 2026-12-10.*
 Before it, a debrief due after the expiry was written without a model and could
 not be replaced for the epoch. A debrief the daily spend cap of `stavka/heavy`
 refused says beside that offer that the rewrite is refused the same way, and

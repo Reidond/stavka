@@ -464,7 +464,11 @@ export const DebriefDoc = Schema.Struct({
   model_error: Schema.optionalKey(Schema.String),
   /** The limit inference answered with, when that is why the model did not write it. */
   model_limit: Schema.optionalKey(DebriefModelLimit),
-  /** The owner's one authorization to have the model write a model-less debrief again. */
+  /**
+   * The owner's one authorization to have the model write a model-less debrief
+   * again. Taken away again when no model answered that call: a limit did, or
+   * inference refused it before any provider, or it was lost with the object.
+   */
   rewrite: Schema.optionalKey(Schema.Struct({ requested_by: Schema.String, at_ms: Nat })),
 });
 export type DebriefDoc = typeof DebriefDoc.Type;
