@@ -2164,16 +2164,10 @@ export const makeSessionEngine = Effect.gen(function* () {
             hq_intent: line === null ? null : { granted_at_ms: job.charge, line },
           };
           // And what they read after the match: its first plan and its last.
-          if (line !== null) {
-            state.tactical = {
-              ...state.tactical,
-              seat_story: storyAfterPlan(
-                state.tactical.seat_story,
-                output.intent,
-                seatGround(state),
-              ),
-            };
-          }
+          state.tactical = {
+            ...state.tactical,
+            seat_story: storyAfterPlan(state.tactical.seat_story, output.intent, seatGround(state)),
+          };
         }
         yield* repo.saveDecision({
           ...base,

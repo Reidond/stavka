@@ -223,8 +223,11 @@ do now, in its own words, for the faction's own players.
   `.,;:!?'"()/+-`, with no space at either end. So nothing in it is markup, a
   format parameter or a string-table key to the game's text widgets. The
   Commander writes accents, curly quotes and dashes as ASCII, puts a space for
-  anything else, and cuts a longer line at a word with `...`. The addon checks it
+  any other sign, and cuts a longer line at a word with `...`. The addon checks it
   again and shows none of a line that breaks the rule; the answer still counts.
+- An intent with a letter or a digit that has no ASCII form, such as one in
+  another script, has no line: the key is missing until the next decision, and
+  the intent before it is not shown either.
 - An older addon ignores the key; an older Commander never sends it.
 
 It is for one side only. The answer goes to the session's own game process, and
@@ -246,7 +249,9 @@ that is over, for the players of every side, on the game's own end screen.
   side (`It won.`, `It lost.` or `No winner.`) with the number of bases the
   faction's own map showed as held; and `Last plan:` with the intent of the last
   decision, when that is another. A decision whose option was refused does not
-  count. A line that would be longer is cut at a word with `...`.
+  count. A line that would be longer is cut at a word with `...`. A plan that has
+  no `PlayersLine` ("What the seat wants") is left out, and no other plan is
+  named in its place; the line with the result always comes.
 - The bases are counted in every tick the Commander applies from the first
   decision on, not only when the model decides. The second line names a high
   point (`Its high point came after 23 min with 6 bases. It ended with 4.`) when
