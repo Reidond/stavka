@@ -193,6 +193,7 @@ export interface Detail {
     readonly grant: {
       readonly mission_epoch: number;
       readonly request_budget: number;
+      readonly expires_at_ms: number;
       readonly requests_used: number;
       readonly later_missions?: true;
       /** Of a grant for later missions: each one it covered, the owner's switch to rules, and why it stopped. */

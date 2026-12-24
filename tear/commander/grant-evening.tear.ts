@@ -11,6 +11,9 @@
 // - nothing-starts-by-itself: with no grant, after a revoke, once the time is up
 //   and in a mission of another kind, no reply says `llm`; a grant for a
 //   mission that is over is refused.
+// - no-grant-for-nothing: once the mission has ended a grant for it alone is
+//   refused, with the way to the rewrite of its debrief, and the grant that ran
+//   goes on.
 // - the-end-is-told: a grant that did not reach the running mission says why.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
@@ -84,7 +87,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       // The first reply of a mission is what tells the game of the grant.
       choice<Act>({ op: "tick" }, w.state.game.acked === null ? 30 : 2),
       choice<Act>({ op: "grant", later: true, lasts: LONG }, held ? 1 : 6),
-      choice<Act>({ op: "grant", later: false, lasts: LONG }, held ? 1 : 2),
+      choice<Act>({ op: "grant", later: false, lasts: LONG }, over ? 6 : held ? 1 : 2),
       ...(held ? [] : [choice<Act>({ op: "grant", later: true, lasts: SHORT }, 2)]),
       ...(w.state.game.epoch > 1 ? [choice<Act>({ op: "late-grant" })] : []),
       choice<Act>({ op: "start", native }, permission === null ? 1 : 6),
@@ -166,6 +169,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (call.as === "operator") {
       if (isGrantCall(call)) {
         const named = call.body?.["mission_epoch"];
+        if (named === game.epoch && state.over && call.body?.["later_missions"] !== true) {
+          assert(
+            answer.status === 400 && JSON.stringify(answer.body).includes("rewritten"),
+            "no-grant-for-nothing",
+            `a grant for the ended mission alone was answered ${answer.status} ${JSON.stringify(answer.body)}`,
+          );
+          return;
+        }
         assert(
           answer.status === (named === game.epoch ? 200 : 409),
           "nothing-starts-by-itself",

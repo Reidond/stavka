@@ -319,10 +319,35 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["in every mission that starts after it"],
     never: ["mission epoch 3 only"],
   }),
+  "a grant while the one of the evening runs": room(
+    { summary: { grant: { later_missions: true } } },
+    ["Renew grant", CONTRACT],
+    {
+      says: ["in every mission that starts after it"],
+      never: ["mission epoch 3 only"],
+      offers: ["This mission only"],
+    },
+  ),
+  "a grant after an evening's that ran out": room({ summary: GRANT_OVER }, ["Renew grant"], {
+    says: ["commands this faction's squads in this mission."],
+    never: ["every later one"],
+  }),
   "a grant after the end on the commander seat": seat(
     { summary: { mission_ended: true, grant: null, mode: "rule" } },
-    ["Grant AI", CONTRACT],
-    { says: ["this grant only pays for the debrief"], never: ["the model only creates"] },
+    ["Grant AI", "Grant"],
+    {
+      says: [],
+      sends: { route: `PUT ${N.slice(4)}/grant`, holds: { later_missions: true } },
+    },
+  ),
+  "what a grant after the end is for": seat(
+    { summary: { mission_ended: true, mode: "rule" } },
+    ["Renew grant", CONTRACT],
+    {
+      says: ["in every later mission", "the grant takes effect in the next one"],
+      never: ["for the debrief", "mission epoch 3 only"],
+      withholds: ["This mission only"],
+    },
   ),
   "a grant on a seat with squads": seat(
     { summary: { hq_squads: true, grant: null, mode: "rule" } },

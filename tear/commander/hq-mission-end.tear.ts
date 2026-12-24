@@ -92,7 +92,13 @@ export default test<Act, State, { stavka: typeof stack }>({
           as: "operator",
           method: "PUT",
           path: "{session}/grant",
-          body: { mission_epoch: EPOCH, request_budget: 4, expires_in_ms: 600_000 },
+          // An ended mission alone is granted nothing (`grant-evening`).
+          body: {
+            mission_epoch: EPOCH,
+            request_budget: 4,
+            expires_in_ms: 600_000,
+            later_missions: true,
+          },
         });
       case "end":
         return send(end(EPOCH));

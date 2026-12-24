@@ -106,6 +106,12 @@ const CASES: Readonly<Record<string, Case>> = {
     exit: 5,
     says: { code: "MISSION_ENDED" },
   },
+  "grant for an ended mission alone": {
+    args: ["session", "grant", ...ONE],
+    told: [{ route: `GET ${S}`, answers: [{ but: { summary: { mission_ended: true } } }] }],
+    exit: 5,
+    says: { code: "MISSION_ENDED" },
+  },
   "a file that cannot be written": {
     args: ["session", "export", ...ONE, "--out", "/no/such/directory/debrief.md"],
     told: [],
