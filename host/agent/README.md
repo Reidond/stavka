@@ -254,12 +254,18 @@ longer for the container, and then records `timeout` and removes it. The
 `STAVKA_CHECK_TIMEOUT_SECONDS` is unset by default; set, it replaces the wait
 of every scenario, with the command's limit 30 s inside it.
 
-`install` copies the build, restarts the container and waits for the bridge
-only while the server is up and the bridge has not stopped. A server that
+`install` copies the build, restarts the container and looks at the server
+every 2 s, waiting for the bridge only while the server is up and the bridge has not stopped. A server that
 refuses to start without its profile, that crashes or ends, or whose bridge
 stopped, ends the wait at once: the host goes back to the build before, or,
 where there is none, the install ends as `installed` with the reason in
 `message`.
+
+A look that Podman does not answer, or not within its 20 s, is no news: the
+next one decides. When the last looks of the wait are lost too, and those of
+the 30 s after it, nobody knows how the build runs. The install then ends as
+`installed`, nothing is restarted again, and `message` says that it is not
+known.
 
 ## The bridge's state
 

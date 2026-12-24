@@ -102,7 +102,9 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   `connected` means it did; `installed` means the server was restarted on the
   build but the bridge did not connect: the wait ran out, or the bridge stopped
   or the server did not stay up, in which cases the wait ends at once and
-  `message` (and the `message` of the recorded `InstallState`) says why.
+  `message` (and the `message` of the recorded `InstallState`) says why. When
+  Podman gave no answer at the end of the wait, `message` says that it is not
+  known, and `server` is what the agent last saw.
   `failed` (agent 0.5.0) means the host went back to the build that ran before,
   because the server crashed or ended by itself on the new one (a build that
   does not compile ends the game with code 0), or its bridge did not connect

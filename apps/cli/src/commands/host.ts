@@ -252,7 +252,7 @@ const installOutcome = (status: string, build: string): Effect.Effect<void, CliF
           status === "failed" ? "INSTALL_FAILED" : "BRIDGE_NOT_CONNECTED",
           status === "failed"
             ? `Build ${build} was not installed.`
-            : `Build ${build} is installed, but the Stavka bridge did not connect.`,
+            : `Build ${build} is installed, but the host did not see its bridge connect.`,
         ),
       );
 
@@ -296,7 +296,7 @@ export const hostInstall = define({
     "Prints the dialog's text and asks for confirmation unless --yes.",
     "Starts the install as the page does, then reads the host every 2 s until it ends, through a network that drops for less than 2 min; --no-follow returns as soon as the host has recorded it.",
     "Stopping the command does not stop the install.",
-    "Exit 0 when the bridge connected; 1 when the build was not installed or the bridge did not connect.",
+    "Exit 0 when the bridge connected; 1 when the build was not installed or the host did not see its bridge connect.",
   ],
   confirms: true,
   config: {

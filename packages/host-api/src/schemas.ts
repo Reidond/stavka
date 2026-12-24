@@ -182,9 +182,10 @@ export const InstallAddonResult = Schema.Struct({
   waited_ms: Natural,
   server: ServerStatus,
   /**
-   * Why the bridge of an `installed` build stopped, or that the server did not
-   * stay up on it; why the host went back from a `failed` one, to which build
-   * and what became of that; absent or `null` otherwise.
+   * Why the bridge of an `installed` build stopped, that the server did not
+   * stay up on it, or that Podman did not answer, so that it is not known; why
+   * the host went back from a `failed` one, to which build and what became of
+   * that; absent or `null` otherwise.
    */
   message: Schema.optionalKey(Schema.NullOr(Message)),
 });

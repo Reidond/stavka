@@ -45,7 +45,7 @@ const ending = ({ build, status, message }: NonNullable<Snap["install"]>): strin
     ? `Build ${build} is installed and the bridge connected`
     : message === null
       ? `Build ${build} is installed, but the bridge has not connected`
-      : `Build ${build} is installed, but the bridge did not connect`;
+      : `Build ${build} is installed, but the host did not see its bridge connect`;
 
 /** Dollars as the page writes them, in its smallest unit: a hundredth of a cent. */
 const units = (dollars: string | undefined): number | undefined =>

@@ -109,9 +109,10 @@ export const installRunning = (waitSeconds: number): string =>
     : `The host copies the build, restarts the server and waits up to ${waitSeconds} s for the Stavka bridge. ${GOES_BACK}`;
 
 /**
- * How an install that has ended is told. With a message the host ended the
- * wait early: the bridge stopped, or the game server did not stay up on the
- * build. The message says which, so the title says only what holds for both.
+ * How an install that has ended is told. With a message the bridge stopped, or
+ * the game server did not stay up on the build or was stopped, which ends the
+ * wait early, or Podman did not answer at the end of it. The message says
+ * which, so the title says only what holds for all of them.
  */
 export const installEnding = (install: {
   readonly build: string;
@@ -144,7 +145,7 @@ export const installEnding = (install: {
       }
     : {
         tone: "error",
-        title: `Build ${build} is installed, but the bridge did not connect`,
+        title: `Build ${build} is installed, but the host did not see its bridge connect`,
         text: message,
       };
 };

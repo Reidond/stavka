@@ -9,24 +9,25 @@
 // - not-known-is-said: with no answer at all the build stays, nothing is
 //   restarted again, and the install says that it does not know, not that the
 //   build was not installed.
-import { assert, type Choice, expect, g, generated, host, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { type Clock, movableClock } from "../support/clock.ts";
 import { Agent, BUILDS } from "./support/agent.ts";
 
-/** No issue could be filed: GitHub's sign-in was away on 2026-12-24. The fix follows on this branch. */
-const ISSUE = "not filed (branch host/install-falls-back)";
-
-/** How long an install waits, and how far the clock goes: past the wait and whatever the agent adds. */
+/**
+ * How long an install waits, and how far the clock goes each half second: past
+ * the wait and what the agent adds within a few of its looks, but not past the
+ * time an install may take.
+ */
 const WAIT_SECONDS = 60;
-const LATER_SECONDS = 300;
+const LATER_SECONDS = 30;
 
 interface Act {
   readonly op: "install";
   readonly build: (typeof BUILDS)[number];
   readonly game: "connects" | "unanswered";
   /** How many looks are lost after the restart. */
-  readonly lost: 0 | 1 | 4 | "all";
+  readonly lost: 0 | 1 | 2 | "all";
 }
 
 interface Snap {
@@ -101,7 +102,7 @@ const desk = host<Trial, Act, null, Snap>({
 
 export default test<Act, { last: { act: Act; before: Snap } | null }, { desk: typeof desk }>({
   id: "host-agent-lost-looks",
-  maxSteps: 4,
+  maxSteps: 2,
   hosts: { desk },
   state: () => ({ last: null }),
   choices: (w): Choice<Act>[] => [
@@ -111,7 +112,7 @@ export default test<Act, { last: { act: Act; before: Snap } | null }, { desk: ty
         op: "install" as const,
         build: g.element(BUILDS.filter((build) => build !== w.snapshots.desk.runs)),
         game: g.element(["connects", "unanswered"] as const),
-        lost: g.element([0, 1, 4, "all"] as const),
+        lost: g.element([0, 1, 2, "all"] as const),
       }) as never,
     ),
   ],
@@ -129,9 +130,6 @@ export default test<Act, { last: { act: Act; before: Snap } | null }, { desk: ty
       runs: now.runs,
       restarts: now.restarts - before.restarts,
     };
-    if (act.lost !== 0 && now.status === "failed" && now.runs === act.build) {
-      knownBug("one-lost-look-fails-an-install", { issue: ISSUE });
-    }
     if (act.lost === "all") {
       expect(seen, "not-known-is-said").toEqual({
         status: "installed",

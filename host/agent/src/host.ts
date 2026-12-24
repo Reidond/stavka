@@ -120,8 +120,13 @@ const DEFAULT_WAIT_SECONDS = 90;
 const SERVER_LOCK = "server";
 const CHECK_LOCK = "check";
 const SERVER_LOCK_TTL_MS = 10 * 60 * 1000;
-/** Around each wait of an install: the copy of the build and Podman's answer to the restart. */
-const INSTALL_STEP_SECONDS = 60;
+/** How long after a wait the agent still tries to learn how it ended, when Podman gives no answer. */
+const NO_ANSWER_SECONDS = 30;
+/**
+ * Around each wait of an install: the copy of the build, Podman's answer to the
+ * restart, and a last look at the server that Podman is slow to answer.
+ */
+const INSTALL_STEP_SECONDS = 90 + NO_ANSWER_SECONDS;
 /** How long a check may spend, before its own work, on what earlier ones left behind. */
 const CLEANUP_SECONDS = 30;
 /** How long past a check's wait its lock lasts, for the agent's own steps around the container. */
@@ -297,30 +302,31 @@ export const HostLive = Layer.effect(
           () => store.releaseLock(name),
         );
 
+    /** A status that knows nothing but the server's state and the build recorded as installed. */
+    const unread = (state: ServerState, build: string | null, now: number): ServerStatus => ({
+      state,
+      container: server,
+      image: null,
+      game_version: null,
+      addon_build: build,
+      addon_source: null,
+      started_at_ms: null,
+      uptime_seconds: null,
+      player_count: null,
+      bridge_connected: null,
+      bridge: null,
+      bridges: null,
+      script_errors: null,
+      restarts: null,
+      checked_at_ms: now,
+    });
+
     const statusOf = Effect.fnUntraced(function* (
       found: Option.Option<ContainerInfo>,
     ): Effect.fn.Return<ServerStatus, Infra> {
       const now = yield* Clock.currentTimeMillis;
       const recorded = yield* store.addonBuild;
-      if (Option.isNone(found)) {
-        return {
-          state: "missing",
-          container: server,
-          image: null,
-          game_version: null,
-          addon_build: recorded,
-          addon_source: null,
-          started_at_ms: null,
-          uptime_seconds: null,
-          player_count: null,
-          bridge_connected: null,
-          bridge: null,
-          bridges: null,
-          script_errors: null,
-          restarts: null,
-          checked_at_ms: now,
-        };
-      }
+      if (Option.isNone(found)) return unread("missing", recorded, now);
       const info = found.value;
       const state = serverState(info);
       const running = state === "running";
@@ -497,26 +503,47 @@ export const HostLive = Layer.effect(
      * or one that exited, ends the wait at once. So does a bridge that stopped,
      * until the next restart, and, when `crashEnds`, a server that crashed and
      * that Podman started again.
+     *
+     * A look that Podman does not answer, or too late, is no news: the server
+     * runs on without it, so the next look decides. `known` is false when the
+     * last ones of the wait are lost too, and those a while after it: `current`
+     * is then the last that was seen, or only that the server was restarted.
      */
-    const follow = (deadline: number, crashEnds: boolean) =>
+    const follow = (build: string, deadline: number, crashEnds: boolean) =>
       Effect.gen(function* () {
         const look = Effect.gen(function* () {
-          const atMs = yield* Clock.currentTimeMillis;
           const found = yield* podman.inspect(server);
-          return { atMs, current: yield* statusOf(found), down: wentDown(found) };
-        });
-        let seen = yield* look;
-        while (
-          seen.current.bridge?.state !== "connected" &&
-          seen.current.bridge?.state !== "stopped" &&
-          isUp(seen.current.state) &&
-          !(crashEnds && seen.down !== null) &&
-          seen.atMs < deadline
-        ) {
+          return { current: yield* statusOf(found), down: wentDown(found) };
+        }).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning(`a look at the server was lost: ${describe(error)}`),
+          ),
+          Effect.option,
+        );
+        let last = {
+          current: unread("starting", build, yield* Clock.currentTimeMillis),
+          down: null as ReturnType<typeof wentDown>,
+        };
+        while (true) {
+          const atMs = yield* Clock.currentTimeMillis;
+          const seen = yield* look;
+          if (Option.isSome(seen)) {
+            last = seen.value;
+            const bridge = last.current.bridge?.state;
+            if (
+              bridge === "connected" ||
+              bridge === "stopped" ||
+              !isUp(last.current.state) ||
+              (crashEnds && last.down !== null) ||
+              atMs >= deadline
+            ) {
+              return { ...last, known: true };
+            }
+          } else if (atMs >= deadline + NO_ANSWER_SECONDS * 1000) {
+            return { ...last, known: false };
+          }
           yield* Effect.sleep(Duration.millis(settings.pollIntervalMs));
-          seen = yield* look;
         }
-        return seen;
       });
 
     /** Go back to the build from before, once, whatever becomes of it; what to say about that. */
@@ -524,8 +551,11 @@ export const HostLive = Layer.effect(
       Effect.gen(function* () {
         const { up } = yield* restartOn(before.build);
         const patience = before.connected ? settings.wayBackSeconds * 1000 : 0;
-        const { current } = yield* follow(up + patience, false);
+        const { current, known } = yield* follow(before.build, up + patience, false);
         const went = `The host went back to build ${before.build}`;
+        if (!known) {
+          return `${went}, but Podman did not answer when the host wanted to see how it runs. Read the server status.`;
+        }
         if (!isUp(current.state)) {
           return `${went}, but the server did not stay up on it either: it is ${current.state}. Read the server log.`;
         }
@@ -554,13 +584,17 @@ export const HostLive = Layer.effect(
           before?.connected === true
             ? Math.max(running.wait_seconds, settings.wayBackSeconds)
             : running.wait_seconds;
-        const { current, down } = yield* follow(up + patience * 1000, before !== null);
+        const { current, down, known } = yield* follow(
+          running.build,
+          up + patience * 1000,
+          before !== null,
+        );
         const bridge = current.bridge?.state;
         const stops = bridgeStops(current).map(bridgeStopMessage);
         const stopped = stops.length === 0 ? null : stops.join(" ");
         // A crash counts even when the process Podman started after it has connected by now.
         const fault =
-          before === null
+          before === null || !known
             ? null
             : down === "crashed"
               ? "The game server crashed on it."
@@ -577,8 +611,9 @@ export const HostLive = Layer.effect(
                 status: bridge === "connected" ? "connected" : "installed",
                 waited_ms: (yield* Clock.currentTimeMillis) - began,
                 server: current,
-                message:
-                  stopped !== null
+                message: !known
+                  ? "Podman did not answer at the end of the wait, so it is not known whether the server runs on the build and whether its bridge connected. Read the server status."
+                  : stopped !== null
                     ? cut(stopped, 2000)
                     : isUp(current.state)
                       ? null
