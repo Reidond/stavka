@@ -548,8 +548,9 @@ class StavkaRuntime
     // replaced, part of the service still refuses the new one for about a
     // minute. The request is kept and sent again like in any other outage, for
     // KEYS_WAIT_MINUTES. Keys it never accepted are final, and so are keys it
-    // refused for all that time, in the matches after this one too.
-    bool keys = (status == 401 || status == 403) && (keysRefused || config.HeaderDefinition() == s_sAcceptedKeys);
+    // refused for all that time, in the matches after this one too. A bridge that
+    // has connected had them accepted, also when the other side's gave them up.
+    bool keys = (status == 401 || status == 403) && (connected || keysRefused || config.HeaderDefinition() == s_sAcceptedKeys);
     if (keys && !keysRefused)
     {
       keysRefused = true;

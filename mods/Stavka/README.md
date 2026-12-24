@@ -518,7 +518,9 @@ no new connect, for `KEYS_WAIT_MINUTES`. That holds at the connect of a later
 match too: every match has a bridge of its own, and the process remembers the
 keys (`StavkaRuntime.s_sAcceptedKeys`). Keys it never accepted are final at
 once: such a server has nothing to wait for. So are, in every later match, keys
-it refused for the whole of that wait, until it accepts them once more.
+it refused for the whole of that wait, until it accepts them once more. With
+both seats a side that has connected waits for as long, also when the other side
+has given the keys up.
 
 Only the Commander's own squad rules read the terrain map, to give no order to a
 place outside it or in the water. Without one they stay within 500 m of what the

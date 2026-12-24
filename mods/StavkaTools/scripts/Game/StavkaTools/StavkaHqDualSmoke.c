@@ -449,13 +449,43 @@ class StavkaHqDualSmoke
     {
       Check(invalid.active && invalid.connected && invalidWire.Count("/api/tick") > 0 && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && !invalid.hq.InControl(),
         "a valid connect answer later: the bridge connects and ticks; without a grant the seat stays with the game's AI", invalidWire.Count("/api/connect").ToString() + " connects");
+      // The service refuses the keys both sides share, OPFOR first; it has not
+      // to wait the 30 s for its next question.
+      invalidWire.tickStatus = 401;
+      invalid.nextRequest = 0;
+      return;
+    }
+    if (phase == 21)
+    {
+      Check(invalid.active && invalid.keysRefused, "keys the service had accepted are refused at OPFOR's tick: its bridge waits");
+      // The rest of the wait, without waiting for it: its start moves, not the clock.
+      invalid.keysRefusedAt -= StavkaRuntime.KEYS_WAIT_MINUTES * 60;
+      nextAt += 4;
+      return;
+    }
+    if (phase == 22)
+    {
+      Check(!invalid.active && us.active && usHq.InControl(), "keys refused for " + StavkaRuntime.KEYS_WAIT_MINUTES.ToString() + " minutes stop OPFOR's bridge alone");
+      usWire.tickStatus = 401;
+      return;
+    }
+    if (phase == 23)
+    {
+      Check(us.active && us.keysRefused, "the same keys refused at BLUFOR's tick after that: its own wait begins, and it does not stop at once");
+      usWire.tickStatus = 200;
+      nextAt += 4;
+      return;
+    }
+    if (phase == 24)
+    {
+      Check(us.active && us.failures == 0 && usHq.InControl(), "when the service accepts them again BLUFOR goes on in the same session", usWire.Count("/api/connect").ToString() + " connects");
       // The game ends with a US victory, as SCR_GameModeEndData says it.
       array<int> winners = {};
       winners.Insert(GetGame().GetFactionManager().GetFactionIndex(usFaction));
       us.End(SCR_GameModeEndData.Create(EGameOverTypes.FACTION_VICTORY_SCORE, null, winners));
       return;
     }
-    if (phase == 21)
+    if (phase == 25)
     {
       string outcome = "{\"winner_factions\":[\"BLUFOR\"],\"end_reason\":\"FACTION_VICTORY_SCORE\",\"own_result\":\"won\"}";
       Check(usWire.Saw("/api/tick", "\"outcome\":" + outcome), "mission end: BLUFOR's ticks carry the outcome", outcome);

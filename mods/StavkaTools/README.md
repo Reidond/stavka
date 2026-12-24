@@ -357,7 +357,9 @@ is lent, the bridge asks about every 30 s, and a new grant in the same match
 takes it and selects again), then a 409 while it waits, which stops that bridge
 for good; a later bridge whose `hq_squads` connect gets a 400 and stops, and
 one whose connect answer is invalid until the fourth try, which keeps trying
-and connects, while the other side runs on; and the outcome of a native end
+and connects, while the other side runs on; the keys both sides share refused
+for ten minutes on one side (the run moves the start of the wait), which stops
+that bridge, then refused on the other, whose own wait begins; and the outcome of a native end
 data on ticks and the disconnect. It also builds the
 Seize label of every base in the world and compares its control point mark
 with the game's own. It writes
