@@ -3,10 +3,11 @@
 // own call how a position is written, how far from a held base and for how
 // much manpower a squad is raised, which bases may be attacked and which
 // squads are too weak to attack one that is defended, and gives every squad an
-// order by them. No such order is refused, each becomes the
-// command that was meant, and the next situation shows the standing order it
-// gave. It has two plans and changes from one to the other once the game has
-// its orders, because the order a squad carries out is refused when repeated.
+// order by them: the weak one goes to a base nobody is known to defend. No
+// such order is refused, each becomes the command that was meant, and the next
+// situation shows the standing order it gave. It has two plans and changes
+// from one to the other once the game has its orders, because the order a
+// squad carries out is refused when repeated.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -22,8 +23,8 @@ type Place = readonly [number, number];
 type Plan = "first" | "second";
 
 type Act =
-  /** Which of the two enemy bases can be taken. */
-  | { readonly op: "tick"; readonly open: "airport" | "farm" }
+  /** Which of the two enemy bases can be taken, and whether anybody is seen at them. */
+  | { readonly op: "tick"; readonly open: "airport" | "farm"; readonly guarded: boolean }
   | { readonly op: "grant" }
   | { readonly op: "decide"; readonly call: string; readonly plan: Plan };
 
@@ -43,6 +44,7 @@ interface Meant {
 interface State {
   game: Game;
   open: "airport" | "farm";
+  guarded: boolean;
   /** The number of the last decision, and whether the game has its orders. */
   decided: number;
   sent: boolean;
@@ -65,7 +67,11 @@ const read = (call: OpenCall) => {
   };
   const document = documentOf(call) as {
     readonly resources: { readonly spawn_cost: number; readonly reinforcements_left: number };
-    readonly objectives: ReadonlyArray<{ readonly id: string; readonly can_take_now?: boolean }>;
+    readonly objectives: ReadonlyArray<{
+      readonly id: string;
+      readonly can_take_now?: boolean;
+      readonly known_defenders?: number;
+    }>;
     readonly groups: ReadonlyArray<{
       readonly id: string;
       readonly strength: string;
@@ -92,10 +98,8 @@ const flat = (at: Vector3): Place => [at[0], at[2]];
 
 const orders = (plan: Plan, told: ReturnType<typeof read>) => {
   const write = ([x, z]: Place) => (told.axes === "x, z" ? [x, z] : [z, x]);
-  const base = [AIRPORT, FARM].find(
-    ({ id }) =>
-      told.document.objectives.find((row) => row.id === id)?.can_take_now === told.attackable,
-  );
+  const shown = (id: string) => told.document.objectives.find((row) => row.id === id);
+  const base = [AIRPORT, FARM].find(({ id }) => shown(id)?.can_take_now === told.attackable);
   if (base === undefined) throw new Error("the document has no base to attack");
   const beside: Place = [base.position[0] + 30, base.position[2]];
   const raised: Place = [HQ.position[0] + told.raisedWithin - 10, HQ.position[2]];
@@ -104,7 +108,7 @@ const orders = (plan: Plan, told: ReturnType<typeof read>) => {
   )
     .split("/")
     .map(Number);
-  const weak = left / of <= told.weakAt;
+  const tooWeak = left / of <= told.weakAt && shown(base.id)?.known_defenders !== 0;
   const out: { readonly meant: Meant; readonly order: Record<string, unknown> }[] =
     plan === "first"
       ? [
@@ -128,7 +132,7 @@ const orders = (plan: Plan, told: ReturnType<typeof read>) => {
             meant: { type: "sweep_group", at: beside },
             order: { action: "sweep", objective_id: base.id, position: write(beside) },
           },
-          weak
+          tooWeak
             ? {
                 meant: { type: "move_group", at: flat(HQ.position) },
                 order: { action: "move", objective_id: HQ.id },
@@ -190,6 +194,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   state: () => ({
     game: newGame(),
     open: "airport",
+    guarded: false,
     decided: 0,
     sent: true,
     meant: {},
@@ -197,11 +202,13 @@ export default test<Act, State, { stavka: typeof stack }>({
     top: 0,
   }),
   choices(w): Choice<Act>[] {
-    const { game, decided, sent, open } = w.state;
-    const ticks = (["airport", "farm"] as const).map((open) => choice<Act>({ op: "tick", open }));
+    const { game, decided, sent, open, guarded } = w.state;
+    const ticks = (["airport", "farm"] as const).flatMap((open) =>
+      [true, false].map((guarded) => choice<Act>({ op: "tick", open, guarded })),
+    );
     if (game.acked === null) return ticks;
     // The bases stay as they are: a decision made on what is no longer so is refused for good reason.
-    if (!sent) return [choice<Act>({ op: "tick", open })];
+    if (!sent) return [choice<Act>({ op: "tick", open, guarded })];
     const [call] = generals(w.calls);
     if (call === undefined) return [choice<Act>({ op: "grant" })];
     const plan = decided % 2 === 0 ? "first" : "second";
@@ -216,15 +223,16 @@ export default test<Act, State, { stavka: typeof stack }>({
     }
     if (action.op === "tick") {
       state.open = action.open;
+      state.guarded = action.guarded;
       state.sent = true;
       const groups = NAMES.map((id, index) => ({
         ...group(id, index),
         strength: { current: id === "g-weak" ? 2 : 6, max: 6 },
       }));
-      const call = full(state.game, { groups, contacts: DEFENDERS }) as Extract<
-        Call,
-        { as: "game" }
-      >;
+      const call = full(state.game, {
+        groups,
+        contacts: action.guarded ? DEFENDERS : [],
+      }) as Extract<Call, { as: "game" }>;
       const objectives = OBJECTIVES.map((base) =>
         base.id === HQ.id
           ? base
