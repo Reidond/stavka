@@ -577,6 +577,14 @@ export const SessionDetail = Schema.Struct({
    * once a tick has carried it.
    */
   hq: Schema.optionalKey(HqState),
+  /**
+   * The mode the reply to the game's last tick told it. The game goes by that
+   * until its next tick, which a native seat told `rule` may send only 30 s
+   * later (`mods/Stavka/README.md`, "When no grant comes"), while
+   * `summary.mode` is the owner's word already. Absent before the first tick
+   * of the epoch. Optional as above.
+   */
+  told_mode: Schema.optionalKey(CommanderMode),
 });
 export type SessionDetail = typeof SessionDetail.Type;
 

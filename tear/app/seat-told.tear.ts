@@ -15,6 +15,13 @@
 // - silent-is-not-in-control: when the game has sent no tick for longer than
 //   the three failed requests after which the addon lends the seat, the page
 //   does not say that Stavka can create tasks.
+// - a-pause-is-not-silence: a game whose last reply said that no model may
+//   command asks again 30 s later; until then the page does not say that it
+//   sends no ticks, whatever the owner has granted meanwhile.
+// - silence-is-told: once the game is later than that, or later than those
+//   three requests under a model it was told of, the page says so.
+// - untold-is-not-in-control: before the game has heard of the grant or of the
+//   switch to AI, the page does not say that Stavka can create tasks.
 // - ticks-are-not-silence: the game has just ticked, and the page does not say
 //   that it sends no ticks, however wrong the clock of the owner's computer is.
 // - unknown-is-not-zero: the game reports no count of the other side's
@@ -30,12 +37,19 @@ type Act =
   | { readonly op: "press"; readonly name: string }
   /** The owner looks up who plays. */
   | { readonly op: "players" }
-  /** The game sends nothing for a while. */
+  /** The game sends nothing for `SILENCE_MS`. */
   | { readonly op: "silence" }
+  /** The game ticks. */
+  | { readonly op: "tick" }
   /** The clock of the owner's computer goes wrong, and the game ticks. */
   | { readonly op: "clock" };
 
-const page = ownerTabHost("{session}", 3);
+const page = ownerTabHost("{session}", 3, {}, true);
+
+const SILENCE_MS = 20_000;
+/** The pause of a bridge that waits for a grant, and by when a game that failed after it is told. */
+const PAUSE_MS = 30_000;
+const PAUSE_TOLD_MS = 2 * SILENCE_MS;
 const ENDED = "since the grant ended";
 /** The notice of a session that waits for its model, when the provider refused the key. */
 const DEGRADED = "The provider rejects the key for the commander tier";
@@ -48,16 +62,17 @@ interface State {
   seat: Seat;
   players: boolean;
   granted: boolean;
-  silent: boolean;
+  /** For how long the game has sent nothing at least. */
+  silentMs: number;
   /** The game has ticked just now. */
   ticked: boolean;
 }
 
 export default test<Act, State, { page: typeof page }>({
   id: "app-seat-told",
-  maxSteps: 7,
+  maxSteps: 8,
   hosts: { page },
-  state: () => ({ seat: "native", players: false, granted: false, silent: false, ticked: false }),
+  state: () => ({ seat: "native", players: false, granted: false, silentMs: 0, ticked: false }),
   choices(w): Choice<Act>[] {
     const snap = w.snapshots.page as Snap | undefined;
     if (snap === undefined || snap.epoch === 0) {
@@ -80,23 +95,24 @@ export default test<Act, State, { page: typeof page }>({
             choice<Act>({ op: "grant", model: "answers" }),
           ]
         : []),
-      ...["Revoke AI", "Switch to rules"]
+      ...["Revoke AI", "Switch to rules", "Switch to AI"]
         .filter((name) => controls.includes(name))
         .map((name) => choice<Act>({ op: "press", name })),
       choice<Act>({ op: "start", seat: w.state.seat }),
       choice<Act>({ op: "players" }),
-      ...(snap.summary?.mode === "llm" && !w.state.silent
-        ? [choice<Act>({ op: "silence" }, 3), choice<Act>({ op: "clock" }, 3)]
+      ...(w.state.silentMs < PAUSE_TOLD_MS ? [choice<Act>({ op: "silence" }, 3)] : []),
+      ...(snap.summary?.mode === "llm"
+        ? [choice<Act>({ op: "tick" }, 2), choice<Act>({ op: "clock" })]
         : []),
     ];
   },
   act(w, action) {
     const { page: tab } = w.hosts;
     w.state.players = action.op === "players";
-    w.state.ticked = action.op === "clock";
+    w.state.ticked = action.op === "clock" || action.op === "tick";
+    if (w.state.ticked || action.op === "start") w.state.silentMs = 0;
     if (action.op === "start") {
       w.state.seat = action.seat;
-      w.state.silent = false;
       tab.send({ as: "mission", seat: action.seat });
     } else if (action.op === "grant") {
       w.state.granted = true;
@@ -106,17 +122,17 @@ export default test<Act, State, { page: typeof page }>({
     } else if (action.op === "press") {
       tab.send({ as: "press", name: action.name });
     } else if (action.op === "silence") {
-      w.state.silent = true;
-      tab.send({ as: "later", ms: 20_000 });
-    } else if (action.op === "clock") {
-      tab.send({ as: "clock", ms: 60_000 });
+      w.state.silentMs += SILENCE_MS;
+      tab.send({ as: "later", ms: SILENCE_MS });
+    } else if (action.op === "clock" || action.op === "tick") {
+      if (action.op === "clock") tab.send({ as: "clock", ms: 60_000 });
       tab.send({ as: "accept", commands: [] });
     } else {
       tab.send({ as: "shows", text: "last tick" });
     }
   },
   check(w) {
-    const { look, epoch, summary } = w.snapshots.page;
+    const { look, epoch, summary, told, quietMs } = w.snapshots.page;
     if (epoch === 0 || look.dialog !== null) return;
     const { text } = look;
     if (text.includes(DEGRADED)) {
@@ -136,11 +152,32 @@ export default test<Act, State, { page: typeof page }>({
         `the game has the seat, and the page does not say that a grant takes it: ${text}`,
       );
     }
+    const { silentMs } = w.state;
     assert(
-      !(w.state.silent && text.includes(CONTROL)),
+      silentMs === 0 || !text.includes(CONTROL),
       "silent-is-not-in-control",
-      `no tick came for 20 s, and the page says: ${CONTROL}`,
+      `no tick came for ${silentMs / 1000} s, and the page says: ${CONTROL}`,
     );
+    if (told === "rule") {
+      assert(
+        quietMs >= PAUSE_MS || !text.includes(SILENT),
+        "a-pause-is-not-silence",
+        `the game was told to wait for a grant ${quietMs / 1000} s ago, and the page says: ${SILENT}`,
+      );
+      assert(
+        !text.includes(CONTROL),
+        "untold-is-not-in-control",
+        `the game was told that no model may command, and the page says: ${CONTROL}`,
+      );
+    }
+    const isModels = summary?.mode === "llm" && !text.includes(DEGRADED);
+    if (w.state.seat === "native" && isModels && summary.connected) {
+      assert(
+        silentMs < (told === "rule" ? PAUSE_TOLD_MS : SILENCE_MS) || text.includes(SILENT),
+        "silence-is-told",
+        `no tick came for ${quietMs / 1000} s, and the page does not say so: ${text}`,
+      );
+    }
     assert(
       !(w.state.ticked && text.includes(SILENT)),
       "ticks-are-not-silence",

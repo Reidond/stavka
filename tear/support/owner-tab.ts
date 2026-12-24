@@ -15,6 +15,7 @@ import {
   type Group,
   group,
   type Holder,
+  type Mode,
   OBJECTIVES,
   type Receipt,
   tickReply,
@@ -85,7 +86,10 @@ export type Call =
   | { readonly as: "fault"; readonly requests: Requests; readonly link: Link }
   /** `ms` of the tab's own time pass. */
   | { readonly as: "wait"; readonly ms: number }
-  /** The same at once, without a tick of the game meanwhile, and the tab has read the session again. */
+  /**
+   * The same at once, without a tick of the game meanwhile, and the tab has read the session again.
+   * It passes for the tab and what it reads only, unless the host was opened with a stack that `moves`.
+   */
   | { readonly as: "later"; readonly ms: number }
   /** The clock of the owner's computer goes forward by this much, and no other; the tab has read the session again. */
   | { readonly as: "clock"; readonly ms: number };
@@ -105,6 +109,10 @@ export interface Snap {
   readonly commands: ReadonlyArray<string>;
   /** The session as the Commander has it, or `null` before the first mission. */
   readonly summary: Detail["summary"] | null;
+  /** The mode that the reply to the game's last tick said; `null` before the first mission. */
+  readonly told: Mode | null;
+  /** How long ago that tick was, by the stack's time. */
+  readonly quietMs: number;
   /** The mission's objectives as the Commander has them. */
   readonly objectives: ReadonlyArray<Objective>;
 }
@@ -121,8 +129,10 @@ export interface Trial {
   readonly tab: Tab;
   epoch: number;
   seat: Seat;
-  /** The running mission's last tick. */
+  /** The running mission's last tick, when it was answered, and the mode its reply said. */
   tickId: number;
+  tickedAt: number;
+  told: Mode | null;
   readonly commands: string[];
   walked: ReadonlyArray<string | null>;
   /** The squads of every company so far. */
@@ -192,7 +202,7 @@ const HQ = {
 export const startMission = async (
   trial: Pick<Trial, "stack" | "session" | "epoch">,
   seat: Seat,
-): Promise<void> => {
+): Promise<Mode> => {
   const { stack, session } = trial;
   const epoch = trial.epoch + 1;
   const native = seat === "native";
@@ -205,18 +215,18 @@ export const startMission = async (
     }),
   );
   const full = fullTick({ epoch, tickId: 0, groups: native ? [] : [group("g-alpha")] });
-  await accepted(
-    "the first tick",
-    stack.game("tick", {
-      ...full,
-      session_id: session,
-      snapshot: {
-        ...full.snapshot,
-        ...(native ? { hq: HQ } : { known_enemies: [contact] }),
-      },
-    }),
-  );
+  const reply = await stack.game("tick", {
+    ...full,
+    session_id: session,
+    snapshot: {
+      ...full.snapshot,
+      ...(native ? { hq: HQ } : { known_enemies: [contact] }),
+    },
+  });
+  const answer = tickReply(reply);
+  if (answer === null) throw new Error(`the first tick answered ${reply.status}`);
   trial.epoch = epoch;
+  return answer.commander_status.mode;
 };
 
 const numberOf = (id: string): number => Number(id.split("-").at(-1));
@@ -253,6 +263,8 @@ const tick = async (
   const answer = tickReply(reply);
   if (answer === null) throw new Error(`tick ${tickId + 1} answered ${reply.status}`);
   trial.tickId += 1;
+  trial.tickedAt = stack.now();
+  trial.told = answer.commander_status.mode;
   const sent = answer.commands.map((command) => command.command_id);
   const fresh = sent.filter((id) => !trial.commands.includes(id));
   trial.commands.push(
@@ -314,20 +326,23 @@ const readOn = async (trial: Trial, before: number): Promise<void> => {
  * The tab opens on `page`; `{session}` is the war room of the trial's
  * session, which then has a mission from the start. `speed`: how many times
  * faster than the wall the tab's clock runs. `commanderVars`: the Commander's
- * tuning variables, as for `stavka`.
+ * tuning variables, and `moves`: a stack whose time can be moved, as for `stavka`.
  */
 export const ownerTabHost = (
   page: string,
   speed: number,
   commanderVars: Readonly<Record<string, string>> = {},
+  moves = false,
 ) =>
   host<Trial, Call, boolean, Snap>({
     async open() {
-      const stack = await stavka(commanderVars);
+      const stack = await stavka(commanderVars, moves);
       const session = stack.nextSession();
       const path = page.replace("{session}", `/sessions/${session}/${FACTION}`);
       const edge = await Edge.open(stack, session);
-      const tab = await Tab.open(`${edge.origin}${path}`, speed);
+      // Its answers say the stack's time, as Cloudflare's do.
+      edge.aheadMs = stack.now() - Date.now();
+      const tab = await Tab.open(`${edge.origin}${path}`, speed, edge.aheadMs);
       tab.readsThrough(edge);
       const trial: Trial = {
         stack,
@@ -337,6 +352,8 @@ export const ownerTabHost = (
         epoch: 0,
         seat: "squads",
         tickId: 0,
+        tickedAt: 0,
+        told: null,
         commands: [],
         walked: [],
         squads: [],
@@ -350,9 +367,10 @@ export const ownerTabHost = (
       const { stack, session, edge } = trial;
       switch (call.as) {
         case "mission":
-          await startMission(trial, call.seat);
+          trial.told = await startMission(trial, call.seat);
           trial.seat = call.seat;
           trial.tickId = 0;
+          trial.tickedAt = stack.now();
           await until(
             trial,
             `mission epoch ${trial.epoch}`,
@@ -365,7 +383,7 @@ export const ownerTabHost = (
             stack.operator("PUT", `/sessions/${session}/factions/${FACTION}/grant`, {
               mission_epoch: trial.epoch,
               request_budget: 100,
-              expires_at_ms: Date.now() + (call.lastsMs ?? 3_600_000),
+              expires_at_ms: stack.now() + (call.lastsMs ?? 3_600_000),
               ...(call.later === true ? { later_missions: true } : {}),
             }),
           );
@@ -512,7 +530,10 @@ export const ownerTabHost = (
         case "later":
         case "clock": {
           const before = edge.asked.length;
-          if (call.as === "later") edge.aheadMs += call.ms;
+          if (call.as === "later") {
+            stack.clock?.forward(call.ms / 1000);
+            edge.aheadMs += call.ms;
+          }
           await trial.tab.later(call.ms);
           await readOn(trial, before);
           return true;
@@ -528,6 +549,8 @@ export const ownerTabHost = (
         epoch: trial.epoch,
         commands: [...trial.commands],
         summary: detail?.summary ?? null,
+        told: trial.told,
+        quietMs: trial.stack.now() - trial.tickedAt,
         objectives: detail?.objectives ?? [],
       };
     },

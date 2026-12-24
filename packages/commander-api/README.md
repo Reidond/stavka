@@ -181,6 +181,11 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   updates poll it; a WebSocket is a later addition, not a change to this shape.
   `older` says where its lists end: a cursor for each decider and one for the
   commands, `null` where nothing is left out.
+- **`SessionDetail.told_mode` is what the game goes by**: the mode that the
+  reply to its last tick said. `summary.mode` changes with a grant, a revoke or
+  a switch at once; the game hears of it at its next tick, which a native seat
+  without a grant sends only every 30 s (`mods/Stavka/README.md`, "When no
+  grant comes"). There is none before the first tick of a mission.
 - **Lists that go on**: `GET …/decisions` and `GET …/commands` read the whole
   log, newest first, at most `LIST_PAGE_LIMIT` (100) at a time. `before` is a
   cursor from `next` or `older`, `next` is `null` on the last page, and `actor`
@@ -225,8 +230,8 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   receipt the addon repeats is kept once. They are in `SessionDetail` rather
   than behind their own endpoint: at the bound they add about 20 kB to a read
   the war room already makes.
-- **`ReceiptEntry.order` and `SessionDetail.unmatched_receipts` are optional
-  keys.** The Commander always sends them; they are optional only so that an
+- **`ReceiptEntry.order`, `SessionDetail.unmatched_receipts` and
+  `SessionDetail.told_mode` are optional keys.** The Commander always sends them; they are optional only so that an
   app built on this contract still decodes a Commander deployed before it (the
   services deploy one after another and roll back one by one). A reader
   treats a missing key as "not known", not as empty.

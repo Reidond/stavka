@@ -29,11 +29,13 @@ export interface Command {
   readonly params: Readonly<Record<string, unknown>>;
 }
 
+export type Mode = "rule" | "llm" | "degraded";
+
 export interface TickReply {
   readonly tick_id: number;
   readonly request_full_snapshot: boolean;
   readonly commander_status: {
-    readonly mode: string;
+    readonly mode: Mode;
     readonly decision_pending: boolean;
     /** What the native seat's model wants, for the side's players. */
     readonly intent?: string;
@@ -185,7 +187,7 @@ export const errorCode = (reply: { readonly body: unknown }): string | null => {
 export interface Detail {
   readonly summary: {
     readonly mission_epoch: number;
-    readonly mode: "rule" | "llm" | "degraded";
+    readonly mode: Mode;
     readonly connected: boolean;
     readonly mission_ended: boolean;
     readonly last_tick_id: number | null;

@@ -3782,6 +3782,9 @@ export const makeSessionEngine = Effect.gen(function* () {
     const decisions = ACTORS.flatMap((actor) => byActor[actor].rows).sort(newestDecisionFirst);
     const recent = yield* commandPage(DETAIL_RECEIPTS);
     const unmatched = yield* repo.listUnmatchedReceipts(UNMATCHED_RECEIPT_LIMIT);
+    const { mission_epoch, last_tick_id } = state.meta;
+    const last =
+      last_tick_id === null ? null : yield* repo.findTickReply(mission_epoch, last_tick_id);
     const detail: SessionDetail = {
       summary: summaryOf(state),
       mission: state.world.mission,
@@ -3809,6 +3812,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       })),
       notes: [...shownNotes(state.meta.notes)].reverse(),
       ...(isHq(state.meta) && state.world.hq !== undefined ? { hq: state.world.hq } : {}),
+      ...(last === null ? {} : { told_mode: last.reply.commander_status.mode }),
     };
     return detail;
   });

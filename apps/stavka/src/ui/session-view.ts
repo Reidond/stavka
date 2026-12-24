@@ -57,6 +57,13 @@ const HQ_LENT_BY_ADDON =
  */
 const HQ_SILENT_MS = 15_000;
 
+/**
+ * The same of a game whose last reply said that no model may command: the
+ * bridge may ask again only 30 s later (`HQ_GRANT_WAIT_SECONDS`), and hears
+ * then of a grant or a switch to AI made meanwhile.
+ */
+const HQ_UNTOLD_SILENT_MS = 35_000;
+
 /** A native-seat session whose mission has ended: the seat is the game's, LLM mode is refused. */
 export const hqEnded = (
   summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "mission_ended">>,
@@ -513,12 +520,13 @@ export const hqEpochGranted = (detail: {
 
 /**
  * Who holds control of a native-seat session, from what the Commander knows:
- * the mission state, the seat as last reported, the mode, and whether this
- * epoch had a grant (`hqEpochGranted`). A `degraded` session still has its
- * grant, and its seat is only lent. The mode is the owner's
- * authorization; it is shown beside this, never as it. Ended or disconnected
- * sessions never claim live control. A revoke clears the grant, so a seat
- * returned before any decision reads as waiting, with the window that limits it.
+ * the mission state, the seat as last reported, the mode, whether the game has
+ * been told of it (`told_mode`), and whether this epoch had a grant
+ * (`hqEpochGranted`). A `degraded` session still has its grant, and its seat
+ * is only lent. The mode is the owner's authorization; it is shown beside
+ * this, never as it. Ended or disconnected sessions never claim live control.
+ * A revoke clears the grant, so a seat returned before any decision reads as
+ * waiting, with the window that limits it.
  */
 export const hqControl = (
   detail: {
@@ -533,6 +541,7 @@ export const hqControl = (
       | "last_tick_at_ms"
     >;
     readonly hq?: HqState | undefined;
+    readonly told_mode?: SessionDetail["told_mode"];
     readonly decisions: ReadonlyArray<Pick<DecisionEntry, "id">>;
     readonly receipts: ReadonlyArray<Pick<ReceiptEntry, "command_id">>;
   },
@@ -570,14 +579,23 @@ export const hqControl = (
       detail: null,
       tone: "warn",
     };
+  const untold = detail.told_mode === "rule";
   const silent =
-    summary.last_tick_at_ms !== null && readAt - summary.last_tick_at_ms >= HQ_SILENT_MS;
+    summary.last_tick_at_ms !== null &&
+    readAt - summary.last_tick_at_ms >= (untold ? HQ_UNTOLD_SILENT_MS : HQ_SILENT_MS);
   if (summary.mode === "llm" && silent)
     return {
       word: "SILENT",
       text: "The game sends no ticks: its own AI commander may have the seat.",
       detail: HQ_LENT_BY_ADDON,
       tone: "warn",
+    };
+  if (summary.mode === "llm" && untold)
+    return {
+      word: "WAITING",
+      text: "Stavka takes the seat at the game's next tick, within 30 s.",
+      detail: "Without a grant the game asks the Commander only every 30 s.",
+      tone: "muted",
     };
   if (summary.mode === "llm")
     return {
