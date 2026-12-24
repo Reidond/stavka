@@ -50,7 +50,8 @@ export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
  * reporting and that the grant ran out; `onRenew` opens its grant dialog, from
  * the page's one main button while that notice stands. Elsewhere a notice is
  * its title and its control: on the Sessions page the alarm line has the
- * sentence. No alarm tells of a refusal, so that one is whole everywhere.
+ * sentence. It tells of a refusal only while the session has a grant, so that
+ * one is whole everywhere.
  * `compact` is one line per notice for a table cell; otherwise a
  * banner each.
  */

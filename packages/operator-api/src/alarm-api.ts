@@ -7,8 +7,8 @@ import { OwnerGate, RefusedRequest } from "./operator-api";
 /** One thing that keeps the models from commanding as the owner granted it. */
 export const Trouble = Schema.Struct({
   /**
-   * `commander`, `host`, `server`, `bridge`, `scripts`, `disk`, `session`, `grant`, `model` or
-   * `sergeants`.
+   * `commander`, `host`, `server`, `crash`, `bridge`, `scripts`, `disk`, `session`, `grant`,
+   * `model` or `sergeants`.
    */
   name: Schema.String,
   /** The session it is about; `null` when it is about the server or a service. */
