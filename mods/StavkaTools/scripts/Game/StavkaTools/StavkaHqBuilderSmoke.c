@@ -276,9 +276,9 @@ class StavkaHqBuilderSmoke
       Enter("option", now);
       return;
     }
-    if (phase == "option") { Option(hq, now); return; }
-    if (phase == "task") { Task(now); return; }
-    if (phase == "build") { Building(hq, now); return; }
+    if (phase == "option") { SelectSite(hq, now); return; }
+    if (phase == "task") { SeeTask(now); return; }
+    if (phase == "build") { SeeBuild(hq, now); return; }
     if (builder.alive == 0 || !builder.group) { Check(false, "the squad lives through the run", "phase " + phase); Finish("squad lost"); return; }
     if (phase == "built")
     {
@@ -366,7 +366,7 @@ class StavkaHqBuilderSmoke
     Finish("complete");
   }
 
-  void Option(StavkaHq hq, float now)
+  void SelectSite(StavkaHq hq, float now)
   {
     StavkaHqOption option = StavkaHqHandbackSmoke.Establish(hq);
     if (!option) { Late(now, StavkaHqConstruction.BACKOFF_SECONDS + OPTION_SECONDS, "an Establish option appears"); return; }
@@ -377,7 +377,7 @@ class StavkaHqBuilderSmoke
     Enter("task", now);
   }
 
-  void Task(float now)
+  void SeeTask(float now)
   {
     StavkaHqConstruction construction = StavkaHqConstruction.Peek(engine);
     if (construction)
@@ -388,7 +388,7 @@ class StavkaHqBuilderSmoke
     Enter("build", now);
   }
 
-  void Building(StavkaHq hq, float now)
+  void SeeBuild(StavkaHq hq, float now)
   {
     StavkaHqBuild build = Build();
     if (!build) { Check(false, "construction keeps the build " + establishTask); Finish("build gone"); return; }
