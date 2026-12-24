@@ -58,6 +58,8 @@ export type Call =
    * next call may never reach the provider, which does not happen in real time.
    */
   | { readonly as: "clock"; readonly seconds: number; readonly faction?: never }
+  /** One after the other, as over minutes of a game; the reply is the first refusal, or the last. */
+  | { readonly as: "series"; readonly calls: ReadonlyArray<Call>; readonly faction?: never }
   /**
    * Lets wall-clock time pass (a grant's expiry) and the Commander's alarms run: nothing is sent.
    * `provider` first scripts what the provider answers the trial's next model calls
@@ -186,8 +188,16 @@ const send = async (trial: Trial, call: Call): Promise<HttpReply> => {
   return { status, body: withoutClock(own) };
 };
 
-const request = (trial: Trial, call: Call): Promise<HttpReply> => {
+const request = async (trial: Trial, call: Call): Promise<HttpReply> => {
   trial.settled = null;
+  if (call.as === "series") {
+    let last: HttpReply = { status: 0, body: null };
+    for (const each of call.calls) {
+      last = await request(trial, each);
+      if (last.status >= 400) break;
+    }
+    return last;
+  }
   if (call.as === "evict") return trial.stack.evict().then(() => ({ status: 0, body: null }));
   if (call.as === "clock") {
     if (trial.stack.clock === null) throw new Error("the clock of this host does not move");

@@ -10,8 +10,9 @@
 //   the provider received, at no less than it charged, and says how many of them
 //   were lost; without those it is exactly what the provider charged for the rest.
 // - answered: a call says how it ended; one that no alarm has sent after half its
-//   deadline ends there, as `not_started`, and by then the alarm was set more than
-//   once: again after 250 ms, in case the first was lost.
+//   deadline ends there, as `not_started`.
+// - the-alarm-is-set-again: a call whose alarm was lost is answered all the same,
+//   because the service sets the alarm again while a call waits.
 // - counted-at-most: a call that was lost counts as no more than its attempts
 //   can have cost: what was learned of an answered one, and the bytes and
 //   `max_tokens` of the one without an answer. One not sent costs nothing.
@@ -42,11 +43,12 @@ const most = (model: Model, length: number): number =>
  * How a call ends: a `repair` is one whose second attempt the gateway gives up
  * on, the deadline of an `unsent` one passes before the alarm sends it, and an
  * `unstarted` one is given up before its deadline because the alarm does not run.
+ * The first alarm of a `resent` one is lost.
  * The connection of an `unanswered` or `halfway` one is lost, and an `error` is
  * answered with one.
  */
 const ENDS = ["answer", "restart", "gateway", "unanswered", "halfway", "error"] as const;
-type End = (typeof ENDS)[number] | "deadline" | "repair" | "unsent" | "unstarted";
+type End = (typeof ENDS)[number] | "deadline" | "repair" | "unsent" | "unstarted" | "resent";
 /** The deadline of a call that ends by it or is not sent; for the rest it is far away. */
 const DEADLINES: Partial<Record<End, number>> = { deadline: 1000, unsent: 100, unstarted: 1200 };
 /** What the caller is told; one that asks a service that restarts may be told nothing. */
@@ -58,6 +60,7 @@ const SAID = {
   repair: "timeout",
   unsent: "timeout",
   unstarted: "failed",
+  resent: "ok",
   unanswered: "failed",
   halfway: "failed",
   error: "failed",
@@ -128,7 +131,14 @@ export default test<Act, State, { inference: typeof inference }>({
               op: "ask" as const,
               model: g.element([OPUS] as const),
               output: g.element([1500, 8000]),
-              end: g.element([...ENDS, "deadline", "repair", "unsent", "unstarted"] as const),
+              end: g.element([
+                ...ENDS,
+                "deadline",
+                "repair",
+                "unsent",
+                "unstarted",
+                "resent",
+              ] as const),
             }) as never,
             2,
           ),
@@ -200,6 +210,7 @@ export default test<Act, State, { inference: typeof inference }>({
             restart,
             ...(end === "unsent" ? { lateAlarmMs: 600 } : {}),
             ...(end === "unstarted" ? { lateAlarmMs: 900 } : {}),
+            ...(end === "resent" ? { alarmLost: true as const } : {}),
             upstream: script.map((answer) => ({ contains: id, answer })),
             body: {
               request_id: id,
@@ -224,32 +235,27 @@ export default test<Act, State, { inference: typeof inference }>({
     const attempts = upstream.length;
     const sent = attempts > 0 ? 1 : 0;
     const charged = act.end === "error" ? 0 : attempts * charge(act.model, act.output);
-    const {
-      status: said,
-      failure,
-      message = "",
-    } = (body ?? {}) as { status?: string; failure?: string; message?: string };
+    const { status: said, failure } = (body ?? {}) as { status?: string; failure?: string };
     const tally = act.op === "ask" ? ask : probe;
     if (
       sent === 0 &&
       ((act.end === "unsent" && said === "timeout") ||
         (act.end === "unstarted" && failure === "not_started"))
     ) {
-      if (act.end === "unstarted") {
-        const times = Number(/timer was set (\d+) times?/.exec(message)?.[1] ?? 0);
-        expect([message, times > 1], "the-alarm-is-set-again").toEqual([message, true]);
-      }
       // It is a call of the tier's all the same, and cost nothing.
       tally.calls += 1;
       w.state.most = 0;
       return;
+    }
+    if (act.end === "resent") {
+      expect(said === "limited" || sent === 1, "the-alarm-is-set-again").toEqual(true);
     }
     if (act.end !== "restart" || sent === 0) {
       expect([status, said], "answered").toEqual([200, sent === 0 ? "limited" : SAID[act.end]]);
     }
     tally.calls += sent;
     tally.charged += charged;
-    if (act.end !== "answer" && act.end !== "error") {
+    if (!["answer", "error", "resent"].includes(act.end)) {
       tally.lost += sent;
       tally.lostCharge += charged;
     }

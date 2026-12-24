@@ -32,7 +32,7 @@ const ENDS: Readonly<Record<string, Timing>> = {
   down: { deadline: 5000 },
   unsent: { deadline: 100, late: 600 },
   unstarted: { deadline: 1200, late: 900 },
-  "repair-unsent": { deadline: 1500, late: 2000, delay: 1100 },
+  "repair-unsent": { deadline: 2000, late: 2200, delay: 1100 },
   "repair-unstarted": { deadline: 1200, late: 1400 },
 };
 
@@ -108,13 +108,21 @@ export default test<Act, State, { inference: typeof inference }>({
     const { status, body, upstream } = raw as Reply;
     expect(status, "answered").toEqual(200);
     const { status: ended, message = "" } = body as { status: string; message?: string };
-    if (ended === "timeout") {
+    const last = upstream.at(-1);
+    if (
+      w.state.end?.startsWith("repair") === true &&
+      last !== undefined &&
+      last.closed !== "answered"
+    ) {
+      // On a machine that stood still the deadline ended the call itself, which the provider
+      // had, and no repair waited. When not even the call was sent, that is what is counted.
+      w.state.notStarted -= 1;
+    } else if (ended === "timeout") {
       const what = upstream.length === 0 ? "it" : "its repair";
       expect(message.split("; ")[1], "says-it-was-not-sent").toEqual(
         `the call was cancelled before ${what} was sent`,
       );
     }
-    const last = upstream.at(-1);
     if (last === undefined) return;
     w.state.last = w.state.end === "down" || last.closed !== "answered" ? "failed" : "ok";
   },

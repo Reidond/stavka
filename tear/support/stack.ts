@@ -295,7 +295,7 @@ export class Stack {
    * caller drops the request after that long, as a caller cancelled with its
    * own request does; the reply is then status 0. `lateAlarmMs`: the platform
    * runs the service's alarm that much late (`stack-process.mjs`), after the
-   * first `alarmsOnTime`.
+   * first `alarmsOnTime`. `alarmLost`: the first alarm never runs.
    */
   async inference(
     method: string,
@@ -304,6 +304,7 @@ export class Stack {
     giveUpAfterMs?: number,
     lateAlarmMs?: number,
     alarmsOnTime = 0,
+    alarmLost = false,
   ): Promise<HttpReply> {
     let response: Response;
     try {
@@ -317,6 +318,7 @@ export class Stack {
                 "tear-late-alarm": String(lateAlarmMs),
                 "tear-alarms-on-time": String(alarmsOnTime),
               }),
+          ...(alarmLost ? { "tear-alarm-lost": "1" } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         ...(giveUpAfterMs === undefined ? {} : { signal: AbortSignal.timeout(giveUpAfterMs) }),

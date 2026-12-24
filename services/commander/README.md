@@ -173,7 +173,8 @@ match of 8 squads, 48 KB for one of 128. SQLite allows a row 2 MB, so a text lai
 out from the log is cut at 400,000 characters. A week-long match with a squad
 general comes near that cut (370 KB). `pruneLog` drops a match with its log,
 after 60 days, and keeps at most `MATCHES_KEPT` (1000), some 50 MB of the 10 GB
-an object has.
+an object has. An event is known as a repeat only by its row in that log
+(`recordEvent`): once the row is dropped, the same event id is news again.
 
 A session stored before this table had two documents instead: `debrief`, the
 last one of whichever match, and `earlier_matches`. The first start of the
