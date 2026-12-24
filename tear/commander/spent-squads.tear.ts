@@ -5,8 +5,8 @@
 // minutes and more), a player takes a squad, the game refuses to remove one
 // because a player would see it, or has no room for another in the place of one
 // that left. A worn squad goes when none of that stands against it, and never
-// otherwise. That a player is in the game does not: where they are only the
-// game knows.
+// otherwise; away from every base only once it has stood still for two minutes.
+// That a player is in the game does not: where they are only the game knows.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -16,13 +16,17 @@ import { acknowledged, type Game, newGame, receiptsOf } from "./game.ts";
 import { report } from "./standing.ts";
 
 /** The faction holds the headquarters and the farm, 1.1 km apart; the airport cannot be taken. */
-const [, AIRPORT, FARM] = OBJECTIVES;
+const [HQ, AIRPORT, FARM] = OBJECTIVES;
 const ENEMY: Vector3 = [FARM.position[0] - 200, FARM.position[1], FARM.position[2]];
 const CAP = 2;
 /** Less than a minute: a game silent for longer counts as gone. */
 const LATER_SECONDS = 40;
 /** Two minutes and more, and less than the five for which a refusal counts. */
 const LATER_MOST = 4;
+/** So often the clock moves until a squad has stood still for two minutes. */
+const STOOD_STILL = 3;
+/** Half a kilometre from the headquarters, and farther from the farm. */
+const FIELD: Vector3 = [HQ.position[0], 1.2, HQ.position[2] + 500];
 
 type Enemy = "seen" | "unseen" | null;
 
@@ -30,6 +34,8 @@ type Act =
   | { readonly op: "tick" }
   /** The next report comes `LATER_SECONDS` after the last. */
   | { readonly op: "later" }
+  /** Every squad leaves its base and stops at `FIELD`. */
+  | { readonly op: "out" }
   /** Every squad in the field is left with one or two of its six. */
   | { readonly op: "wear" }
   /** An enemy is seen 200 m from the farm, is in the farm and no squad sees him, or is gone. */
@@ -45,7 +51,13 @@ type Act =
 
 interface State {
   game: Game;
-  squads: { readonly id: string; readonly position: Vector3; strength: number }[];
+  squads: {
+    readonly id: string;
+    position: Vector3;
+    strength: number;
+    /** How often the clock had moved when it stopped at `FIELD`; `null` at a base. */
+    stopped: number | null;
+  }[];
   enemy: Enemy;
   inGame: boolean;
   held: string | null;
@@ -71,8 +83,9 @@ const spent = (state: State): string[] =>
     ? []
     : state.squads
         .filter(
-          ({ id, position, strength }) =>
+          ({ id, position, strength, stopped }) =>
             strength <= 3 &&
+            (stopped === null || state.later - stopped >= STOOD_STILL) &&
             id !== state.held &&
             !state.refused.includes(id) &&
             !(
@@ -105,13 +118,19 @@ export default test<Act, State, { stavka: typeof stack }>({
   choices({ state }): Choice<Act>[] {
     if (state.squads.length < CAP && !state.crowded) return [choice<Act>({ op: "tick" })];
     if (!state.squads.some(({ strength }) => strength <= 3)) {
-      return [choice<Act>({ op: "wear" })];
+      return [
+        choice<Act>({ op: "wear" }, 2),
+        ...(state.squads.every(({ stopped }) => stopped === null)
+          ? [choice<Act>({ op: "out" })]
+          : []),
+      ];
     }
     const weakest = [...state.squads].sort((left, right) => left.strength - right.strength)[0];
     return [
       choice<Act>({ op: "tick" }, 3),
       // Two minutes are what makes a squad one that stands still, at its post too.
-      ...(state.enemy === "unseen" && state.later < LATER_MOST
+      ...((state.enemy === "unseen" || state.squads.some(({ stopped }) => stopped !== null)) &&
+      state.later < LATER_MOST
         ? [choice<Act>({ op: "later" }, 12)]
         : []),
       choice<Act>({ op: "wear" }, 1),
@@ -134,6 +153,12 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.hosts.stavka.send({ as: "clock", seconds: LATER_SECONDS });
       state.later += 1;
     }
+    if (action.op === "out") {
+      for (const squad of state.squads) {
+        squad.position = FIELD;
+        squad.stopped = state.later;
+      }
+    }
     if (action.op === "enemy") state.enemy = action.enemy;
     if (action.op === "player") state.inGame = action.inGame;
     if (action.op === "hold") state.held = action.squad;
@@ -150,6 +175,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           id: `g-${command_id}`,
           position: order.command.params["position"] as Vector3,
           strength: 6,
+          stopped: null,
         });
         state.awaited = false;
         receipts.push({ command_id, status: "completed" });
@@ -217,7 +243,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       .map((row) => row.order.group_id);
     const open = all.filter((row) => ["queued", "sent"].includes(row.order.state));
     const may = spent(state as State);
-    const shown = `squads ${state.squads.map(({ id, strength }) => `${id} (${strength})`).join(", ")}; enemy at the farm ${state.enemy ?? "none"}, player in the game ${state.inGame}, held ${state.held}, room for no other ${state.crowded}, a new one awaited ${state.awaited}, refused ${state.refused.join() || "none"}`;
+    const shown = `squads ${state.squads.map(({ id, strength, stopped }) => `${id} (${strength}${stopped === null ? "" : `, in the field for ${(state.later - stopped) * LATER_SECONDS} s`})`).join(", ")}; enemy at the farm ${state.enemy ?? "none"}, player in the game ${state.inGame}, held ${state.held}, room for no other ${state.crowded}, a new one awaited ${state.awaited}, refused ${state.refused.join() || "none"}`;
     assert(
       now.every((squad) => squad !== null && may.includes(squad)),
       "only-a-spent-squad-is-retired",
