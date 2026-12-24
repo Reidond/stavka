@@ -126,5 +126,16 @@ In this order. 1 to 4 need no preparation.
   too** in the dialog (`--later-missions` in the CLI) it goes on after a match end or a
   restart, until its time or its one budget runs out. Then the owner has to grant AI
   again, or the model does not command.
+- **A host that goes to sleep takes the match with it.** A desktop suspends by itself
+  when nobody touches it, and every container stands still until it wakes. This host
+  did so twice on 2026-12-18. Turn it off before the first evening:
+  [host/README.md](../../host/README.md), "The host stays awake".
+- **A game update on Steam locks players out.** The server stays on its build, the
+  players' clients update, and nobody is told. Ask Steam before each evening with
+  `podman run --rm localhost/stavka/reforger-server:latest public`; what to do when
+  it says `moved` is in [host/README.md](../../host/README.md), "Which build".
+- **The host's disk is shared with everything else the machine does.** With none
+  left the server cannot be stopped, restarted or installed through the agent, and
+  does not start. `df -h ~` before an evening.
 - **On HQ Commander Everon the game's own AI acts from 5 minutes after the start of
   a match** until a grant comes. A later grant takes the seat within half a minute.

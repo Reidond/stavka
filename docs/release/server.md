@@ -88,6 +88,9 @@ PodmanArgs=--rm=false --restart=always --stop-timeout 30 -d
   leave the server stopped. A stop from the Host page still holds.
 - With `always`, a missing bridge profile makes the container restart in a loop,
   because the image exits 0 in that case. Check the profile before the switch.
+  The loop has no pause and no end: Podman 6.2.1 started a container that exits 0
+  at once 311 times in 20 s (measured on 2026-12-24), each start with a line in
+  the journal. `podman stop reforger-server` ends it.
 
 ### After a match
 

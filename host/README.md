@@ -81,6 +81,29 @@ volume holds another build. Checks mount the volume read-only and never
 contact Steam. The host agent and the tunnel connector are installed as their
 own READMEs describe.
 
+### The host stays awake
+
+A suspend freezes every container, and a desktop suspends by itself: its power
+manager does so after some idle minutes on mains (15 by Plasma's default).
+Nothing here prevents it. On 2026-12-18 this host's power manager suspended it
+twice (`journalctl -t systemd-logind`: `suspend requested from client …
+('org_kde_powerde')`). The first time the game server stood still for 24
+minutes and then went on in the same process: its log has one frame of
+1 444 285 ms. No player waits that long, and the tunnel is down for as long.
+
+Before the host serves players, turn that off: in System Settings, Power
+Management, "When inactive: Do nothing", or as root
+`systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target`,
+after which `systemctl is-enabled sleep.target` says `masked`.
+
+A reboot needs nobody. The account lingers (`loginctl enable-linger`), so the
+user manager starts the server unit, the agent and the tunnel at boot, in any
+order: on 2026-12-21 the bridge was connected again 56 s after the boot. The
+game client's container does not come back, a server that was stopped through
+the agent runs again, and the new process is a new mission ("The mission
+epoch", below). After a power cut the machine has to switch itself on, which is
+a firmware setting.
+
 ### Which build: Steam's public branch
 
 The server runs the build that Steam's public branch serves, because that is
@@ -120,6 +143,13 @@ in the server's log (`Creating game instance(ArmaReforgerScripted), version
 …`) and in every check document (`game_version`). A player or a client
 refused with the checksum error above is the other sign.
 
+Nothing runs this by itself: no timer, no `doctor` finding, no alarm. The
+server never updates on its own, but the players' clients do, and from then on
+a player who starts the game cannot join. Run it before every evening with
+players. The steps below take the server down from step 2 to step 7 and cannot
+go back to the old build except from the archive, so they are for a day
+without players.
+
 When it has moved:
 
 1. Export the volume (below), so the build that worked stays recoverable.
@@ -131,8 +161,14 @@ When it has moved:
 3. `host/bin/host-setup --install-game`. It installs the public build and
    prints its build id (`buildid=…`).
 4. In `reforger/game.lock` set `BUILD_ID`, the two depot manifests and
-   `INSTALLED` from the volume's `steamapps/appmanifest_1874900.acf`, then run
-   `host/bin/host-setup` again so the image carries the new lock.
+   `INSTALLED` from the volume's `steamapps/appmanifest_1874900.acf`
+   (`buildid`, and `manifest` under `InstalledDepots` for 1874901 and 1874902),
+   then run `host/bin/host-setup` again so the image carries the new lock:
+
+   ```bash
+   podman run --rm -v stavka-reforger-server:/reforger:ro --entrypoint cat \
+     localhost/stavka/reforger-server:latest /reforger/steamapps/appmanifest_1874900.acf
+   ```
 5. `pnpm mod:check -- --scenario compile`. Its document's `game_version` and
    the log's `Initializing engine, version …` are the game and engine
    versions: set `GAME_VERSION` and `ENGINE_VERSION`, and run `host-setup`
@@ -557,15 +593,23 @@ podman logs --since 10m reforger-server 2>&1 | grep -A 20 'Virtual Machine Excep
 
 ### What grows on the host
 
-Measured on 2026-12-23, after two weeks. Nothing that grows by itself can fill the
-disk within months. `doctor` warns below 10 GiB.
+Measured on 2026-12-23, after two weeks. Nothing that Stavka writes by itself
+can fill the disk within months. `doctor` warns below 10 GiB.
+
+The disk is the machine's, though, and other work on it is faster: between
+2026-12-23 and the next morning the free space fell from 799 to 531 GB. With no
+space left the agent still answers `status`, but it refuses start, stop,
+restart, install and check with 500 ("could not read or write its data
+directory"), because it cannot write its lock, and `doctor` still says `ok`
+with a `disk` warning. The game does not start either: it cannot write its
+mission epoch and exits 78. Look at `df -h ~` before an evening with players.
 
 | What | Size | What removes it |
 |---|---|---|
 | The game's logs: `~/stavka/server/profile/logs/logs_<start>`, one directory for each process | 27 MB. About 3 MB a day without players, 1.4 MB an hour on Everon with both seats commanded | Each start of the server, once nothing was written in the directory for 30 days (`LOG_DAYS` in `reforger/entrypoint.sh`) |
 | The same lines in the system's journal, where `podman logs` and the agent read them | 3.9 GB, shared with everything else on the machine; systemd's own limit is 4 GB | systemd: the oldest entries, whoever wrote them |
 | Builds, check runs, their results and sources | 36 MB | The agent keeps the newest 5 builds and 100 runs, `mod-check` the newest 20 of `~/stavka/runs` |
-| Images of the agent and the game server | A few MB for each build, because they share their layers | Nobody. Do not prune `localhost/stavka/host-agent`: `--rollback` needs `:previous` |
+| Images of the agent, the game server and the game client | 38 GB on 2026-12-24, 36 GB of it in 34 images without a tag: each `agent-update` leaves its build stage, about 1 GB, and each build of the game client about 2 GB | Nobody. `podman image prune` removes the ones without a tag. Do not remove a tag of `localhost/stavka/host-agent`: `--rollback` needs `:previous` |
 | `~/stavka/client` (Steam, the game, recordings) and `~/stavka/backups` | 80 GB, and 12 GB for each archived game | The operator |
 
 **Both logs hold player names and ids.** The 30 days hold for the game's own files
