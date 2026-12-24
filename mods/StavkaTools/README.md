@@ -816,13 +816,21 @@ held by the task (`HqRecorded`) and an observed `COMPLETED` (`TaskCompleted`;
 `Built` is all three);
 takeover, task-end and lost-truck behaviour; the transmitted activity; and no
 `RUN INVALID` marker.
+When the engineer truck changed places with another starting vehicle, both are
+looked at 10 s later (`StavkaHqBerthCheck.c`): where the other one stood, as level
+as it did, on the ground, undamaged, with nothing within half a metre, and not
+counted down by the game's clean-up.
 
 `-stavkaSmokeHqLogisticsCase <case>` runs the first delivery only and forces one
 case; the head of `StavkaHqLogisticsSmoke.c` lists them. With `income` the game's
 regular supplies arrive during the load at the headquarters: its receipt must be
 ok and the truck drive on. With `gift` the supplies that arrive are nobody's: that
 delivery must end, the marker be logged and another Establish be offered (about
-eight minutes).
+eight minutes). With `broken` the truck's gearbox is destroyed: after two
+stuck deliveries nothing may be offered until it stands repaired somewhere else
+(about half an hour; give it `-stavkaSmokeMinutes 45`). With `dead` the crew is
+killed at the wheel, and the next delivery must drive on with the same truck
+(about ten minutes).
 
 ## Seize tasks a player commander leaves
 

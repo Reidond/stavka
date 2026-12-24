@@ -84,7 +84,7 @@ That is on the host itself; from a developer machine, through `ssh`.
 | `addons/Stavka/`            | The installed build; the game server mounts it                         |
 | `agent/state.json`          | The installed build id                                                 |
 | `agent/install.json`        | The install in progress, or the last one                               |
-| `agent/bridge.json`         | How far the server log was read for the bridge's state, and that state |
+| `agent/bridge.json`         | How far the server log was read, the bridge's state, the script errors |
 | `agent/runs/<run_id>.json`  | Check runs, the newest 100; older ones go when a check starts          |
 | `agent/results/<run_id>/`   | `result.json` written by the check container, and its log              |
 | `agent/locks/*.lock`        | Held locks                                                             |
@@ -303,6 +303,38 @@ agent was down for more than half an hour), the agent does not pretend: the
 state is what the newest 5 000 lines show, `unknown` if they show nothing,
 with the epoch it knew.
 
+## Script errors
+
+`status.script_errors` counts the errors in the addon's own scripts since the
+server process started (agent 0.7.0). The engine writes each as a block:
+
+```
+SCRIPT    (E): Virtual Machine Exception
+
+Reason: NULL pointer to instance. Variable 'group'
+
+Class:      'StavkaRuntime'
+Function: 'Fail'
+Stack trace:
+scripts/Game/Stavka/StavkaRuntime.c:467 Function Fail
+```
+
+A block counts once, when its stack names a file in `scripts/Game/Stavka/`,
+also below a script of the game that the addon called. One of the game's own is
+not counted, nor one of `scripts/Game/StavkaTools/` alone: that addon never runs
+on the live server. `last` is the newest one: Podman's time, the engine's reason,
+and the file and line of the innermost of the addon's scripts on the stack.
+Nothing else of the log goes into the answer, so no player's name does.
+
+The count is kept in `agent/bridge.json` beside the bridge's state and follows
+the same reads: each looks at the newest 5 000 lines, however long the log is,
+and a block that is only half written then is counted by a later one. `partial`
+is true when lines were not read: more than 5 000 were written between two reads,
+or the first read of a process found more than 40 000, as after an update of the
+agent in the middle of a long evening. There may have been more errors then.
+
+## Other fields
+
 `state` is `stopped` for a server that ended with code 0 or was stopped, and
 `failed` for one that crashed or that the kernel ended because its memory ran
 out: Podman's exit code is 137 then too, as after a stop that took too long,
@@ -397,8 +429,9 @@ podman exec stavka-host-agent host-agent doctor
 An older agent ignores `agent/bridge.json` and answers without `bridge`; the
 app then shows what `bridge_connected` meant before 0.3.0. An agent older than
 0.6.0 answers without `bridges` and gives the wrong `bridge` for a server with
-both HQ seats on; an agent that finds the `bridge.json` of such a one reads the
-newest 40 000 lines once more. An agent older
+both HQ seats on, and one older than 0.7.0 answers without `script_errors`, of
+which the app and the CLI then say nothing; an agent that finds the
+`bridge.json` of such a one reads the newest 40 000 lines once more. An agent older
 than 0.4.0 ignores `scenario` in a check request and runs the request's
 `kind`, so the Host page's `chain`, `seize`, `capture` and `stats` run as
 `smoke` against it, with the old 180 s limit; an app older than the scenarios
