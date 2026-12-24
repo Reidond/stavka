@@ -120,8 +120,10 @@ class StavkaHqSite
   vector order;
   // From the own base it was computed from.
   float link;
-  // A mine of the map lies on the truck's way there: not listed while it does.
+  // A mine of the map lies on the truck's way there: not listed while it does,
+  // last asked at `minedAt`.
   bool mined;
+  float minedAt;
   string targetId;
   string targetName;
   float targetDistance;
@@ -330,6 +332,9 @@ class StavkaHqConstruction
   // nothing within NO_WAY_METRES of the refused point is.
   static const float NO_WAY_BACKOFF_SECONDS = 30;
   static const float NO_WAY_METRES = 200;
+  // A site held back for a mine is asked about again this often: with 40 of them
+  // once a second was 8 ms each time.
+  static const float MINED_SECONDS = 10;
   // How far a soldier may stand from the layout's footprint to be working on
   // it (the client action is used at arm's length around the outline).
   // How long a placement or work block may last before the task is given up.
@@ -812,7 +817,7 @@ class StavkaHqConstruction
           StavkaHqSite site = known.Get(id);
           if (site)
           {
-            if (site.mined) site.mined = Mined(site) > 0;
+            if (site.mined && StavkaHqSquads.Now() - site.minedAt >= MINED_SECONDS) site.mined = Mined(site) > 0;
             if (site.mined) continue;
             if (!OrderRefusal(site.order).IsEmpty() || !SiteRefusal(site.position).IsEmpty() || NoWay(site.position) || Obstructed(site.position)) continue;
             if (noRoad.Contains(id))
@@ -916,6 +921,7 @@ class StavkaHqConstruction
   int Mined(StavkaHqSite site)
   {
     if (!s_Source) return 0;
+    site.minedAt = StavkaHqSquads.Now();
     vector where;
     int mined = s_Source.Mined(faction, site.position, Cost(HqPrefab(), EEditableEntityBudget.CAMPAIGN), where);
     if (mined > 0 && !site.mined) Print(string.Format("[Stavka] build %1: the truck's way to the site at grid %2 toward %3 leads over a mine of the map at %4: not offered while it lies there.", faction, SCR_MapEntity.GetGridLabel(site.position), site.targetName, where), LogLevel.NORMAL);

@@ -1666,11 +1666,11 @@ site, but it still has its truck, for the sites that the next point it takes
 opens. Offered as the last one, it would most likely cost the truck, and every
 later base with it. Only a mine the map itself brought counts, and only while it
 is live: one that went off or was disarmed no longer does, and the site is
-offered again. A mine that anybody laid in the match never counts, whoever laid
+offered again within 10 s (`MINED_SECONDS`). A mine that anybody laid in the match never counts, whoever laid
 it, so a side cannot learn of it here. The game tells the two apart:
 `IEntity.IsLoaded` is true for what came from the map's file and false for what
 was spawned later, and a mine that a minefield spawned goes by that minefield.
-A map without such mines changes nothing. Logged once per site: `the truck's way to the site at grid <grid> toward
+A map without such mines changes nothing. Logged when a site is held back: `the truck's way to the site at grid <grid> toward
 <name> leads over a mine of the map at <pos>: not offered while it lies there`.
 
 **Where it parks.** The reading of the trucks' navmesh around the site also says
