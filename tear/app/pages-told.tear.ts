@@ -315,6 +315,19 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["the commander seat goes back to the game's own AI commander"],
     never: ["The rule commander takes over"],
   }),
+  "revoke on the commander seat after the end": seat(
+    { summary: { mission_ended: true } },
+    ["Revoke AI"],
+    {
+      says: ["nothing changes in the game or its debrief"],
+      never: ["goes back to the game", "takes it again", "will use no model"],
+    },
+  ),
+  "a renewal after an hour and a half": room(
+    { summary: { grant: { granted_at_ms: NOW - 90 * MINUTE, expires_at_ms: NOW + 90 * MINUTE } } },
+    ["Renew grant"],
+    { says: ["in 1 h 3"], never: ["in 2 h"] },
+  ),
   "rules on the commander seat": seat({}, ["Switch to rules"], {
     says: ["Switch tear-native", "goes back to the game's own AI commander"],
   }),
@@ -452,6 +465,26 @@ const CASES: Readonly<Record<string, Case>> = {
     later: { ms: 15_000, told: [refused(`GET ${O}/sessions`)] },
     says: ["Last known live sessions"],
     never: ["Live now"],
+  },
+  "a grant dialog while its match ends": {
+    path: "/",
+    told: [but(`GET ${O}/sessions`, { sessions: [LIVE] })],
+    press: ["Renew grant"],
+    // The page reads the list every 5 s.
+    later: {
+      ms: 12_000,
+      told: [but(`GET ${O}/sessions`, { sessions: [{ ...LIVE, mission_ended: true }] })],
+    },
+    says: ["Request budget"],
+    offers: ["Grant"],
+  },
+  "a grant dialog while its game goes away": {
+    path: "/",
+    told: [but(`GET ${O}/sessions`, { sessions: [LIVE] })],
+    press: ["Renew grant"],
+    later: { ms: 12_000, told: [but(`GET ${O}/sessions`, { sessions: [{ connected: false }] })] },
+    says: ["Request budget"],
+    offers: ["Grant"],
   },
   "a native seat in the list": sessions([{ ...LIVE, hq_mode: true }], [], {
     says: ["None: native HQ"],

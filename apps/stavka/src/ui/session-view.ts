@@ -129,14 +129,15 @@ export const revokeDialog = (
   const goesOn = grantGoesOn(summary.grant, now);
   return {
     title: `Revoke AI for ${session} · ${faction}?`,
-    description:
-      goesOn && summary.mission_ended
+    description: summary.mission_ended
+      ? goesOn
         ? "The grant ends immediately: no later mission is covered by it."
-        : `${
-            summary.hq_mode === true
-              ? "The grant ends immediately and the commander seat goes back to the game's own AI commander. A new grant takes it again within a minute. Without a new grant, the mission debrief will use no model."
-              : "The rule commander takes over and the grant ends immediately. Without a new grant, the mission debrief will use no model."
-          }${goesOn ? " It ends for later missions too." : ""}`,
+        : "The mission has ended: only the grant ends, and nothing changes in the game or its debrief."
+      : `${
+          summary.hq_mode === true
+            ? "The grant ends immediately and the commander seat goes back to the game's own AI commander. A new grant takes it again within a minute. Without a new grant, the mission debrief will use no model."
+            : "The rule commander takes over and the grant ends immediately. Without a new grant, the mission debrief will use no model."
+        }${goesOn ? " It ends for later missions too." : ""}`,
     action: "Revoke AI",
   };
 };
@@ -397,8 +398,8 @@ export const grantHint = (summary: Pick<SessionSummary, "grant">, now: number): 
     ...(grant === null || grant.requests_used === 0
       ? []
       : [
-          `The current grant used ${grant.requests_used} of ${grant.request_budget} in ${duration(
-            Math.min(now, grant.expires_at_ms) - grant.granted_at_ms,
+          `The current grant used ${grant.requests_used} of ${grant.request_budget} in ${span(
+            (Math.min(now, grant.expires_at_ms) - grant.granted_at_ms) / 1000,
           )}.`,
         ]),
     "Spending also stops at the tier's daily cap on Models.",

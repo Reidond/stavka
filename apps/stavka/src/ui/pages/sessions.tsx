@@ -178,11 +178,19 @@ function AlarmLine({ view }: Pick<ReturnType<typeof useAlarm>, "view">) {
   );
 }
 
-interface SessionProps {
-  readonly summary: SessionSummary;
+interface ListProps {
   readonly now: number;
   readonly onChanged: () => void;
+  /** The session whose grant dialog is open, and whether it stands with the live ones meanwhile. */
+  readonly asking: { readonly key: string; readonly live: boolean } | null;
+  readonly onAsking: (key: string, open: boolean) => void;
 }
+
+interface SessionProps extends ListProps {
+  readonly summary: SessionSummary;
+}
+
+const keyOf = (row: SessionSummary) => sessionPath(row.session_id, row.faction);
 
 /** The lines are decorative, independent of the session's map and positions. */
 function Contours() {
@@ -207,7 +215,8 @@ function Contours() {
   );
 }
 
-function Facts({ summary, now, onChanged }: SessionProps) {
+function Facts({ summary, now, onChanged, asking, onAsking }: SessionProps) {
+  const key = keyOf(summary);
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line p-4 sm:px-5">
       <dl className="m-0 flex min-w-0 flex-1 basis-104 flex-wrap items-start justify-between gap-x-6 gap-y-3 text-sm lg:max-w-xl">
@@ -237,9 +246,14 @@ function Facts({ summary, now, onChanged }: SessionProps) {
           </dd>
         </div>
       </dl>
-      {summary.mission_ended && !grantGoesOn(summary.grant, now) ? null : (
+      {summary.mission_ended && !grantGoesOn(summary.grant, now) && asking?.key !== key ? null : (
         <div className="ml-auto">
-          <SessionControls summary={summary} now={now} onChanged={onChanged} />
+          <SessionControls
+            summary={summary}
+            now={now}
+            onChanged={onChanged}
+            onAsking={(open) => onAsking(key, open)}
+          />
         </div>
       )}
     </div>
@@ -346,15 +360,10 @@ function HistoryRow(props: SessionProps) {
   );
 }
 
-const keyOf = (row: SessionSummary) => sessionPath(row.session_id, row.faction);
-
-function History(props: {
-  readonly rows: ReadonlyArray<SessionSummary>;
-  readonly now: number;
-  readonly onChanged: () => void;
-}) {
+function History(props: ListProps & { readonly rows: ReadonlyArray<SessionSummary> }) {
+  const { rows, ...list } = props;
   const [query, setQuery] = useState("");
-  const matches = filterSessions(props.rows, query);
+  const matches = filterSessions(rows, query);
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
@@ -376,14 +385,7 @@ function History(props: {
             <Empty title={noMatchingSessions} description="Try another name or clear the search." />
           </li>
         ) : (
-          matches.map((summary) => (
-            <HistoryRow
-              key={keyOf(summary)}
-              summary={summary}
-              now={props.now}
-              onChanged={props.onChanged}
-            />
-          ))
+          matches.map((summary) => <HistoryRow key={keyOf(summary)} summary={summary} {...list} />)
         )}
       </ul>
     </section>
@@ -395,7 +397,24 @@ export function SessionsPage() {
   const host = useHostGlance();
   const alarm = useAlarm();
   const { sessions, groups, now, sessionsFailed } = overview;
-  const history = [...groups.disconnected, ...groups.ended];
+  // A match that ends, or a game that goes or comes back, moves its session to the other list.
+  // One whose grant dialog is open stays until that is closed: the dialog would go with it.
+  const [asking, setAsking] = useState<ListProps["asking"]>(null);
+  const isLive = (row: SessionSummary) =>
+    asking?.key === keyOf(row) ? asking.live : groups.live.includes(row);
+  const shown = {
+    live: (sessions.data?.sessions ?? []).filter(isLive),
+    history: [...groups.disconnected, ...groups.ended, ...groups.live].filter(
+      (row) => !isLive(row),
+    ),
+  };
+  const list: ListProps = {
+    now,
+    onChanged: sessions.refresh,
+    asking,
+    onAsking: (key, open) =>
+      setAsking(open ? { key, live: shown.live.some((row) => keyOf(row) === key) } : null),
+  };
   const serverFailed = host.status?.reachable === true && host.status.server.state === "failed";
   return (
     <Pane>
@@ -438,7 +457,7 @@ export function SessionsPage() {
               <h2 className="m-0 text-lg font-semibold">
                 {sessionsFailed ? "Last known live sessions" : "Live now"}
               </h2>
-              {groups.live.length === 0 ? (
+              {shown.live.length === 0 ? (
                 <div className="rounded-lg border border-line bg-panel">
                   {serverFailed ? (
                     <Empty title={SERVER_FAILED.title} description={SERVER_FAILED.description}>
@@ -455,19 +474,12 @@ export function SessionsPage() {
                   )}
                 </div>
               ) : (
-                groups.live.map((summary) => (
-                  <LiveSession
-                    key={keyOf(summary)}
-                    summary={summary}
-                    now={now}
-                    onChanged={sessions.refresh}
-                  />
+                shown.live.map((summary) => (
+                  <LiveSession key={keyOf(summary)} summary={summary} {...list} />
                 ))
               )}
             </section>
-            {history.length === 0 ? null : (
-              <History rows={history} now={now} onChanged={sessions.refresh} />
-            )}
+            {shown.history.length === 0 ? null : <History rows={shown.history} {...list} />}
           </>
         )}
       </div>

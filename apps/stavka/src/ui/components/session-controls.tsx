@@ -240,8 +240,10 @@ export function SessionControls(props: {
   readonly onChanged: () => void;
   /** Receives what opens the grant dialog, for the notice of a grant that ran out. */
   readonly grantOpener?: Ref<() => void>;
+  /** Hears whether the grant dialog is open: what the owner typed goes when these controls do. */
+  readonly onAsking?: (open: boolean) => void;
 }) {
-  const { summary, onChanged } = props;
+  const { summary, onChanged, onAsking } = props;
   const ranOut = grantNotice(summary, props.now) !== null;
   const above = ranOut && props.grantOpener !== undefined;
   const params = { session_id: summary.session_id, faction: summary.faction };
@@ -250,7 +252,11 @@ export function SessionControls(props: {
   const later = reach === "later";
   const squads = hqSquadsGrant(asked, later);
   const construction = hqConstructionGrant(asked, later);
-  const [open, setOpen] = useState(false);
+  const [open, setOpened] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpened(next);
+    onAsking?.(next);
+  };
   const [budget, setBudget] = useState("500");
   const [minutes, setMinutes] = useState("120");
   const grant = useAction(

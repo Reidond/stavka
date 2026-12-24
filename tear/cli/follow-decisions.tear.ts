@@ -62,6 +62,8 @@ interface Detail {
     readonly mission_ended: boolean;
   };
   readonly hq?: { readonly seat: Seat };
+  /** The mode the reply to the game's last tick said, by which the game goes until the next. */
+  readonly told_mode?: "llm" | "rule" | "degraded";
   readonly decisions: ReadonlyArray<Decision>;
 }
 
@@ -89,13 +91,14 @@ const tick = async (trial: Trial): Promise<void> => {
 };
 
 /** The words of `apps/cli/README.md`, "Following", for who commands. */
-const wordsOf = ({ summary, hq }: Detail): ReadonlyArray<string> => {
+const wordsOf = ({ summary, hq, told_mode }: Detail): ReadonlyArray<string> => {
   if (summary.mission_ended) return ["ENDED"];
   if (summary.hq_mode !== true) {
     return [{ llm: "AI", rule: "RULES", degraded: "DEGRADED" }[summary.mode]];
   }
   if (hq?.seat === "player") return ["PLAYER"];
-  return summary.mode === "llm" ? ["AI"] : ["GAME AI", "WAITING"];
+  if (summary.mode !== "llm") return ["GAME AI", "WAITING"];
+  return [told_mode === "rule" ? "WAITING" : "AI"];
 };
 
 /** The notices among the lines of stderr that say who commands; others are about the network. */
