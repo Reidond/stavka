@@ -3,7 +3,7 @@ import { type GroupState, MAX_COMMANDS_PER_REPLY } from "@stavka/protocol";
 import { groupIdOf, type OrderDraft, type Tactical, type World } from "../session/model";
 import { type CurrentOrder, heldObjectives } from "./orders";
 import { checkOrder, type PlannerContext } from "./planner";
-import { retirement, spentSquad, THREAT_RANGE_METERS } from "./rules";
+import { RETIRE_AGAIN_MS, retirement, spentSquad, THREAT_RANGE_METERS } from "./rules";
 import { onItsWay } from "./standstill";
 
 export interface ReplacementInput {
@@ -18,13 +18,21 @@ export interface ReplacementInput {
  * The squad that goes when the general raises one with the cap reached: the
  * spent squad the rules would retire (`spentSquad`), but never one that
  * attacks or is on its way somewhere (`onItsWay`), and none of `named`, the
- * squads the general's own answer gives an order.
+ * squads the general's own answer gives an order. None at all for
+ * `RETIRE_AGAIN_MS` after the game refused to remove one: the general is called
+ * about every order that failed, so another offered at its next look would be a
+ * paid call within the minute, for as long as players stay near its squads. The
+ * rules try the next squad at once, which costs nothing.
  */
 export const squadToReplace = (
   { world, tactical, current, nowMs }: ReplacementInput,
   named: ReadonlySet<string> = new Set(),
 ): GroupState | undefined =>
-  world.resources === null || world.groups.length !== world.resources.max_active_units
+  world.resources === null ||
+  world.groups.length !== world.resources.max_active_units ||
+  Object.values(tactical.groups).some(
+    ({ despawn_refused_at_ms: atMs }) => atMs !== undefined && nowMs - atMs < RETIRE_AGAIN_MS,
+  )
     ? undefined
     : spentSquad(
         {

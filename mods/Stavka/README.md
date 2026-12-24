@@ -303,6 +303,11 @@ says `its 2 soldiers joined group g-c1-7`. The soldiers go on counting for the
 engine's AI limit, so where that limit is what allows no more squads
 (`AIRoom`, above) no new squad comes in the place of the one that joined.
 
+It fails with `ai_limit` when no squad of six would fit after it either
+(`AIRoom` without its soldiers). The Commander removes a squad only to raise a
+new one, and cannot tell a cap that the engine's limit makes from the profile's:
+a squad of two would go and nothing come for it.
+
 In either mode the bridge keeps the receipts of an epoch, so that an order
 given again gets its first answer and does not run twice. Past 8192 of them
 (`MAX_RECEIPTS`) the oldest goes that is final and that the Commander has

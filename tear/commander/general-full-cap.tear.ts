@@ -5,7 +5,9 @@
 // nothing. Never a squad a player leads, one that attacks or is on its way to
 // its post, or one the same answer gives an order. The game reports something
 // new between the general's document and its answer: what counts is the last
-// report. When the game has no room for the new squad, the general is told why.
+// report. When a player would see the worn squad go, or the engine has no room
+// for a new one in its place, the game keeps it and raises none. The general is
+// told why, and no other is tried while the trial lasts.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -58,8 +60,6 @@ interface State {
   refuses: boolean;
   /** The game has room for the soldiers there are and no more. */
   crowded: boolean;
-  /** A squad left and no new one has come since. */
-  awaited: boolean;
   /** The squads the game would not remove, those sent to attack, and those sent to a post they are not at. */
   refused: string[];
   attacking: string[];
@@ -89,7 +89,8 @@ const has = (commands: ReadonlyArray<Command>, type: string) =>
 /** The squads that may go for a new one, by the game's last report. */
 const spent = (state: State): string[] =>
   state.squads.length !== cap(state) ||
-  state.awaited ||
+  // For five minutes, and no trial is that long.
+  state.refused.length > 0 ||
   has(state.arrived, "spawn_group") ||
   has(state.arrived, "despawn_group")
     ? []
@@ -98,7 +99,6 @@ const spent = (state: State): string[] =>
           ({ id, position, strength }) =>
             strength <= 3 &&
             id !== state.held &&
-            !state.refused.includes(id) &&
             !state.attacking.includes(id) &&
             // Two minutes on one spot would end a march; no trial is that long.
             !state.sent.includes(id) &&
@@ -128,7 +128,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     farm: true,
     refuses: false,
     crowded: false,
-    awaited: false,
     refused: [],
     attacking: [],
     sent: [],
@@ -230,16 +229,16 @@ export default test<Act, State, { stavka: typeof stack }>({
         } else {
           const position = params["position"] as Vector3;
           state.squads.push({ id: `g-${command_id}`, position, strength: 6 });
-          state.awaited = false;
           receipts.push({ command_id, status: "completed" });
         }
       } else if (type === "despawn_group") {
-        if (state.refuses || squad === state.held) {
-          fail("cannot_despawn_now");
+        const seen = state.refuses || squad === state.held;
+        if (seen || state.crowded) {
+          fail(seen ? "cannot_despawn_now" : "ai_limit");
           state.refused.push(squad);
+          state.noRoom ||= !seen;
         } else {
           state.squads = state.squads.filter(({ id }) => id !== squad);
-          state.awaited = true;
           receipts.push({ command_id, status: "completed" });
         }
       } else receipts.push({ command_id, status: "accepted" });
@@ -293,7 +292,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const detail = w.snapshots.stavka.detail as Detail | null;
     if (detail === null || state.foreign === null) return;
     const { squads, arrived } = state;
-    const shown = `cap ${cap(state)}, squads ${squads.map(({ id, strength }) => `${id} (${strength})`).join(", ")}; held ${state.held}, attacking ${state.attacking.join() || "none"}, sent ${state.sent.join() || "none"}, walks ${state.walks}, refused ${state.refused.join() || "none"}, farm ours ${state.farm}, a new one awaited ${state.awaited}`;
+    const shown = `cap ${cap(state)}, squads ${squads.map(({ id, strength }) => `${id} (${strength})`).join(", ")}; held ${state.held}, attacking ${state.attacking.join() || "none"}, sent ${state.sent.join() || "none"}, walks ${state.walks}, refused ${state.refused.join() || "none"}, farm ours ${state.farm}`;
     const out = arrived.findIndex(({ type }) => type === "despawn_group");
     assert(
       out < 0 || arrived.slice(out).some(({ type }) => type === "spawn_group"),
