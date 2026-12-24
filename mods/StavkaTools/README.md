@@ -122,7 +122,8 @@ enemy player's absence from `player_count` is not shown.
 on either world: what `despawn_group` does where a player would see the squad
 vanish (`mods/Stavka/README.md`, "Nobody sees a squad vanish"). A soldier of
 another squad stands in for the player. Five pairs of a worn squad and one of
-four stand 90 m apart, on open dry ground. The run checks:
+four stand 90 m apart, on open dry ground, no squad within 330 m of a base its
+side does not hold. The run checks:
 
 - Two soldiers, one of them at a tripod machine gun, join. The other squad has
   six at once and keeps its post and its order; the two keep their weapons and

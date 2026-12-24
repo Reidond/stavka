@@ -286,7 +286,7 @@ class StavkaJoinSmoke
       for (int turn = 0; turn < 360; turn += 10)
       {
         vector place = Ground(home + Vector(Math.Sin(turn * Math.DEG2RAD), 0, Math.Cos(turn * Math.DEG2RAD)) * away);
-        if (!Apart(place) || !Open(place)) continue;
+        if (!Apart(place) || !MayRaise(place) || !MayRaise(place + inland * APART) || !MayRaise(place + side * 30) || !Open(place)) continue;
         spots.Insert(place);
         if (spots.Count() > pairs.Count()) return;
       }
@@ -302,6 +302,20 @@ class StavkaJoinSmoke
     foreach (string id, SCR_CampaignMilitaryBaseComponent base : bridge.registry.bases)
     {
       if (vector.DistanceXZ(place, base.GetOwner().GetOrigin()) < 250) return false;
+    }
+    return true;
+  }
+
+  // Whether a squad may be raised there. The addon refuses one within 300 m of
+  // a base its side does not hold (`spawn_not_at_held_objective`); 330 m leaves
+  // it some room.
+  bool MayRaise(vector place)
+  {
+    foreach (string id, SCR_CampaignMilitaryBaseComponent base : bridge.registry.bases)
+    {
+      Faction holder = base.GetFaction();
+      if (holder && holder.GetFactionKey() == bridge.config.engineFaction) continue;
+      if (vector.DistanceXZ(place, base.GetOwner().GetOrigin()) < 330) return false;
     }
     return true;
   }
@@ -612,12 +626,12 @@ class StavkaJoinSmoke
     float farthest;
     foreach (IEntity soldier : joined)
     {
-      if (soldier && StavkaGroups.Alive(soldier)) farthest = Math.Max(farthest, vector.DistanceXZ(soldier.GetOrigin(), Other(0)));
+      if (soldier && StavkaGroups.Alive(soldier)) farthest = Math.Max(farthest, vector.DistanceXZ(soldier.GetOrigin(), other.destination));
     }
     if ((farthest > 40 || !other.joiners.IsEmpty()) && now - joinedAt < 170) return;
-    string took = Math.Round(now - joinedAt).ToString() + " s, the last " + Math.Round(farthest).ToString() + " m from the post";
+    string took = Math.Round(now - joinedAt).ToString() + " s, the last " + Math.Round(farthest).ToString() + " m from the post, " + other.joiners.Count().ToString() + " still on their way";
     Check(farthest <= 40 && other.joiners.IsEmpty() && joined.Count() == 2, "the soldiers who joined walk to the other squad's post", took);
-    Check(gunner && StavkaGroups.Alive(gunner) && !ChimeraCharacter.Cast(gunner).IsInVehicle() && vector.DistanceXZ(gunner.GetOrigin(), Other(0)) <= 40, "also the one who manned the machine gun");
+    Check(gunner && StavkaGroups.Alive(gunner) && !ChimeraCharacter.Cast(gunner).IsInVehicle() && vector.DistanceXZ(gunner.GetOrigin(), other.destination) <= 40, "also the one who manned the machine gun");
     string changed;
     foreach (IEntity owner, string weapons : carried)
     {
@@ -748,10 +762,10 @@ class StavkaJoinSmoke
       for (float z = minimum[2] + 200; z < maximum[2] - 200; z += 30)
       {
         vector land = Vector(x, 0, z);
-        if (Wet(land, -2) || !Wet(land, -30)) continue;
+        if (Wet(land, -2) || !Wet(land, -30) || !MayRaise(land)) continue;
         foreach (vector away : ways)
         {
-          if (!Wet(land + away * 0.5, 2) || !Wet(land + away, 2)) continue;
+          if (!Wet(land + away * 0.5, 2) || !Wet(land + away, 2) || !MayRaise(land + away)) continue;
           shore = Ground(land);
           sea = Ground(land + away);
           return true;
@@ -859,7 +873,8 @@ class StavkaJoinSmoke
   void Freed(float now)
   {
     StavkaGroups registry = bridge.registry;
-    if ((!registry.strays.Contains(pinned) || !Squad("cap-other").joiners.IsEmpty()) && now - phaseAt < 150) return;
+    // Just healed he crawls, half a metre a second, with up to 70 m to go.
+    if ((!registry.strays.Contains(pinned) || !Squad("cap-other").joiners.IsEmpty()) && now - phaseAt < 300) return;
     string took = Math.Round(now - phaseAt).ToString() + " s, ";
     Check(In("cap-other", knocked) && Squad("cap-other").joiners.IsEmpty() && Squad("cap-other").state.current == 6, "once awake he walks to his squad", took + Strength("cap-other"));
     Check(registry.strays.Contains(pinned) && Squad("full-other").state.current == 5 && now - phaseAt >= StavkaGroups.JOIN_AGAIN, "without the fire the other has a minute, does not come and leaves the squad", took + Strength("full-other"));
