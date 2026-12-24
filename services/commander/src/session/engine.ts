@@ -3182,7 +3182,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       const stored = yield* repo.loadMeta;
       const mission = body.type === "full" ? body.snapshot.mission : body.changes.mission;
       // A tick for a session this object has never seen: adopt it rather than
-      // answer a 4xx the operator could do nothing about. After a forget it is
+      // answer a 4xx the operator could do nothing about, unless a connect
+      // could not have started it either (below). After a forget it is
       // the game of the forgotten session, which was only silent and connects
       // no second time: the session is the one it connected as in this epoch.
       const forgotten = stored === null ? yield* repo.loadForgotten : null;
@@ -3225,8 +3226,10 @@ export const makeSessionEngine = Effect.gen(function* () {
               tactical: (yield* repo.loadTactical) ?? emptyTactical,
               now,
             };
-      const ahead = epochAhead(body.mission_epoch, now);
-      if (ahead !== null) return yield* new BadRequest({ message: ahead });
+      // As in `connect`: a session that exists keeps its id, whatever it is.
+      const refused =
+        epochAhead(body.mission_epoch, now) ?? (stored === null ? unaddressable(body) : null);
+      if (refused !== null) return yield* new BadRequest({ message: refused });
       if (body.mission_epoch < state.meta.mission_epoch) {
         return yield* new StaleEpoch({
           message: `tick is from mission epoch ${body.mission_epoch}; the session is at ${state.meta.mission_epoch}`,
