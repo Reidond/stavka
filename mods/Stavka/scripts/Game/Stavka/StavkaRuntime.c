@@ -211,9 +211,9 @@ class StavkaRuntime
   // side waiting; and never with one side, which has no other to wait for.
   protected bool PutOff(float now)
   {
-    float since = now - s_RefreshedAt;
-    // Below zero: a static outlives its world, and the new one's clock is behind.
-    if (m_PutOff || s_RefreshedFor == config.engineFaction || since < 0 || since >= APART_SECONDS / 2) return false;
+    if (m_PutOff || s_RefreshedFor.IsEmpty() || s_RefreshedFor == config.engineFaction) return false;
+    // Either way round: a static outlives its world, and the new one's clock is behind.
+    if (Math.AbsFloat(now - s_RefreshedAt) >= APART_SECONDS / 2) return false;
     refreshAt = s_RefreshedAt + APART_SECONDS;
     m_PutOff = true;
     return true;
