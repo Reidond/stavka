@@ -3290,7 +3290,7 @@ class StavkaHqConstruction
       {
         // Construction owns the crew: count it here. A truck lost after the
         // verified charge changes neither the crew nor the stage; its
-        // supplies and vehicle are simply no longer reported.
+        // vehicle is simply no longer reported.
         if (build.crew)
         {
           groups = 1;
@@ -3314,6 +3314,8 @@ class StavkaHqConstruction
         s_Source.Activity(faction, build.taskId, vehicles, aboard, groups, alive);
         if (vehicles <= 0) aboard = -1;
       }
+      // Paid: the site has all it takes, whatever is left on the truck.
+      if (build.paid > 0) aboard = build.suppliesRequired;
       // Built only now, every field collected.
       string activity = "{\"groups\":" + groups.ToString() + ",\"members_alive\":" + alive.ToString() + ",\"stage\":" + StavkaWire.Quote(stage);
       if (aboard >= 0) activity += ",\"supplies\":{\"delivered\":" + Math.Round(aboard).ToString() + ",\"required\":" + build.suppliesRequired.ToString() + "}";

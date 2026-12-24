@@ -905,7 +905,7 @@ runs) every bridge logs the game's own result and gives its seat back:
 ```
 
 A Commander that sent `config_updates.report_outcome` then gets the result on
-`mission.outcome` of every tick until one is acknowledged (at most 30 s), and
+`mission.outcome` of every tick until one is acknowledged (at most 50 s), and
 on the disconnect:
 
 ```json

@@ -191,9 +191,9 @@ export type HqSquadReach = typeof HqSquadReach.Type;
  * a squad there, `holding` a squad in the area with no timer running,
  * `awaiting_supplies` a recruitment the game refused for supplies,
  * `awaiting_capacity` the game's active-AI budget is full), and on
- * an `establish` task the supplies the engineer truck at the site holds
- * against the composition's catalog cost, the vehicles on it and, once placed,
- * the build progress. Sent
+ * an `establish` task the supplies the engineer truck holds, or the whole cost
+ * once the game has charged it, against the composition's catalog cost, the
+ * vehicles on it and, once placed, the build progress. Sent
  * complete on every tick; a key absent is not reported, never 0.
  */
 export const HqTaskActivity = Schema.Struct({

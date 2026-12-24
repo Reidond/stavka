@@ -417,7 +417,7 @@ const CASES: Readonly<Record<string, Case>> = {
     args: ["session", "matches", ...ONE],
     told: answer(`${S}/matches`, { matches: NIGHT }),
     says: ["Epoch 2 · Arland", "Won · winner OPFOR · SCORE", "Epoch 1 · only its debrief was kept"],
-    never: ["null", "--before", "Not reported"],
+    never: ["null", "--before", "No result reached Stavka"],
   },
   "a page of matches": {
     args: ["session", "matches", ...ONE, "--limit", "1"],
@@ -455,7 +455,7 @@ const CASES: Readonly<Record<string, Case>> = {
         rewritable: true,
       },
     }),
-    says: ["Not reported", "never ended", "rewrite --epoch 2", "Town: ours to enemy"],
+    says: ["No result reached Stavka", "never ended", "rewrite --epoch 2", "Town: ours to enemy"],
     never: ["Written", "null", "undefined"],
   },
   "a match nothing but the debrief is left of": {

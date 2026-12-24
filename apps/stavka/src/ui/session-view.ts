@@ -428,14 +428,16 @@ export const grantAcknowledgesSquads = (
     : {};
 
 /**
- * How the game itself ended the epoch, from its own end data, or that it has
- * not said; `null` while the mission runs and nothing was reported.
+ * How the game itself ended the epoch, from its own end data, or that Stavka
+ * does not know: a game that crashed never said, and one whose services were
+ * away at its end could not. `null` while the mission runs and nothing was
+ * reported.
  */
 export const outcomeText = (
   summary: Pick<SessionSummary, "mission_ended"> & Partial<Pick<SessionSummary, "outcome">>,
 ): string | null => {
   const outcome = summary.outcome;
-  if (outcome === undefined) return summary.mission_ended ? "Not reported by the game" : null;
+  if (outcome === undefined) return summary.mission_ended ? "No result reached Stavka" : null;
   const result =
     outcome.own_result === "won" ? "Won" : outcome.own_result === "lost" ? "Lost" : "No winner";
   return outcome.winner_factions.length === 0
