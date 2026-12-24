@@ -7,9 +7,10 @@ import { type KnownSession, RegistryRepository } from "./registry-repository";
 import type { StorageError } from "./session-repository";
 
 /**
- * `listSessions` returns every connected session, then this many of the
- * others, each kind newest first: a session that plays is never left out,
- * however many others there are.
+ * `listSessions` returns every connected session, then every one whose grant
+ * has not expired, then this many of the others, each kind newest first: a
+ * session that plays, or that may use a model again when its game comes back,
+ * is never left out, however many others there are.
  */
 export const REGISTRY_LIMIT = 200;
 /** A row is dropped after this long without a change, unless its grant lasts longer: 60 days. */
@@ -66,7 +67,7 @@ export const RegistryLive = Layer.effect(
       list: Effect.gen(function* () {
         const now = yield* time.now;
         yield* pruned(now);
-        const entries = yield* repo.list(REGISTRY_LIMIT, now - settings.connectionTimeoutMs);
+        const entries = yield* repo.list(REGISTRY_LIMIT, now - settings.connectionTimeoutMs, now);
         return {
           sessions: entries.map(({ summary, updated_at_ms }) => ({
             ...summary,

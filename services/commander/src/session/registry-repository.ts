@@ -20,13 +20,15 @@ export interface KnownSession {
 export interface RegistryRepositoryShape {
   readonly upsert: (summary: SessionSummary, atMs: number) => Effect.Effect<void, StorageError>;
   /**
-   * Every live session, then at most `limit` of the others; each kind most
-   * recently updated first. Live: the summary says connected, and its last
-   * tick, or without one its last update, is not before `liveSinceMs`.
+   * Every live session, then every other one whose grant has not expired by
+   * `now`, then at most `limit` of the rest; each kind most recently updated
+   * first. Live: the summary says connected, and its last tick, or without one
+   * its last update, is not before `liveSinceMs`.
    */
   readonly list: (
     limit: number,
     liveSinceMs: number,
+    now: number,
   ) => Effect.Effect<ReadonlyArray<RegistryEntry>, StorageError>;
   /** Every row, without a limit; of a summary only the grant is read. */
   readonly known: Effect.Effect<ReadonlyArray<KnownSession>, StorageError>;
@@ -58,6 +60,9 @@ const decodeGrant = Schema.decodeUnknownOption(Schema.fromJsonString(AiGrant));
 /** Takes one binding, the time a live session was last heard at or after. */
 const LIVE = `json_extract(summary, '$.connected')
   AND COALESCE(json_extract(summary, '$.last_tick_at_ms'), updated_at_ms) >= ?`;
+
+/** Takes one binding, the time after which the grant of a row ends. */
+const GRANTED = `COALESCE(json_extract(summary, '$.grant.expires_at_ms'), 0) > ?`;
 
 export const makeRegistryRepository = (
   sql: SqlExecutor,
@@ -115,13 +120,13 @@ export const makeRegistryRepository = (
           sql.run(
             `DELETE FROM sessions WHERE updated_at_ms < ?
                AND (updated_at_ms < ? OR json_extract(summary, '$.last_tick_at_ms') IS NULL)
-               AND COALESCE(json_extract(summary, '$.grant.expires_at_ms'), 0) <= ?`,
+               AND NOT (${GRANTED})`,
             unusedBeforeMs,
             deadBeforeMs,
             now,
           ),
         ).pipe(Effect.asVoid),
-      list: (limit, liveSinceMs) =>
+      list: (limit, liveSinceMs, now) =>
         attempt("list sessions", () => [
           ...sql.run(
             `SELECT summary, updated_at_ms FROM sessions WHERE ${LIVE}
@@ -129,9 +134,16 @@ export const makeRegistryRepository = (
             liveSinceMs,
           ),
           ...sql.run(
-            `SELECT summary, updated_at_ms FROM sessions WHERE NOT (${LIVE})
+            `SELECT summary, updated_at_ms FROM sessions WHERE NOT (${LIVE}) AND ${GRANTED}
+             ORDER BY updated_at_ms DESC`,
+            liveSinceMs,
+            now,
+          ),
+          ...sql.run(
+            `SELECT summary, updated_at_ms FROM sessions WHERE NOT (${LIVE}) AND NOT (${GRANTED})
              ORDER BY updated_at_ms DESC LIMIT ?`,
             liveSinceMs,
+            now,
             limit,
           ),
         ]).pipe(
