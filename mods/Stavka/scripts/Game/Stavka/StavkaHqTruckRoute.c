@@ -23,7 +23,7 @@ class StavkaHqSiteWay
   static const float ROAD_WIDTH = 2;
   static const float RING_MIN = 12;
   static const float RING_MAX = 28;
-  // The least share of the ring's navmesh cells that must join a road.
+  // The least share of the ring's navmesh cells that their road must join.
   static const float RING_SHARE = 0.1;
   // Off the road a metre costs the driver AI this much more, and the rest of
   // the way beyond the grid is this much longer than a straight line. With both
@@ -52,7 +52,9 @@ class StavkaHqSiteWay
   float tellAt;
   float askedAt = -1;
   string evidence;
-  // The places on the ring that join a road.
+  // The places on the ring that the road nearest to them joins: there the
+  // driver AI leaves the road, and where that leads nowhere he gets no farther,
+  // even if another road joins the place.
   ref array<vector> parks = {};
   // The cheapest way from here to every cell is known (Explore).
   bool explored;
@@ -62,14 +64,18 @@ class StavkaHqSiteWay
   protected ref array<vector> m_Trees = {};
   // The grid so far, read for Judge or for Explore, never for both: every
   // cell's place, its mark (0: off the mesh or under water, 1: on it, 2: on it
-  // and a road's, or for Judge joined to one; or SHUT), and the cells to go on
-  // from.
+  // and a road's; for Judge 2 and more: joined to a road, one number for each
+  // part of the mesh; or SHUT), and the cells to go on from.
   protected ref array<vector> m_Spots = {};
   protected ref array<int> m_Marks = {};
   protected ref array<int> m_Open;
   protected int m_iNext;
-  // Judge: the road cells it began with.
-  protected int m_iStarts;
+  // Judge: the road cells, the one to go on with, and the last part's number.
+  protected ref array<int> m_Starts;
+  protected int m_iStartNext;
+  protected int m_iPart = 1;
+  // The points of the roads around, on the mesh or not.
+  protected ref array<vector> m_Roads = {};
   // Explore: each cell's cost from here, the one before it, whether it is
   // queued, and the cell the truck stands in.
   protected ref array<float> m_Costs = {};
@@ -136,15 +142,25 @@ class StavkaHqSiteWay
     if (!m_Open)
     {
       m_Open = {};
-      RoadCells(side, m_Marks, m_Open);
-      m_iStarts = m_Open.Count();
+      m_Starts = {};
+      RoadCells(side, m_Marks, m_Starts);
+      foreach (int start : m_Starts) m_Marks[start] = 1;
     }
     array<int> stepA = {1, -1, 0, 0, 1, 1, -1, -1};
     array<int> stepB = {0, 0, 1, -1, 1, -1, 1, -1};
-    for (; m_iNext < m_Open.Count(); m_iNext++)
+    while (true)
     {
       if (System.GetTickCount() >= until) return;
-      int from = m_Open[m_iNext];
+      if (m_iNext >= m_Open.Count())
+      {
+        // The next part of the mesh, from a road cell in none so far.
+        while (m_iStartNext < m_Starts.Count() && m_Marks[m_Starts[m_iStartNext]] != 1) m_iStartNext++;
+        if (m_iStartNext >= m_Starts.Count()) break;
+        m_iPart++;
+        m_Marks[m_Starts[m_iStartNext]] = m_iPart;
+        m_Open.Insert(m_Starts[m_iStartNext]);
+      }
+      int from = m_Open[m_iNext++];
       int fromA = from / side;
       int fromB = from % side;
       for (int m = 0; m < 8; m++)
@@ -156,29 +172,65 @@ class StavkaHqSiteWay
         if (m_Marks[beside] != 1) continue;
         vector hit;
         if (!paths.RayTrace(m_Spots[from], m_Spots[beside], hit)) continue;
-        m_Marks[beside] = 2;
+        m_Marks[beside] = m_iPart;
         m_Open.Insert(beside);
       }
     }
+    RoadsNear();
     int ring;
-    int joined;
     foreach (int index, vector ground : m_Spots)
     {
       float away = vector.DistanceXZ(ground, at);
       if (m_Marks[index] == 0 || away < RING_MIN || away > RING_MAX) continue;
       ring++;
-      if (m_Marks[index] != 2) continue;
-      joined++;
+      if (m_Marks[index] < 2 || m_Marks[Cell(side, RoadAt(ground))] != m_Marks[index]) continue;
       parks.Insert(ground);
     }
     state = 1;
-    if (m_iStarts == 0) state = 2;
-    else if (joined < ring * RING_SHARE) state = -1;
+    if (m_Starts.IsEmpty()) state = 2;
+    else if (parks.Count() < ring * RING_SHARE) state = -1;
     if (ring == 0) state = -1;
-    evidence = string.Format("%1 of %2 parking cells on the vehicle navmesh join a road (%3 road cells within %4 m)", joined, ring, m_iStarts, CELL * HALF);
+    evidence = string.Format("%1 of %2 parking cells on the vehicle navmesh join the road nearest to them (%3 road cells within %4 m)", parks.Count(), ring, m_Starts.Count(), CELL * HALF);
     m_Spots = null;
     m_Marks = null;
     m_Open = null;
+    m_Starts = null;
+    m_Roads = null;
+  }
+
+  // Keeps of the roads' points those that can be the nearest to a place on the
+  // ring.
+  protected void RoadsNear()
+  {
+    float least = float.MAX;
+    foreach (vector road : m_Roads) least = Math.Min(least, vector.DistanceXZ(road, at));
+    array<vector> near = {};
+    foreach (vector point : m_Roads) if (vector.DistanceXZ(point, at) <= least + RING_MAX * 2) near.Insert(point);
+    m_Roads = near;
+  }
+
+  // The point of a road nearest to that place.
+  protected vector RoadAt(vector place)
+  {
+    vector best = place;
+    float nearest = float.MAX;
+    foreach (vector road : m_Roads)
+    {
+      float away = vector.DistanceXZ(road, place);
+      if (away >= nearest) continue;
+      nearest = away;
+      best = road;
+    }
+    return best;
+  }
+
+  // The cell that point lies in; -1: off the grid.
+  protected int Cell(int side, vector point)
+  {
+    int a = Math.Round((point[0] - at[0]) / CELL) + HALF;
+    int b = Math.Round((point[2] - at[2]) / CELL) + HALF;
+    if (a < 0 || b < 0 || a >= side || b >= side) return -1;
+    return a * side + b;
   }
 
   // The point itself when the ring joins a road there (or nothing is known),
@@ -361,7 +413,8 @@ class StavkaHqSiteWay
     return exit;
   }
 
-  // The cells roads run through, on the mesh: marked joined and queued.
+  // The cells roads run through, on the mesh: marked joined and queued. Their
+  // points, on the mesh or not, go into m_Roads.
   protected void RoadCells(int side, notnull array<int> marks, notnull array<int> open)
   {
     SCR_AIWorld aiWorld = SCR_AIWorld.Cast(GetGame().GetAIWorld());
@@ -380,10 +433,9 @@ class StavkaHqSiteWay
         for (float along = 0; along <= span; along += CELL)
         {
           vector point = line[i - 1] + (line[i] - line[i - 1]) * (along / span);
-          int a = Math.Round((point[0] - at[0]) / CELL) + HALF;
-          int b = Math.Round((point[2] - at[2]) / CELL) + HALF;
-          if (a < 0 || b < 0 || a >= side || b >= side) continue;
-          int cell = a * side + b;
+          int cell = Cell(side, point);
+          if (cell < 0) continue;
+          m_Roads.Insert(point);
           if (marks[cell] != 1) continue;
           marks[cell] = 2;
           open.Insert(cell);

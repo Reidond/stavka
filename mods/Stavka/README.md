@@ -1638,9 +1638,11 @@ cliff lies between: the drive then ends `UNREACHABLE` at its foot
 trucks' navmesh (`BTRlike`) around it once: 160 m each way in 4 m cells,
 joined from the road cells outwards wherever a navmesh ray is clear. That
 navmesh goes on over the ground of a lake, but the driver AI stops at the shore,
-so what is under water does not count. A site
+so what is under water does not count. Nor does a place that some road joins, but
+not the one nearest to it (that road runs on a ledge, behind a hedge, across the
+water): there the driver AI leaves the road, and there the drive ends. A site
 is refused when a road is near but under a tenth of the ring a truck parks on
-(12 to 28 m from the point) joins it, or when that ring has no navmesh. With
+(12 to 28 m from the point) counts, or when that ring has no navmesh. With
 no road in that square nothing is known, and construction lists the site only
 when it has no other: such drives go cross-country, and in the lab runs trucks
 from the headquarters never reached two of five such sites. This can refuse a
@@ -1649,7 +1651,7 @@ the lab runs). The reading takes 12 to 57 ms per site and is spread over frames,
 2 ms in each (all of it in one frame was the longest regular frame of a match);
 one site at a time, one a second at most. The verdict is logged: `a truck can get to`, `no way for a truck to` or `no
 road near to tell if a truck can get to` `the site at grid <grid>: <n> of <m>
-parking cells on the vehicle navmesh join a road ...`.
+parking cells on the vehicle navmesh join the road nearest to them ...`.
 
 **Mines on the way.** Everon has live anti-tank mines across the road at six
 places, two of them on main roads, and the driver AI drives into them. At one of
@@ -1680,7 +1682,7 @@ where on the ring the truck may park. The spot 20 m from
 the point on the truck's own side can lie on a ledge although the rest of the
 ring joins a road: every drive to one such site ended `UNREACHABLE`, at the
 foot of the ledge or hundreds of metres before it. The truck then makes for
-the nearest place that joins a road, 16 to 24 m from the point, to within 4 m
+the nearest place that its road joins, 16 to 24 m from the point, to within 4 m
 as with a second parking approach, and the log
 says so: `no way for the truck to <spot>, 20 m from the HQ point on its own
 side; it parks at <place>`.
