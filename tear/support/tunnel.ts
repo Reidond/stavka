@@ -24,6 +24,8 @@ const STALE = `Bearer ${"5".repeat(64)}`;
 
 export class Tunnel {
   mode: TunnelMode = "up";
+  /** The fields an agent from before them does not send, taken off the top of every answer. */
+  unknown: ReadonlyArray<string> = [];
   readonly exchanges: Exchange[] = [];
   readonly #server: Server;
   readonly #target: string;
@@ -101,12 +103,19 @@ export class Tunnel {
       this.exchanges.push({ method, path, authorization, status: 524, body: null });
       return { status: 524, type: "text/plain", text: "error code: 524" };
     }
-    const { upstream, text } = answer;
+    const { upstream } = answer;
+    let { text } = answer;
     let parsed: unknown = text;
     try {
       parsed = JSON.parse(text);
     } catch {
       // Not JSON: the text is the body.
+    }
+    if (this.unknown.length > 0 && typeof parsed === "object" && parsed !== null) {
+      parsed = Object.fromEntries(
+        Object.entries(parsed).filter(([name]) => !this.unknown.includes(name)),
+      );
+      text = JSON.stringify(parsed);
     }
     this.exchanges.push({ method, path, authorization, status: upstream.status, body: parsed });
     return {

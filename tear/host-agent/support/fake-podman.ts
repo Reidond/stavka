@@ -218,6 +218,8 @@ export class FakePodman {
   refuses = false;
   /** How often a process of the game server was killed before it had stopped by itself. */
   killed = 0;
+  /** How many lines of the game server's log each read of it was given. */
+  readonly logReads: Array<number> = [];
   /** Podman's service drops every connection, as one that is starting or restarting does. */
   down = false;
   /** Operations Podman takes and does not answer until `release`. */
@@ -678,6 +680,7 @@ export class FakePodman {
       const since = Number(url.searchParams.get("since") ?? "0") * 1000;
       const tail = Number(url.searchParams.get("tail") ?? "1000");
       const lines = entry.log.filter((line) => line.atMs >= since).slice(-tail);
+      if (name === SERVER) this.logReads.push(lines.length);
       const body = logStream(lines);
       response.writeHead(200, {
         "content-type": "application/octet-stream",

@@ -76,6 +76,15 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   optional, so that the reply of an older agent still decodes. An older app
   ignores it and shows `bridge`. `bridgeStops` gives every stop, one for sides
   that stopped for the same reason.
+- **`ServerStatus.script_errors` (agent 0.7.0) are the errors in the addon's own
+  scripts since the server process started**: `{ count, partial, last }`, with
+  `last` the newest one as `{ at_ms, reason, file, line }`, or `null` when there
+  was none. `partial` says that the agent did not read the whole log, so there
+  may have been more. It holds the engine's reason and the place in the script
+  and no line of the log, which may name a player. It is `null` when the server
+  is not running, and optional, so that the reply of an older agent still
+  decodes: the app and the CLI then say nothing of errors. What counts is in
+  `host/agent/README.md`, "Script errors".
 - **`installAddon` installs a build that is already on the host** (by `build`
   id, under the agent's builds directory), restarts the server and waits up to
   `wait_seconds` (default 90, at most 300) for the bridge to connect.
