@@ -25,10 +25,11 @@ export type Trouble = typeof Trouble.Type;
  * Whether the evening goes as the owner granted it. A session is watched while
  * it has a grant that has not expired, unless the owner switched it to the
  * rules, and for 15 minutes more when the grant ran out in a match that still
- * runs; with none, nothing is watched, and only a crash of the server of a
- * connected game is told, because it ends a grant for one mission. The Worker's
- * schedule makes the same check, and a run that finds a trouble fails, which is
- * what an alert of the platform counts (`apps/stavka/README.md`, "The alarm").
+ * runs; with none, nothing is watched, and only a crash of the server is told,
+ * for 15 minutes after its game last sent something, because it ends a grant
+ * for one mission. The Worker's schedule makes the same check, and a run that
+ * finds a trouble fails, which is what an alert of the platform counts
+ * (`apps/stavka/README.md`, "The alarm").
  */
 export const Alarm = Schema.Struct({
   checked_at_ms: Schema.Finite,

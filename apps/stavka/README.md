@@ -211,9 +211,10 @@ rules. A grant that runs out in the middle of a match is told for 15 minutes, as
 runs: the text says whether the rule commander or the game's own one plays now. One that runs out
 after its match, or that the owner revoked, is not told.
 
-With no such session nothing is watched, and a stopped server is no trouble. A crash is told all the
-same while a game is connected: the server that Podman started again begins a new mission, which
-ends a grant for one mission, so no session is left to watch.
+With no such session nothing is watched, and a server that you stopped is no trouble. A crash is told
+all the same, in a mission that has not ended and whose game sent something in the last 15 minutes:
+the server that Podman started again begins a new mission, which ends a grant for one mission, so no
+session is left to watch. That is told while the server runs again and when it stays down.
 
 A grant for one mission whose requests are used up is told until it is renewed or revoked, and one
 that ran out for its 15 minutes, also after a switch to the rules: the Commander records that switch

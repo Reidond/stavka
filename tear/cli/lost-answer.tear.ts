@@ -45,10 +45,11 @@ const CALLS: ReadonlyArray<Lost> = [
   lost(["session", "revoke", ...ONE, "--yes"], `DELETE ${S}/grant`, SHOW),
   lost(["session", "mode", ...ONE, "rule"], `PUT ${S}/mode`, SHOW),
   lost(["session", "end", ...ONE, "--yes"], `POST ${S}/end`, SHOW),
+  // Of an earlier match too, which `session debrief` does not show.
   lost(
     ["session", "rewrite", ...ONE, "--yes"],
     `POST ${S}/debrief/rewrite`,
-    "stavka session debrief",
+    "stavka session match ",
   ),
   lost(["session", "forget", ...ONE, "--yes"], `DELETE ${S}`, LIST),
   lost(["sessions", "stop-ai", "--yes"], `DELETE ${O}/sessions/grants`, LIST),

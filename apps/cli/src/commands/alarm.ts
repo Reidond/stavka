@@ -14,7 +14,7 @@ export const alarm = define({
   details: [
     "Watches the sessions with a grant that has not expired: the host, the game server, its bridges, the addon's scripts, the disk, the grant's budget and the models.",
     "A grant that ran out in the middle of a match is told for 15 minutes, as long as that match runs.",
-    "A crash of the game server is told without such a session too, while a game is connected: it ends a grant for one mission.",
+    "A crash of the game server is told without such a session too, also when the server stays down, for 15 minutes after the game last sent something: it ends a grant for one mission.",
     "Exit 0 when the check could be made, whatever it found; `troubles` in the answer lists what is wrong.",
   ],
   config: {},

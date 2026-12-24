@@ -133,6 +133,9 @@ const restartTroubles = ({ restarts, uptime_seconds: up }: ServerStatus): Readon
     ? []
     : [about("crash", `${restartsTitle(restarts)}. ${RESTARTS_COST}`)];
 
+const notRunning = ({ state }: ServerStatus): Trouble =>
+  about("server", `The game server is not running: ${state}.`);
+
 const hostTroubles = Effect.gen(function* () {
   const host = yield* HostAgent;
   const server = yield* host.call((agent) => agent.server.status());
@@ -143,7 +146,7 @@ const hostTroubles = Effect.gen(function* () {
           ...scriptTroubles(server),
           ...restartTroubles(server),
         ]
-      : [about("server", `The game server is not running: ${server.state}.`)];
+      : [notRunning(server)];
   const report = yield* host.call((agent) => agent.observe.doctor());
   const disk = report.findings.find((finding) => finding.name === "disk");
   return disk === undefined || disk.status === "ok"
@@ -158,14 +161,24 @@ const hostTroubles = Effect.gen(function* () {
 /**
  * A new game process has a new mission epoch, which ends a grant for one
  * mission: once it has connected, no session is watched. Of the host only the
- * crash is then news, not that it does not answer.
+ * crash is then news, also one after which the server stays down, and not that
+ * the host does not answer or that the owner stopped the server.
  */
 const crashTroubles = Effect.gen(function* () {
   const host = yield* HostAgent;
-  return restartTroubles(yield* host.call((agent) => agent.server.status()));
+  const server = yield* host.call((agent) => agent.server.status());
+  return server.state === "failed" ? [notRunning(server)] : restartTroubles(server);
 }).pipe(Effect.catch(() => Effect.succeed([])));
 
-/** The host is asked only while a session is watched or a game is connected: without one, a stopped server is no trouble. */
+/** Whether a game is connected or was in the last 15 minutes: one that crashed counts as gone a minute after its last tick. */
+const playedLately = (
+  { connected, mission_ended, last_tick_at_ms }: SessionSummary,
+  now: number,
+): boolean =>
+  connected ||
+  (!mission_ended && last_tick_at_ms !== null && now - last_tick_at_ms < NEWS_SECONDS * 1000);
+
+/** The host is asked only while a session is watched or a game played lately: without one, a stopped server is no trouble. */
 export const checkAlarm = Effect.gen(function* () {
   const commander = yield* Commander;
   const checked_at_ms = yield* Clock.currentTimeMillis;
@@ -181,7 +194,9 @@ export const checkAlarm = Effect.gen(function* () {
     troubles.push(...found);
   }
   if (watched.length > 0) troubles.unshift(...(yield* hostTroubles));
-  else if (sessions.some(({ connected }) => connected)) troubles.push(...(yield* crashTroubles));
+  else if (sessions.some((summary) => playedLately(summary, checked_at_ms))) {
+    troubles.push(...(yield* crashTroubles));
+  }
   return { checked_at_ms, watched, troubles } satisfies Alarm;
 }).pipe(
   Effect.catch((error) =>
