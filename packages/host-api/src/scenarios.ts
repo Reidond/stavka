@@ -63,7 +63,7 @@ export const CHECK_SCENARIOS = [
   {
     name: "seize",
     summary: "The bridge orders two squads to attack the nearest enemy base until it is friendly",
-    expected_seconds: 90,
+    expected_seconds: 120,
     timeout_seconds: 400,
     network: "outbound",
     kind: "smoke",

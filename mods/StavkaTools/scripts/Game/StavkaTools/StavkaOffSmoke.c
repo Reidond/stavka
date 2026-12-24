@@ -616,7 +616,7 @@ class StavkaOffSmoke
       wire.Queue(id, bridge.hq.options[0].id, bridge.hq.revision);
       return true;
     }
-    Check(false, "the seat has an option to select");
+    Check(false, "the seat has an option to select", "from one starting place no base is in reach; -stavkaReportStart names another");
     Finish();
     return false;
   }

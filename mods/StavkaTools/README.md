@@ -121,23 +121,26 @@ a tick is waited out too, the run moves the start of that wait ten minutes back
 Later bridges stand for later matches of the same server process. A 401 at the
 connect of the next one is final, since the keys were just refused for the whole
 wait. Once a connect is accepted, a 401 at the next bridge's connect is waited
-out, and one for other keys stops the bridge at once. A connect that arrives cut off twice (400
-`MALFORMED_BODY`) is sent again and accepted; one that always does stops the
-bridge after four requests; a map is sent again as it was. A tick that was no
-JSON when it was sent is built again at once, and so is one that arrives cut
-four times. One whose answer was lost and whose next four tries arrive cut is
-sent a sixth time byte for byte, which the fixture, like the Commander, takes
-only so. Last, the orders: a move and a spawn whose reply comes a minute after
-its tick (the run moves that tick's start) fail as `order_too_old` and cost
-nothing, a move whose reply comes 27 s after it, as after one lost answer, runs,
-and a spawn at a base of the other side fails as `spawn_not_at_held_objective`.
+out, and one for other keys stops the bridge at once. A connect that arrives cut
+off twice (400 `MALFORMED_BODY`) is sent again and accepted; one that always
+does stops the bridge after four requests; a map is sent again as it was. A tick
+that was no JSON when it was sent is built again at once, and so is one that
+arrives cut four times. One whose answer was lost and whose next four tries
+arrive cut is sent a sixth time byte for byte, which the fixture, like the
+Commander, takes only so. Last, the orders: a move and a spawn whose reply comes
+a minute after its tick (the run moves that tick's start) fail as
+`order_too_old` and cost nothing, a move whose reply comes 27 s after it, as
+after one lost answer, runs, and a spawn at a base of the other side fails as
+`spawn_not_at_held_objective`.
 
 `-stavkaSmoke 1 -stavkaSmokeHqOff 1` is the same file on the HQ world, about two
 minutes: one bridge in the US commander seat under a grant. Three ticks answered
 503 lend the seat to the game and the next answer takes it again; three answered
 401 do the same, on the same session. Then a selection whose reply comes a
 minute after its tick fails as `hq_revision_stale`, and the next one makes its
-task.
+task. From one of the starting places the game draws, no base is in reach and
+there is nothing to select; `-stavkaReportStart US_5375_11057,USSR_2745_4033`
+starts the US at another.
 
 The run checks what the bridges do. What the owner reads is in the server log
 of the same run, after `[Stavka] ` (`mods/Stavka/README.md`, "When Stavka does

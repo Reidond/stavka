@@ -357,7 +357,7 @@ it against the `case` of `reforger/check.sh`, so a scenario added to
 | `smoke` | about 1 min 25 s | 240 s | none |
 | `compile` | about 3 s | 150 s | none |
 | `chain` | about 3 min | 480 s | none |
-| `seize` | about 1 min 30 s, up to the limit when the squads are slow | 400 s | outbound only |
+| `seize` | about 2 min from the headquarters `HQWest`, 4 min 30 s from `HQEast`; the game picks one | 400 s | outbound only |
 | `combat` | about 12 min: the fight runs to its 330 ticks unless the base falls | 900 s | outbound only |
 | `capture` | about 1 min | 240 s | outbound only |
 | `stats` | about 1 min 45 s | 240 s | outbound only |
@@ -393,7 +393,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--scenario chain` | The smoke runner with `-stavkaSmokeChain 1`: after the first base it takes two more that were out of radio range at the start, squads spawned beside each, and logs when each became takeable and when it fell. It takes about three minutes, so it is its own scenario with its own limit. No network |
 | `--scenario compile` | Stop as soon as the scripts compile, the playable addon alone and then with the development addon. No network |
 | `--scenario capture` | Run the unmodified bridge against the loopback capture endpoint and keep every request body |
-| `--scenario seize` | The same endpoint with another script: two squads are spawned beside the enemy base nearest the headquarters and ordered to attack it. Passes when that base is reported `friendly`; `capture.seize` in the document has the objective and the seconds it took |
+| `--scenario seize` | The same endpoint with another script: two squads are spawned 250 m out on the way from the headquarters to the enemy base nearest it and ordered to attack that base (the addon raises no squad near a base its side does not hold). Passes when that base is reported `friendly`; `capture.seize` in the document has the objective and the seconds it took |
 | `--scenario combat` | The same endpoint with the opposition on (`"opposition": true` in the check's profile; the other scenarios run with it off): four squads spawn at the held base nearest the enemy base nearest the headquarters and attack that base together while the engine's FIA patrols defend it; as the Commander's rules do (`PRODUCT.md` section 5.3), a squad at half strength or less withdraws to that base, the assault withdraws when it is outnumbered by the defenders seen or held up for five minutes without a capture, and goes in again only with twice the defenders seen, while one replacement at a time is raised above the manpower reserve. Passes when a patrol appeared, a tick body carried a contact and either side lost a member; whether the base fell is reported, not required. `combat` in the document has the contacts seen, the casualties on both sides, whether the base fell, the timings and `plan`: the staging base, the defenders known, the waves, withdrawals and stalls, the orders that failed and the seconds to take the base |
 | `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures. At most ten of six soldiers stand at once (`mods/Stavka/README.md`, `ai_limit`) |
 | `--timeout S` | Hard deadline. Through `pnpm mod:check` the default is the limit of the scenario (above); the script run directly defaults to 240 |
@@ -1275,9 +1275,9 @@ were made on 1.9.0.47.
   header and no `-config`: both the base game's
   `{DC924A8DDECC73AD}worlds/MP/CTI_Campaign_Arland.ent` and a loose sub-scene
   of it load in about 7 s and run `SCR_GameModeCampaign` with no player
-  connected. Headquarters are assigned at once (`HQWest` to USSR, `HQEast` to
-  US in every run so far); the other six bases have an owner that is not the
-  commander's side, so the bridge reports them as `enemy`.
+  connected. Headquarters are assigned at once, `HQWest` and `HQEast` to
+  either side; the other six bases have an owner that is not the commander's
+  side, so the bridge reports them as `enemy`.
 - Every base of Conflict Arland except the two headquarters is the prefab
   `ConflictMilitaryBase.et`, whose `SCR_CampaignSeizingComponent` has
   `m_bCapturingRequiresPlayer` set: with no player in the 50 m capture area

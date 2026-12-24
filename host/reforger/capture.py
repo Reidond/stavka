@@ -14,9 +14,10 @@ Replies follow protocol v1 as decoded by StavkaWire.c.
                                [--plan tour|load|seize|combat] [--ticks N] [--groups N]
 
 The `seize` plan reads the campaign's bases from the snapshots: it spawns two
-squads beside the enemy base nearest the commander's headquarters, orders
-them to attack it and ends a few ticks after that base is reported `friendly`,
-or at the tick limit with `complete: false`.
+squads on the way from the commander's headquarters to the enemy base nearest
+it, as far out as the addon raises a squad, orders them to attack that base and
+ends a few ticks after it is reported `friendly`, or at the tick limit with
+`complete: false`.
 
 The `combat` plan attacks the same base with the opposition on (the profile's
 `opposition`, which only this plan turns on) the way the Commander's rules do
@@ -53,6 +54,11 @@ HOLD_RATIO = 1           # ...and to keep one going while no capture runs
 STALL_S = 300            # held up near the target this long without a capture: stalled
 SPAWN_COST = 6
 RESERVE = 12             # manpower the rules never spend below
+
+# The seize plan: how far from the headquarters its squads appear. The addon
+# raises none near a base its side does not hold, unless one it does hold is
+# within 300 m of the place too (`HeldAt` in StavkaGroups.c).
+SPAWN_OUT_M = 250
 
 
 def distance(a, b):
@@ -164,12 +170,16 @@ class Commander:
                 others = []
             if held and others:
                 home = held[0]["position"]
-                nearest = min(others, key=lambda o: (o["position"][0] - home[0]) ** 2 + (o["position"][2] - home[2]) ** 2)
+                nearest = min(others, key=lambda o: distance(o["position"], home))
                 self.target, self.target_from = nearest["id"], nearest["status"]
-                x, y, z = nearest["position"]
-                # 75 m either side: outside the 50 m capture area, a short walk.
-                orders.append(("seize-spawn-a", "spawn_group", {"template": "infantry_squad", "position": [x + 75, y, z]}))
-                orders.append(("seize-spawn-b", "spawn_group", {"template": "infantry_squad", "position": [x - 75, y, z]}))
+                goal = nearest["position"]
+                away = distance(goal, home)
+                # Not into the 50 m capture area when the base is that near.
+                part = min(SPAWN_OUT_M, max(0, away - 100)) / away
+                x, z = (home[i] + (goal[i] - home[i]) * part for i in (0, 2))
+                for name, side in (("a", 40), ("b", -40)):
+                    orders.append((f"seize-spawn-{name}", "spawn_group",
+                                   {"template": "infantry_squad", "position": [x + side, home[1], z]}))
         if self.target is None:
             return orders
         target = self.objectives[self.target]
