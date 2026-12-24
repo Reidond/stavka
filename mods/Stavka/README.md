@@ -1098,8 +1098,10 @@ change, the task's completion and the victory.
     other truck that can place an HQ. Now and then one soldier keeps his
     seat after it (the game has his behaviour for getting out and
     he never starts), so while a member still sits the same order is given
-    again 15 s after the one before, three times in all (`Dismount`). Nothing
-    else follows. A squad a player has or ordered does not get it, nor one in
+    again 15 s after the one before, three times in all (`LastOrder`, then
+    `Dismount` once a tick). The repeat needs that tick: after the bridge has
+    stopped nothing ticks, so nothing is given again there. Nothing else
+    follows. A squad a player has or ordered does not get it, nor one in
     a vehicle a player is in.
   - **When Stavka has the seat again,** a squad that held a base holds it again
     if it is still its side's, and one on its way goes on if its task still

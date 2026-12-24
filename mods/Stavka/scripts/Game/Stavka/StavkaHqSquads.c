@@ -1388,6 +1388,19 @@ class StavkaHqSquads
   // looks once a tick, and while a member still sits the order is given again
   // DISMOUNT_SECONDS after the one before, GET_OUT_TRIES times in all.
   static const float DISMOUNT_SECONDS = 15;
+
+  // The first of them, for everybody who stops commanding a squad: what an
+  // earlier get-out counted (GetOut uses the same two fields) is forgotten, or
+  // a squad told to get out a moment ago, or three times earlier in the match,
+  // would get no last order. The repeat is Dismount alone, once a tick; where
+  // nothing ticks afterwards there is this one order only.
+  void LastOrder(StavkaHqSquad squad)
+  {
+    squad.ridingAt = -1;
+    squad.getOuts = 0;
+    Dismount(squad);
+  }
+
   void Dismount(StavkaHqSquad squad)
   {
     if (squad.phase != "suspended" || !PlayerHold(squad).IsEmpty() || OutsideOrder(squad)) return;
@@ -2103,11 +2116,8 @@ class StavkaHqSquads
     if (!dismounted)
     {
       dismounted = true;
-      foreach (StavkaHqSquad first : squads)
-      {
-        first.ridingAt = -1;
-        first.getOuts = 0;
-      }
+      foreach (StavkaHqSquad first : squads) LastOrder(first);
+      return;
     }
     foreach (StavkaHqSquad rider : squads) Dismount(rider);
   }
