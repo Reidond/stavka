@@ -6,14 +6,18 @@
 // server again; the Host page, `stavka host status` and the alarm lead through
 // the built app to the built agent, which reads the count. The session has a
 // grant for one mission, which ends once the new game process connects: from
-// then on the alarm watches no session, and still has to tell the crash.
+// then on the alarm watches no session, and still has to tell the crash, and
+// one after it that Podman does not repair any more.
 //
 // - the-page-tells-it, the-command-tells-it: how often Podman had to start it
 //   again and what that cost, for as long as Podman counts; nothing after the
 //   owner's own restart.
 // - rings-while-new: the alarm names it for fifteen minutes after the last such
 //   start, on the Sessions page and in `stavka alarm`, and a run of the schedule
-//   fails then. It does so as long as the grant stands or a game is connected.
+//   fails then. It does so as long as the grant stands or the game last sent
+//   something less than fifteen minutes ago, whether or not it counts as connected.
+// - tells-a-dead-server: for as long it also names a server that stays down after
+//   a crash; one the owner stopped only while the grant stands.
 import { choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { Agent } from "../host-agent/support/agent.ts";
@@ -32,11 +36,15 @@ const NEWS_MINUTES = 15;
 type Act =
   /** The game crashes and Podman starts it again; its addon connects with a new epoch, or has not yet. */
   | { readonly op: "crash"; readonly connects: boolean }
+  /** The game crashes and Podman has given up. */
+  | { readonly op: "dies" }
   /** The game leaves. */
   | { readonly op: "leave" }
-  | { readonly op: "later"; readonly minutes: 6 | 12 }
-  /** The owner restarts the server, and Podman counts from zero. */
+  /** So much time passes in which the game sends nothing. */
+  | { readonly op: "later"; readonly minutes: 2 | 6 | 12 }
+  /** The owner restarts the server, and Podman counts from zero, or stops it. */
   | { readonly op: "restart" }
+  | { readonly op: "stop" }
   | { readonly op: "stavka"; readonly command: "host status" | "alarm" };
 
 interface Trial {
@@ -54,7 +62,15 @@ interface Snap {
   readonly page: string | null;
   readonly alarm: string | null;
   readonly rings: boolean;
+  /** What the Sessions page and the alarm itself say of a server that does not run. */
+  readonly down: ReadonlyArray<string | null>;
   readonly outcome: string;
+}
+
+/** What `stavka` says of a crash that Podman repaired, and of a server that does not run. */
+interface Said {
+  readonly told: string | null;
+  readonly down: string | null;
 }
 
 const path = (trial: Trial) => `/sessions/${trial.session}/factions/${FACTION}`;
@@ -68,6 +84,9 @@ const toldIn = (text: string): string | null => {
   // The Host page has the title and the text as two elements, the others as two sentences.
   return told.replace(/\s+/g, " ").replace(/(went down by itself)[. ]*(Each)/, "$1. $2");
 };
+
+const downIn = (text: string): string | null =>
+  /The game server is not running: \w+\./.exec(text)?.[0] ?? null;
 
 /** The Sessions page with its alarm read again, and then the Host page, opened anew. */
 const pages = async (trial: Trial): Promise<{ sessions: string; host: string }> => {
@@ -89,9 +108,9 @@ const stavkaSays = async (stack: Stack, command: string): Promise<string> => {
   return run.stdout;
 };
 
-const evening = host<Trial, Act, string | null, Snap>({
+const evening = host<Trial, Act, Said | null, Snap>({
   async open(ctx) {
-    const stack = await stavka();
+    const stack = await stavka({}, true);
     const agent = await Agent.start(ctx.seed, { bearer: stack.info.hostBearer });
     const tunnel = await Tunnel.start(agent.url);
     await stack.hostAgentAt(tunnel.url);
@@ -106,7 +125,7 @@ const evening = host<Trial, Act, string | null, Snap>({
       stack.operator("PUT", `${path(trial)}/grant`, {
         mission_epoch: trial.epoch,
         request_budget: 100,
-        expires_at_ms: Date.now() + 60 * MINUTE_MS,
+        expires_at_ms: stack.now() + 600 * MINUTE_MS,
       }),
     );
     return trial;
@@ -124,6 +143,9 @@ const evening = host<Trial, Act, string | null, Snap>({
           if ((body as Detail).summary.grant !== null) throw new Error("the grant goes on");
         }
         break;
+      case "dies":
+        agent.podman.endServer(139);
+        break;
       case "leave":
         await accepted(
           "disconnect",
@@ -140,12 +162,16 @@ const evening = host<Trial, Act, string | null, Snap>({
           atMs: atMs - action.minutes * MINUTE_MS,
           text,
         }));
+        stack.clock?.forward(action.minutes * 60);
         break;
       case "restart":
-        await accepted("restart", stack.operator("POST", "/host/server/restart"));
+      case "stop":
+        await accepted(action.op, stack.operator("POST", `/host/server/${action.op}`));
         break;
-      case "stavka":
-        return toldIn(await stavkaSays(stack, action.command));
+      case "stavka": {
+        const said = await stavkaSays(stack, action.command);
+        return { told: toldIn(said), down: downIn(said) };
+      }
     }
     return null;
   },
@@ -155,11 +181,14 @@ const evening = host<Trial, Act, string | null, Snap>({
       trial.stack.operator("GET", "/alarm"),
       trial.stack.scheduledRun(),
     ]);
-    const { troubles } = alarm.body as { troubles: ReadonlyArray<{ readonly name: string }> };
+    const { troubles } = alarm.body as {
+      troubles: ReadonlyArray<{ readonly name: string; readonly message: string }>;
+    };
     return {
       page: toldIn(hostPage),
       alarm: toldIn(sessions),
       rings: troubles.some(({ name }) => name === "crash"),
+      down: [downIn(sessions), troubles.find(({ name }) => name === "server")?.message ?? null],
       outcome,
     };
   },
@@ -182,9 +211,11 @@ interface State {
   restarts: number;
   /** The minutes since the last of them. */
   minutes: number;
-  /** Whether the grant stands, and whether a game is connected. */
+  /** The minutes since the game last sent something. */
+  quiet: number;
+  /** Whether the grant stands. */
   granted: boolean;
-  connected: boolean;
+  server: "running" | "failed" | "stopped";
 }
 
 /** What the owner is to be told. */
@@ -197,16 +228,33 @@ const told = ({ restarts }: State): string | null =>
 
 /** What the alarm is to say of it. */
 const news = (state: State): string | null =>
-  state.minutes < NEWS_MINUTES && (state.granted || state.connected) ? told(state) : null;
+  state.server === "running" &&
+  state.minutes < NEWS_MINUTES &&
+  (state.granted || state.quiet < NEWS_MINUTES)
+    ? told(state)
+    : null;
+
+/** What the alarm is to say of a server that does not run. */
+const downNews = ({ server, granted, quiet }: State): string | null =>
+  server !== "running" && (granted || (server === "failed" && quiet < NEWS_MINUTES))
+    ? `The game server is not running: ${server}.`
+    : null;
 
 export default test<Act, State, { evening: typeof evening }>({
   id: "app-server-restarted",
-  maxSteps: 7,
+  maxSteps: 8,
   hosts: { evening },
-  state: () => ({ restarts: 0, minutes: 0, granted: true, connected: true }),
-  choices: (): Choice<Act>[] => [
-    choice<Act>({ op: "crash", connects: true }, 3),
-    choice<Act>({ op: "crash", connects: false }),
+  state: () => ({ restarts: 0, minutes: 0, quiet: 0, granted: true, server: "running" }),
+  choices: (w): Choice<Act>[] => [
+    ...(w.state.server === "running"
+      ? [
+          choice<Act>({ op: "crash", connects: true }, 3),
+          choice<Act>({ op: "crash", connects: false }),
+          choice<Act>({ op: "dies" }, w.state.granted ? 1 : 3),
+          choice<Act>({ op: "stop" }),
+        ]
+      : []),
+    choice<Act>({ op: "later", minutes: 2 }, 2),
     choice<Act>({ op: "later", minutes: 6 }, 2),
     choice<Act>({ op: "later", minutes: 12 }),
     choice<Act>({ op: "restart" }),
@@ -226,29 +274,43 @@ export default test<Act, State, { evening: typeof evening }>({
         state.minutes = 0;
         if (action.connects) {
           state.granted = false;
-          state.connected = true;
+          state.quiet = 0;
         }
         return;
+      case "dies":
+        state.server = "failed";
+        return;
+      case "stop":
+        state.server = "stopped";
+        return;
       case "leave":
-        state.connected = false;
         return;
       case "later":
         state.minutes += action.minutes;
+        state.quiet += action.minutes;
         return;
       case "restart":
+        state.server = "running";
         state.restarts = 0;
         state.minutes = 0;
         return;
-      case "stavka":
-        if (action.command === "alarm") expect(raw, "rings-while-new").toEqual(news(state));
-        else expect(raw, "the-command-tells-it").toEqual(told(state));
+      case "stavka": {
+        const said = raw as Said;
+        if (action.command === "alarm") {
+          expect(said.told, "rings-while-new").toEqual(news(state));
+          expect(said.down, "tells-a-dead-server").toEqual(downNews(state));
+        } else expect(said.told, "the-command-tells-it").toEqual(told(state));
+      }
     }
   },
   check(w) {
-    const { page, alarm, rings, outcome } = w.snapshots.evening;
+    const { page, alarm, rings, down, outcome } = w.snapshots.evening;
     expect(page, "the-page-tells-it").toEqual(told(w.state));
     const said = news(w.state);
     expect({ alarm, rings }, "rings-while-new").toEqual({ alarm: said, rings: said !== null });
     if (said !== null) expect(outcome, "rings-while-new").toEqual("exception");
+    const dead = downNews(w.state);
+    expect(down, "tells-a-dead-server").toEqual([dead, dead]);
+    if (dead !== null) expect(outcome, "tells-a-dead-server").toEqual("exception");
   },
 });
