@@ -284,7 +284,7 @@ class StavkaHqBuilderSmoke
     {
       if (waited < POINT_AFTER_SECONDS) return;
       Check(Free(builder), "built: the squad that built the base stays free for the control point", Say(builder));
-      Check(!executor.IdleNear(executor.Position(builder)), "built: nobody may lease it meanwhile");
+      Check(!executor.IdleNear(executor.Position(builder)) && executor.Waiting() == 0, "built: nobody may lease it meanwhile, and it does not count as free", executor.Waiting().ToString() + " free");
       pointTask = MakeTask(hq, point);
       if (!Check(!pointTask.IsEmpty(), "the control point the base brought into reach is open", StavkaHqSquads.BaseLabel(point))) { Finish("no control point"); return; }
       executor.Tick();
