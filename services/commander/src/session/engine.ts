@@ -97,6 +97,7 @@ import {
 } from "../brain/orders";
 import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
 import { playersDebrief, storyAfterPlan, storyAfterTick } from "../brain/players-debrief";
+import { NO_WAR, WAR_WINS, warAfterMatch, warNote } from "../brain/war-score";
 import { type RuleInput, ruleOrders, stuckSetbacks, THREAT_RANGE_METERS } from "../brain/rules";
 import { coolingDown, setbacksAfter, UNREACHABLE_COOLDOWN_MS } from "../brain/setbacks";
 import {
@@ -685,6 +686,24 @@ export const makeSessionEngine = Effect.gen(function* () {
   };
 
   /**
+   * The war before this match, once the seat's model has decided in it: from
+   * then on the match counts (`countedResult`), and the addon adds its result
+   * itself when the game ends.
+   */
+  const toldWar = ({ meta, tactical }: State): Pick<TickResponse["commander_status"], "war"> => {
+    const { won, lost } = meta.war ?? NO_WAR;
+    return isHq(meta) && tactical.seat_story !== undefined ? { war: [won, lost, WAR_WINS] } : {};
+  };
+
+  /**
+   * The game's result of the epoch that is over, when it counts in the war: a
+   * native seat the model decided in. A choice of the model is not applied
+   * after the end (`finishHq`), so the story is as the last answer showed it.
+   */
+  const countedResult = ({ meta, tactical }: State): MissionOutcome["own_result"] | null =>
+    isHq(meta) && tactical.seat_story !== undefined ? (meta.outcome?.own_result ?? null) : null;
+
+  /**
    * The grant still covers a selection already paid for: this epoch's, not
    * expired. A spent budget does not void it: the request that chose it was
    * the budget's last one and is paid. Revoke, a replacement grant and a
@@ -1069,9 +1088,15 @@ export const makeSessionEngine = Effect.gen(function* () {
         open.filter(({ status }) => status === "sent").map(({ command_id }) => command_id),
       );
       const { grant, told } = grantOfNextEpoch(state, epoch, seat);
+      // The match that is over is added to the war once, here: a connect or a
+      // tick of the same epoch sent again starts nothing.
+      const before = state.meta.war ?? NO_WAR;
+      const result = countedResult(state);
+      const scored = warNote(before, result);
       state.meta = {
         ...state.meta,
         ...seat,
+        war: warAfterMatch(before, result),
         mission_epoch: epoch,
         mode: grant?.mission_epoch === epoch && grant.rules !== true ? "llm" : "rule",
         grant,
@@ -1100,6 +1125,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       state.world = emptyWorld;
       state.tactical = emptyTactical;
       note(state, `${epochStartNote(epoch)}${told}`);
+      if (scored !== null) note(state, scored);
       yield* repo.pruneTickReplies(epoch, 0);
       yield* repo.pruneLog(state.now - LOG_RETENTION_MS, MATCHES_KEPT);
       // The next mission may be on another map, and the addon may not upload it.
@@ -3461,6 +3487,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           doctrine: state.meta.doctrine,
           ...toldPlayers(state),
           ...afterEnd,
+          ...toldWar(state),
         },
         commands,
       };

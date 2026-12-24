@@ -12,6 +12,8 @@ export const MAX_COORDINATE = 1_000_000;
 export const MAX_PLAYERS_LINE_LENGTH = 160;
 /** The most lines of `commander_status.players_debrief`. */
 export const MAX_PLAYERS_DEBRIEF_LINES = 3;
+/** The most matches `commander_status.war` counts on a side, and the most it takes to win one. */
+export const MAX_WAR_MATCHES = 99;
 
 /** A new session's `session_id` and `faction`: what a path of the operator API can name. */
 export const MAX_ADDRESS_LENGTH = 100;

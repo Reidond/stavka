@@ -264,6 +264,39 @@ that is over, for the players of every side, on the game's own end screen.
 
 The addon may show it to every player, and only once its own game has ended.
 
+## The war a match belongs to
+
+Added 2026-12-24, protocol version unchanged. `commander_status.war` (optional)
+in a tick's answer is the score of the war before this match, for one line on
+the game's end screen ("This war: AI 4, players 3"): a list of three whole
+numbers up to 99, `[won, lost, to_win]`. `won` and `lost` are the matches the
+seat's side won and lost, both under `to_win`, the wins that end a war (5). It
+is a list and no object because the addon's reader takes a list of another
+shape as none, and must enter an object to learn that it is one.
+
+- It comes only in an `hq_mode` epoch, with every tick's answer from the first
+  decision of the model that was applied in the epoch. A match the model decided
+  nothing in has no key, and is not counted.
+- The Commander keeps the score with the session and adds a match when the next
+  mission epoch begins: one the model decided in and whose `mission.outcome`
+  the Commander applied with `own_result` `won` or `lost`. `none` (the game
+  named no winner) and a match without an outcome add nothing. A tick or a
+  connect sent again adds nothing: an epoch begins once.
+- The match that ends now is not in it. The addon adds its own game's result,
+  so the line needs no answer after the end.
+- When a side reaches `to_win` that war is over and the next epoch starts at
+  `0` to `0`; no answer carries a score that has reached it. The owner's
+  "Forget session" takes the score away with the session.
+- The score is one seat's. With a seat on both sides each session counts its
+  own, and the addon shows no line.
+- An older addon ignores the key; an older Commander never sends it. The app's
+  game ingress decodes the same schemas, so it passes the key on once it carries
+  this version.
+- A result that never reached the Commander (the game ended while it was away)
+  is in no later score.
+
+The addon keeps the numbers on the server and gives the players only the line.
+
 ## Two commanders in one game
 
 Added 2026-12-16, protocol version unchanged, no new key.

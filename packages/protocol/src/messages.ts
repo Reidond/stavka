@@ -11,6 +11,7 @@ import {
   MAX_EVENTS_PER_TICK,
   MAX_PLAYERS_DEBRIEF_LINES,
   MAX_RECEIPTS_PER_TICK,
+  MAX_WAR_MATCHES,
   Natural,
   NonNegativeFinite,
   PositiveFinite,
@@ -192,6 +193,22 @@ export const ConfigUpdates = Schema.Struct({
 });
 export type ConfigUpdates = typeof ConfigUpdates.Type;
 
+const WarMatches = Natural.check(Schema.isLessThanOrEqualTo(MAX_WAR_MATCHES));
+
+/**
+ * The war a native seat's side is in, before the match that runs, as `[won,
+ * lost, to_win]`: the matches it won and lost, and how many win the war
+ * (`packages/protocol/README.md`, "The war a match belongs to"). A list of
+ * numbers and no object: the addon's reader takes a list of any other shape as
+ * none, and cannot tell whether a value is an object before it enters it.
+ */
+export const WarScore = Schema.Tuple([
+  WarMatches,
+  WarMatches,
+  WarMatches.check(Schema.isGreaterThanOrEqualTo(1)),
+]);
+export type WarScore = typeof WarScore.Type;
+
 export const CommanderStatus = Schema.Struct({
   mode: CommanderMode,
   connected: Schema.Boolean,
@@ -218,6 +235,14 @@ export const CommanderStatus = Schema.Struct({
       Schema.isMaxLength(MAX_PLAYERS_DEBRIEF_LINES),
     ),
   ),
+  /**
+   * The score of the seat's war before this match, for one line on the game's
+   * end screen that the addon makes itself (`packages/protocol/README.md`, "The
+   * war a match belongs to"). Only in an `hq_mode` epoch, from the first decision
+   * of the model that was applied in it. An addon that does not know the key
+   * ignores it.
+   */
+  war: Schema.optionalKey(WarScore),
 });
 export type CommanderStatus = typeof CommanderStatus.Type;
 

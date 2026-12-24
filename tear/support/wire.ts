@@ -39,6 +39,8 @@ export interface TickReply {
     readonly intent?: string;
     /** What it wanted in the match that is over, for the players of every side. */
     readonly players_debrief?: ReadonlyArray<string>;
+    /** The war before this match, of a native seat whose model has decided in it. */
+    readonly war?: readonly [won: number, lost: number, to_win: number];
   };
   readonly commands: ReadonlyArray<Command>;
 }

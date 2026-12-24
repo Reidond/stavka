@@ -349,6 +349,13 @@ export const Meta = Schema.Struct({
   ),
   /** The last refused game call, until a connect or a tick is accepted again. Optional, as above. */
   refusal: Schema.optionalKey(Schema.NullOr(Refusal)),
+  /**
+   * The war this side is in, through the match before this epoch's
+   * (`brain/war-score.ts`): added to when an epoch begins, from the match that
+   * is then over. Absent on a session stored before the key; "Forget session"
+   * takes it away with the rest.
+   */
+  war: Schema.optionalKey(Schema.Struct({ won: Nat, lost: Nat })),
 });
 export type Meta = typeof Meta.Type;
 
