@@ -1295,7 +1295,10 @@ file is the disclosed adaptation, and the only one:
    lease, no outside orders on the group, a conscious AI soldier within the
    provider radius, the task live and within 100 m, an obstruction trace,
    `IsThereEnoughBudgetToSpawn`, and a supply pool that consumes and holds
-   the price.
+   the price. If players laid an HQ of their own within the game's base
+   distance (450 m) while the truck drove, Stavka places none beside it
+   (`NearLayout`): the build ends, the truck keeps its supplies and the task
+   stays with the players.
 
    The obstruction trace is an approximation of the building editor's. The
    editor checks each entity of the composition at its own position with its
@@ -1333,6 +1336,11 @@ file is the disclosed adaptation, and the only one:
    the paid layout is taken up again. A build the seat ended in that frame
    is read the same way. If no charge comes within the 5 s, only that layout
    is left alone: nothing a player does and no loss disables placement.
+   The truck is the layout's provider only to pay. Once that is read,
+   construction cuts the tie (`RemoveProviderEntityServer`), as the game does
+   when a player leaves the building mode. So the finished HQ belongs to its new
+   base, and the refund for a layout or an HQ that players take down lies in a
+   crate at the place, as for one of theirs, and is not sent to the truck.
 5. **Work.** Reach is the stock build action's: the true 3D distance to
    the live layout's `userAction` context (the context holding the stock
    build action) within its radius. Both Conflict HQs have no entry of
@@ -1467,19 +1475,27 @@ A task is cancelled through the game only while the live seat is Stavka's.
 A stuck step ends after 240 s, and so does any build with 240 s of control
 (paused time excluded) and no real progress: a stage advance, a new closest
 approach or a build value gain, whatever the reasons or comings and goings in
-between. Before placement that gives the site up: the game cancels the task, and
-options come back after a 300 s back-off; 30 s when the truck source reported
+between. Before placement that gives the site up: the game cancels the task (not
+while a player may be at work on it, below), and options come back after a 300 s
+back-off; 30 s when the truck source reported
 `unreachable`, since the truck and the squad are sound and free for another
 site. A site is barred for the match at once when it failed itself (no way to
 it, or nothing gained there for 240 s). A crew or a truck that failed on the way
 says nothing about the site, so that bars it only the second time. A player who
 gets into the truck or takes the crew before the layout is placed is no failure
 at all: the task stays, and another truck and crew are asked for. When none can
-be had for 60 s the task is cancelled, and options come back as soon as a truck
-is free again; the third time at one task they come back after 300 s, so a
+be had for 60 s the build ends and the task is cancelled, and options come back
+as soon as a truck is free again; the third time at one task they come back after
+300 s, so a
 player cannot make Stavka buy crews without end. A delivery that ended because
 the seat was taken, or lent for longer than 300 s, counts as no failure at all:
 once the seat is back its task is cancelled, and options come back at once.
+
+None of these cancels a task under the players who work on it. While one of the
+signs below shows a player there, for one the player who took the truck and now
+drives it to the site, Stavka only stops (`Close`): the task stays, the game lets
+the players place their HQ, and it is settled later like a task a takeover left,
+600 s after the last player was seen there at the latest.
 
 **A paid layout and its crews.** Once the layout is paid for, a crew that got
 nowhere, was lost or was taken by a player is not the end of the build. The
@@ -1494,6 +1510,10 @@ up for 240 s at most, since it works on the same layout. Three crews in a row th
 server console then says what is lost: the supplies paid and the build value
 reached. The layout stays for a player to finish, the site is barred, and the
 game cancels the task, so another Establish can be chosen after the back-off.
+A paid layout Stavka did not give up is never paid for twice: when its task was
+ended from outside (a player commander cancelled it) and Establish is chosen
+again within 100 m of it, the new task takes that layout over (`TakeOver`). A
+squad is leased to build it on; nothing is driven, placed or charged.
 A task the game still holds after any other end of a placed build is cancelled
 the same way, never while a player may be at work on it: the layout removed, a
 base the game made without ending the task, a layout that is not the verified
@@ -1509,7 +1529,7 @@ the loss of the seat stopped, by what stands there:
 
 | State of the task                       | What Stavka does                                                                       |
 | --------------------------------------- | -------------------------------------------------------------------------------------- |
-| The game ended it during the hold       | Nothing                                                                                |
+| The game ended it during the hold       | Nothing; a paid layout there waits for the next task (above)                           |
 | A player may be at work on it           | Leaves it alone and looks again every second (at most 240 s or 600 s, below)           |
 | Nothing placed                          | Cancels it through the game; Establish options are listed again once the truck is free |
 | A paid layout stands                    | Leases a squad and builds the same layout on; nothing is placed or charged             |
@@ -1796,8 +1816,8 @@ transport groups selected it; checked every second and, through `Usable()`, by
 construction right before it places the HQ) or `player` (a player got into the
 truck, owns it, or took the squad). After `player` construction keeps the task
 and asks once more (`Done("again")`, then `Want()`). Otherwise it cancels
-that task with the game's own cancel and lists no Establish option until
-`Ready()` is true again.
+that task with the game's own cancel, once no player may be at work on it
+("Stops" above), and lists no Establish option until `Ready()` is true again.
 
 While the truck is on its way, `Activity()` gives construction the truck
 (`vehicles` 1), the box's supplies once parked within 30 m of the point, and

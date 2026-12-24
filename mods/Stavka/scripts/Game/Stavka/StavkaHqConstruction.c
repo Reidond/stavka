@@ -1124,8 +1124,42 @@ class StavkaHqConstruction
     listed.Clear();
     taskId = id;
     Print("[Stavka] build " + faction + ": native task " + id + " (" + optionId + ", grid " + SCR_MapEntity.GetGridLabel(site.position) + ", toward " + site.targetName + ", " + Math.Round(site.targetDistance).ToString() + " m from it, " + Math.Round(site.link).ToString() + " m from its own base) made by the AI commander seat; HQ costs " + build.suppliesRequired.ToString() + " supplies.", LogLevel.NORMAL);
+    TakeOver(build, made);
     // Want comes on the next Tick (StartDelivery), never from inside Select.
     return "";
+  }
+
+  // A paid layout whose own task ended (a player commander cancelled it) still
+  // stands where the new task may have its HQ: that one is built on, by the
+  // way a relief crew comes (Relieved), and nothing is driven, placed or
+  // charged again. One that Stavka gave up is left to the players.
+  void TakeOver(StavkaHqBuild build, SCR_EstablishBaseTaskEntity task)
+  {
+    SCR_CampaignFactionCommanderHandlerComponent handler = SCR_CampaignFactionCommanderHandlerComponent.Cast(SCR_FactionCommanderHandlerComponent.GetInstance());
+    if (!handler) return;
+    foreach (StavkaHqBuild old : builds)
+    {
+      if (!old.done || old.closing || !Standing(old) || vector.DistanceXZ(old.composition.GetOrigin(), task.GetOrigin()) > handler.GetBaseEstablishingRadius()) continue;
+      build.composition = old.composition;
+      build.placePos = old.composition.GetOrigin();
+      build.payment = old.payment;
+      build.paid = old.paid;
+      build.charged = old.charged;
+      build.charges = old.charges;
+      build.chargedRoot = old.chargedRoot;
+      build.payPool = old.payPool;
+      build.placeAttempted = true;
+      build.placedAt = old.placedAt;
+      build.stage = "building";
+      build.wantStarted = true;
+      build.relief = true;
+      Bases(build.basesBefore);
+      build.hqRecorded = task.StavkaHoldHq(SCR_CampaignBuildingCompositionComponent.Cast(build.composition.FindComponent(SCR_CampaignBuildingCompositionComponent)));
+      // One build has it: what the game takes for it from now on is this one's.
+      old.composition = null;
+      Print("[Stavka] build " + faction + ": " + build.taskId + " takes over the HQ layout of " + old.taskId + " at grid " + SCR_MapEntity.GetGridLabel(build.placePos) + ", which stands and is paid; nothing is driven, placed or charged.", LogLevel.NORMAL);
+      return;
+    }
   }
 
   static bool Live(SCR_Task task)
@@ -1288,10 +1322,10 @@ class StavkaHqConstruction
     if (!build.placeAttempted && (why == "player" || why.StartsWith("a player"))) { AskAgain(build); return; }
     // No other truck or crew can be had now: no failure of the site's either.
     // Options come back once there is one (Ready).
-    if (build.askedAgain) { Cancel(build, "a player took its truck or crew and there is no other now (" + why + ")"); return; }
+    if (build.askedAgain) { Close(build, "cancelled", "a player took its truck or crew and there is no other now (" + why + ")"); return; }
     // Logistics stops a delivery for good once the seat is not Stavka's. That
     // is nobody's failure: the task goes and the Commander chooses anew.
-    if (build.lapsed && why == "no_squad") { Cancel(build, "the delivery ended while the commander seat was not Stavka's"); return; }
+    if (build.lapsed && why == "no_squad") { Close(build, "cancelled", "the delivery ended while the commander seat was not Stavka's"); return; }
     Print("[Stavka] build " + faction + ": task " + build.taskId + " unserviceable (" + why + ").", LogLevel.NORMAL);
     failedBuilds.Set(build.targetId, failedBuilds.Get(build.targetId) + 1);
     // What stopped it at the site bars that site at once; a crew or a truck
@@ -1306,7 +1340,7 @@ class StavkaHqConstruction
       backoffUntil = Now() + NO_WAY_BACKOFF_SECONDS;
     }
     if (build.placeAttempted) Close(build, "unserviceable", why);
-    else Cancel(build, why);
+    else Close(build, "cancelled", why);
   }
 
   // A player took the truck or the crew before the layout was placed. That is
@@ -1319,7 +1353,7 @@ class StavkaHqConstruction
     if (build.interrupted >= CREW_LIMIT)
     {
       backoffUntil = Now() + BACKOFF_SECONDS;
-      Cancel(build, "players took its truck or crew " + build.interrupted.ToString() + " times");
+      Close(build, "cancelled", "players took its truck or crew " + build.interrupted.ToString() + " times");
       return;
     }
     Print("[Stavka] build " + faction + ": " + build.taskId + ": a player took its truck or crew; the task stays and another truck and crew are asked for.", LogLevel.NORMAL);
@@ -1519,6 +1553,7 @@ class StavkaHqConstruction
     provider = Provider(build.truck);
     if (!provider) return "not_a_building_provider";
     if (HasPlayer(build.truck)) return "player_in_truck";
+    if (NearLayout(build.placePos)) return "players_hq";
     string land = LandRefusal(build.placePos);
     if (!land.IsEmpty()) return land;
     if (Obstructed(build.placePos, build)) return "obstructed";
@@ -1591,6 +1626,12 @@ class StavkaHqConstruction
         build.payment = "paid";
         build.paid = build.charged;
         Print("[Stavka] build " + faction + ": the game charged " + Math.Round(build.charged).ToString() + " supplies (catalog " + build.suppliesRequired.ToString() + ") for " + build.taskId + "; work may start.", LogLevel.NORMAL);
+        // The truck was its provider only to pay. The game cuts that tie as a
+        // player leaves the building mode: who takes the HQ down later finds
+        // the refund there, and it does not go to a truck far away.
+        SCR_CampaignBuildingCompositionComponent placed;
+        if (build.composition) placed = SCR_CampaignBuildingCompositionComponent.Cast(build.composition.FindComponent(SCR_CampaignBuildingCompositionComponent));
+        if (placed) placed.RemoveProviderEntityServer();
         return;
       }
       FailClosed(build, "charged_" + Math.Round(build.charged).ToString());
@@ -1780,6 +1821,12 @@ class StavkaHqConstruction
     if (refusal == "task_ended" || refusal == "task_not_ours")
     {
       Finish(build, "released", "the Establish task is no longer this faction's live task (" + refusal + ") before placement");
+      return false;
+    }
+    // Players placed theirs while the truck drove: no second HQ beside it.
+    if (refusal == "players_hq")
+    {
+      Close(build, "player", "an HQ layout Stavka did not place stands there");
       return false;
     }
     if (!refusal.IsEmpty())
@@ -2312,7 +2359,7 @@ class StavkaHqConstruction
       else Block(build, "awaiting_task_end");
       return;
     }
-    if (!build.composition) { Unserviceable(build, "the HQ layout is gone and the game made no base; its " + Math.Round(build.paid).ToString() + " supplies are lost"); return; }
+    if (!build.composition) { Unserviceable(build, "somebody removed the HQ layout and the game made no base"); return; }
     SCR_CampaignBuildingCompositionComponent placed = SCR_CampaignBuildingCompositionComponent.Cast(build.composition.FindComponent(SCR_CampaignBuildingCompositionComponent));
     if (placed && placed.IsCompositionSpawned())
     {
@@ -3072,6 +3119,8 @@ class StavkaHqConstruction
       {
         if (!owed.cancelPending) continue;
         owed.cancelPending = false;
+        // Not under players who took it up meanwhile (TakeBack).
+        if (!PlayersTask(owed).IsEmpty()) { owed.takeBack = true; continue; }
         SCR_Task stale = SCR_TaskSystem.GetTaskFromTaskID(owed.taskId, false);
         SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
         if (stale && system && !owed.placeAttempted && TaskRefusal(owed).IsEmpty())
@@ -3441,6 +3490,16 @@ modded class SCR_EstablishBaseTaskEntity
     OnEntitySpawnedByProvider(prefabId, editable, 0, provider);
     SCR_CampaignBuildingCompositionComponent composition = SCR_CampaignBuildingCompositionComponent.Cast(editable.GetOwner().FindComponent(SCR_CampaignBuildingCompositionComponent));
     return composition && m_mPlacedHQs && m_mPlacedHQs.Contains(composition);
+  }
+
+  // An HQ layout Stavka placed for an earlier task is this one's from now on,
+  // held the way OnEntitySpawnedByProvider does it. True if it is held.
+  bool StavkaHoldHq(SCR_CampaignBuildingCompositionComponent composition)
+  {
+    if (!composition || !m_mPlacedHQs) return false;
+    m_mPlacedHQs.Set(composition, StavkaHqConstruction.TRUCK_RADIUS);
+    composition.GetOnCompositionSpawned().Insert(OnHQCompositionSpawned);
+    return true;
   }
 
   // Does this task hold an HQ layout that Stavka did not place? Read only.
