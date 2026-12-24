@@ -277,6 +277,8 @@ const UNANSWERED: ReadonlySet<string | null> = new Set([RECEIPT_TIMEOUT, MISSION
  * once: the first decisions of a grant, and a burst of fighting.
  */
 const PACE_BURST = 6;
+/** How the note begins that says until when the rules command under a grant ahead of its pace. */
+const PACED_NOTE = "the rules command for the general";
 /** A round of the sergeants has this many requests open at a time; the rest wait their turn. */
 const SERGEANTS_AT_ONCE = 2;
 type Actor = DecisionRecord["actor"];
@@ -435,6 +437,8 @@ interface GeneralJob {
   readonly decisionId: string;
   /** `forgets` when the call was made. */
   readonly generation: number;
+  /** `terms` when the call was made. */
+  readonly term: number;
   readonly epoch: number;
   readonly request: DecideRequest;
   readonly charge: Charge;
@@ -457,6 +461,7 @@ interface DebriefJob {
 
 interface SergeantJob {
   readonly generation: number;
+  readonly term: number;
   readonly epoch: number;
   readonly batches: ReadonlyArray<{
     readonly decisionSeq: number;
@@ -516,6 +521,12 @@ export const makeSessionEngine = Effect.gen(function* () {
    * for the session that began afterwards.
    */
   let forgets = 0;
+  /**
+   * How many times the owner gave the models the command back, by a grant or a
+   * switch to `llm` after a stop, a revoke, an expiry or a switch to rules. An
+   * answer that was asked for before that is not carried out.
+   */
+  let terms = 0;
   /** A round of the sergeants is awaited (`onAlarm`); an eviction ends the wait too. */
   let sergeantsAsked = false;
   const loadMapIndex = Effect.gen(function* () {
@@ -717,6 +728,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       state.meta = { ...state.meta, general_inflight_id: null };
     });
 
+  /** The owner lets the models command: a new term, unless they command already. */
+  const beginTerm = (state: State): void => {
+    if (state.meta.mode !== "llm") terms += 1;
+  };
+
   const note = (state: State, text: string): void => {
     state.meta = {
       ...state.meta,
@@ -803,6 +819,14 @@ export const makeSessionEngine = Effect.gen(function* () {
     !isHq(meta) && earlyIsHard(meta)
       ? 0
       : Math.ceil(pacedBy(meta, (meta.grant?.requests_used ?? 0) + 1));
+
+  /**
+   * The pace lets the general's next call out more than one interval after
+   * `at`: hard events ran ahead of it. Nobody would command the squads until
+   * then, so the rules do (`rulesMeanwhile`). A native seat has no rules.
+   */
+  const outOfPace = (meta: Meta, at: number): boolean =>
+    !isHq(meta) && generalPacedAt(meta) > at + settings.generalIntervalMs;
 
   /**
    * Wakes the general before its interval. A hard event (an own squad
@@ -1141,6 +1165,8 @@ export const makeSessionEngine = Effect.gen(function* () {
                     anyGroupInContact(state) ? last + settings.generalUnderFireMs : 0,
                   );
           candidates.push(Math.max(at, settledAt, generalPacedAt(meta)));
+          const rules = Math.max(at, now, (meta.rule_last_at_ms ?? 0) + settings.ruleIntervalMs);
+          if (outOfPace(meta, rules)) candidates.push(rules);
         }
         if (isHq(meta)) {
           // No sergeants on a native seat.
@@ -1222,11 +1248,27 @@ export const makeSessionEngine = Effect.gen(function* () {
   };
 
   /**
+   * Whether a spawn of this epoch made the group: the addon names it after the
+   * command (`g-<command id>`, `StavkaGroups.Spawn`). A command that is not on
+   * record is one of a session the owner forgot while its game went on: of
+   * that only the numbers its commands had reached were kept.
+   */
+  const isOwnSpawn = (meta: Meta, groupId: string) =>
+    Effect.gen(function* () {
+      const [, commandId, epoch, seq] = /^g-(c(\d+)-(\d+))$/.exec(groupId) ?? [];
+      if (commandId === undefined || Number(epoch) !== meta.mission_epoch) return false;
+      const command = yield* repo.findCommand(commandId);
+      return command === null
+        ? Number(seq) < meta.next_command
+        : command.command.type === "spawn_group";
+    });
+
+  /**
    * Memory follows the snapshot: new groups get a row, vanished groups lose
    * theirs, and each keeps the place it has stayed at (`stoodAt`). A new
-   * group named after one of this epoch's spawn commands (`g-<command id>`,
-   * `StavkaGroups.Spawn`) is the Commander's own, whether or not the spawn's
-   * receipt has arrived yet. Returns whether there is one.
+   * group that a spawn of this epoch made (`isOwnSpawn`) is the Commander's
+   * own, whether or not the spawn's receipt has arrived yet. Returns whether
+   * there is one.
    */
   const reconcileGroups = (state: State) =>
     Effect.gen(function* () {
@@ -1239,11 +1281,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           groups[group.id] = { ...known, stood };
           continue;
         }
-        const spawn = group.id.startsWith("g-") ? yield* repo.findCommand(group.id.slice(2)) : null;
-        const spawned =
-          spawn !== null &&
-          spawn.mission_epoch === state.meta.mission_epoch &&
-          spawn.command.type === "spawn_group";
+        const spawned = yield* isOwnSpawn(state.meta, group.id);
         groups[group.id] = { ...newGroupMemory(), stood, spawned };
         raised ||= spawned;
       }
@@ -1499,8 +1537,10 @@ export const makeSessionEngine = Effect.gen(function* () {
   const runRules = (state: State, trigger: string) =>
     Effect.gen(function* () {
       // A cycle without a baseline is not a cycle: the interval starts with the
-      // first one that could see the world. The native HQ path has no rules.
-      if (!state.meta.baseline || isHq(state.meta)) return;
+      // first one that could see the world. The native HQ path has no rules, and
+      // nobody decides once the mission has ended: a general's call can fail
+      // after that.
+      if (!state.meta.baseline || isHq(state.meta) || state.meta.mission_ended) return;
       state.meta = { ...state.meta, rule_last_at_ms: state.now };
       const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
       const input: RuleInput = {
@@ -1785,6 +1825,27 @@ export const makeSessionEngine = Effect.gen(function* () {
     };
   };
 
+  /**
+   * The rules' cycle while the grant's pace holds the general back. The mode
+   * stays `llm`: a hard event still gets the general's answer at once. One
+   * line of the session's notes says until when the rules command.
+   */
+  const rulesMeanwhile = (state: State) =>
+    Effect.gen(function* () {
+      const { meta, now } = state;
+      if (meta.rule_last_at_ms !== null && now - meta.rule_last_at_ms < settings.ruleIntervalMs) {
+        return;
+      }
+      const until = new Date(generalPacedAt(meta)).toISOString().slice(11, 19);
+      const text = `${PACED_NOTE} until ${until} UTC: ${meta.grant?.requests_used} of ${meta.grant?.request_budget} request(s) are used, more than the grant's pace allows by now. Before that only a lost squad or base calls the general`;
+      if (!meta.notes.some((entry) => entry.text === text)) {
+        const notes = meta.notes.filter((entry) => !entry.text.startsWith(PACED_NOTE));
+        state.meta = { ...meta, notes };
+        note(state, text);
+      }
+      yield* runRules(state, "paced");
+    });
+
   const startGeneral = (state: State) =>
     Effect.gen(function* () {
       if (isHq(state.meta)) return yield* startHq(state);
@@ -1808,7 +1869,8 @@ export const makeSessionEngine = Effect.gen(function* () {
           : now - (generalLookedAt(meta) ?? now) >= settings.generalIntervalMs &&
             (!anyGroupInContact(state) || since >= settings.generalUnderFireMs));
       if (!due) return null;
-      if (now < generalPacedAt(meta)) return null;
+      const held = now < generalPacedAt(meta);
+      if (held && !outOfPace(meta, now)) return null;
       const trigger = meta.general_early ?? SCHEDULED_TRIGGER;
       const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
       const situation: DigestInput = {
@@ -1832,6 +1894,10 @@ export const makeSessionEngine = Effect.gen(function* () {
         meta.general_seen === seen
       ) {
         lookedWithoutCall(state);
+        return null;
+      }
+      if (held) {
+        yield* rulesMeanwhile(state);
         return null;
       }
       const decisions = yield* repo.listDecisions(MEMORY_DECISIONS, "general");
@@ -1893,6 +1959,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const job: GeneralJob = {
         decisionId: decision.id,
         generation: forgets,
+        term: terms,
         epoch: meta.mission_epoch,
         request,
         charge,
@@ -2015,6 +2082,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const job: GeneralJob = {
         decisionId: decision.id,
         generation: forgets,
+        term: terms,
         epoch: meta.mission_epoch,
         request,
         charge,
@@ -2194,6 +2262,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         return;
       }
       const stillOwned = state.meta.general_inflight_id === job.decisionId;
+      // The native seat has its own word for it (`voidSelections`, `finishHq`).
+      const termOver = job.hq === undefined && job.term !== terms;
       // A call that was given up as lost is not the one in flight any more,
       // and the next one may be: its mark is not this answer's to clear.
       if (stillOwned || state.meta.general_inflight_id === null) {
@@ -2201,7 +2271,9 @@ export const makeSessionEngine = Effect.gen(function* () {
           ...state.meta,
           general_inflight_since_ms: null,
           general_inflight_id: null,
-          general_last_at_ms: state.now,
+          // An answer of a term that is over decided nothing: the general of
+          // the new one does not wait an interval because of it.
+          ...(termOver ? {} : { general_last_at_ms: state.now }),
         };
       }
       if (job.hq !== undefined) {
@@ -2211,11 +2283,13 @@ export const makeSessionEngine = Effect.gen(function* () {
         yield* commit(state);
         return;
       }
-      if (!stillOwned) {
+      if (!stillOwned || termOver) {
         yield* repo.saveDecision({
           ...base,
           status: "discarded",
-          note: "the answer came after the call had been given up",
+          note: termOver
+            ? "the grant or llm mode it was asked under had ended, and a new one does not bring the answer back"
+            : "the answer came after the call had been given up",
         });
         yield* commit(state);
         return;
@@ -2429,6 +2503,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       state.meta = { ...state.meta, sergeant_round_at_ms: now };
       const job: SergeantJob = {
         generation: forgets,
+        term: terms,
         epoch: meta.mission_epoch,
         batches,
       };
@@ -2525,7 +2600,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           continue;
         }
         onModelSuccess(state, "sergeant");
-        const acting = state.meta.mode === "llm" && !state.meta.mission_ended;
+        const acting = state.meta.mode === "llm" && !state.meta.mission_ended && job.term === terms;
         for (const [offset, entry] of batch.cases.entries()) {
           const key = `g${offset}`;
           const groupId = entry.group.id;
@@ -2539,7 +2614,11 @@ export const makeSessionEngine = Effect.gen(function* () {
           let reason = verdict.reason;
           let applied = false;
           if (!acting)
-            reason = state.meta.mission_ended ? "mission_ended" : `mode_${state.meta.mode}`;
+            reason = state.meta.mission_ended
+              ? "mission_ended"
+              : state.meta.mode === "llm"
+                ? "asked_before_the_stop"
+                : `mode_${state.meta.mode}`;
           else if (verdict.action !== null) {
             const draft = actionDraft(verdict.action, entry, state.world);
             const standing = memoryOf(state, groupId).standing;
@@ -3460,9 +3539,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         wakeGeneral(state, `hq:task_ended:${ended.task_id}`, false);
       }
       reviewMode(state, yield* spentBudgetHolds(state));
-      // After the game's own end nothing more goes to the game.
+      // After the mission's end, the game's own or the owner's, nothing more goes to the game.
       const commands =
-        requestFull || state.meta.outcome != null ? [] : yield* dispatch(state, body.tick_id);
+        requestFull || state.meta.mission_ended ? [] : yield* dispatch(state, body.tick_id);
 
       // Only a tick that itself says the game is over is told what the seat
       // wanted: nothing of it leaves while a match runs.
@@ -3911,6 +3990,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         });
       }
       yield* voidSelections(state);
+      beginTerm(state);
       const later = request.later_missions === true;
       state.meta = {
         ...state.meta,
@@ -4028,6 +4108,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.meta.sergeants_suspended != null
       ) {
         yield* voidSelections(state);
+        if (mode === "llm") beginTerm(state);
         state.meta = {
           ...state.meta,
           mode,
@@ -4350,7 +4431,7 @@ export const makeSessionEngine = Effect.gen(function* () {
    */
   const stillAsked = (job: SergeantJob, charge: Charge) =>
     Effect.gen(function* () {
-      const meta = job.generation === forgets ? yield* repo.loadMeta : null;
+      const meta = job.generation === forgets && job.term === terms ? yield* repo.loadMeta : null;
       if (meta === null || meta.mission_epoch !== job.epoch) return false;
       if (meta.mode !== "llm" || meta.mission_ended) return false;
       const grant = meta.grant;

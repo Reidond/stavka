@@ -86,7 +86,9 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   afterwards gets none of it but the numbers: it sends its own map, or none.
   The new session goes on from those numbers, because the game holds a receipt
   for every command id and the inference service an answer for every request id: no
-  `c<epoch>-<seq>` and no request id of these names comes twice. The answer
+  `c<epoch>-<seq>` and no request id of these names comes twice. By the same
+  numbers it knows the squads that its own spawns of that epoch raised
+  (`g-c<epoch>-<seq>`), so it can still send a worn one away. The answer
   to a model call that was still out when the session was forgotten is
   dropped, whether or not a new session has begun by then.
 - **A grant is one object per session and faction**: `mission_epoch`,

@@ -249,7 +249,9 @@ calls are paced so a grant lasts its time (`PRODUCT.md` section 5.3):
   six plus that share of the budget (`pacedAllowance`). A soft call needs one
   request inside it, a sergeant round one besides the general's; a hard call
   ignores it. A grant for later missions is paced over its whole time, not
-  per mission.
+  per mission. When a look that has something new to ask about finds the
+  general's next call more than an interval away (`outOfPace`), the rules get
+  the cycle (`rulesMeanwhile`, trigger `paced`).
 - `nextAlarmAt` sets the alarm to the first of these times, not to every tick.
 
 The scripted session `under-fire` (`eval/scenarios.ts`) is the measure: ten
