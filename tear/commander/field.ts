@@ -38,6 +38,19 @@ export interface GameEvent {
   readonly position: Vector3;
 }
 
+/** The squad loses a man: its sergeant is asked a second later (`ASKED_MS`). */
+export const casualty = (id: string, squad: string, position: Vector3): GameEvent => ({
+  id,
+  type: "casualty",
+  timestamp: 5,
+  significance: "notable",
+  group_id: squad,
+  position,
+});
+
+/** A sergeant is asked a second after the news, with a round every report and a short heartbeat. */
+export const ASKED_MS = 1_050;
+
 /** The `outcome` of a mission the game itself ended. */
 export const VICTORY = {
   winner_factions: ["OPFOR"],

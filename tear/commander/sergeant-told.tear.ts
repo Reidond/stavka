@@ -98,7 +98,6 @@ const facts = ({ enemies, soldiers, order, airport }: Scene): Record<string, unk
     contact_to_objective_m: metres(east(90), AIRPORT.position),
     casualties_last_2_min: 0,
     seconds_since_last_casualty: null,
-    may: ["press", "hold"],
   };
 };
 

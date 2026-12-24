@@ -11,7 +11,7 @@ import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, type Receipt, type Vector3 } from "../support/wire.ts";
-import { contact, type GameEvent } from "./field.ts";
+import { ASKED_MS, casualty, contact } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { grant } from "./provider.ts";
 import { CARRY_ON, script } from "./scripted.ts";
@@ -60,15 +60,6 @@ const stack = stavkaHost(
   undefined,
   true,
 );
-
-const casualty = (id: string, squad: string, position: Vector3): GameEvent => ({
-  id,
-  type: "casualty",
-  timestamp: 5,
-  significance: "notable",
-  group_id: squad,
-  position,
-});
 
 const newest = (detail: Detail | null) => (detail === null ? undefined : standing(detail)[0]);
 
@@ -130,7 +121,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const fights = action.op === "fight";
     state.met = fights;
     if (action.op === "wait") {
-      w.hosts.stavka.send({ as: "wait", ms: 1_050 });
+      w.hosts.stavka.send({ as: "wait", ms: ASKED_MS });
       return;
     }
     const { seconds, status } = fights ? { seconds: 0, status: "engaged" as const } : action;

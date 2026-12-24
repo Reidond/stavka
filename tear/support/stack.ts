@@ -29,6 +29,8 @@ export interface ScriptedAnswer {
   readonly text?: string;
   /** A 200 the provider would send for this very request (`ai-script.mjs`). */
   readonly wellFormed?: true;
+  /** The label for each choice of `json` that its question does not offer. */
+  readonly otherwise?: string;
   /** Answer after this long. */
   readonly delayMs?: number;
   /** Never answer: the call stays open until the binding closes it. */

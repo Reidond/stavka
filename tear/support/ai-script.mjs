@@ -6,7 +6,7 @@
 //
 // An entry:
 //   { id, contains?, lacks?, model?, times?,
-//     answer: { status, json? | text? | wellFormed?, delayMs?, hold?, drop? } }
+//     answer: { status, json? | text? | wellFormed?, otherwise?, delayMs?, hold?, drop? } }
 // - `contains`: a text the request body must contain (a marker the test put
 //   into `state` or `input`); `lacks`: a text it must not contain.
 // - `model`: the `cf-consn-model-id` the binding sent.
@@ -17,6 +17,8 @@
 //   message (`services/inference/README.md`, "Classify on Claude") or is
 //   `{"ok": true}`. An Opus or Sonnet asked not to think is refused with a
 //   400 instead, as Anthropic's API does since version 5.5.
+// - `otherwise`: the label for each choice of `json` that the question does
+//   not offer. Jev names only labels it was offered.
 // - `hold`: never answer; the call stays open until the binding gives up on it.
 // - `drop`: the connection is lost once the call has been read: `unanswered`,
 //   before any answer, or `halfway`, in the middle of its body.
@@ -112,6 +114,17 @@ const wellFormed = (model, text) => {
   };
 };
 
+/** The scripted answers of Jev, with `otherwise` for a label its question does not offer. */
+const offered = ({ json, otherwise }, text) => {
+  const questions = parse(text)?.inputs?.questions ?? {};
+  const answers = Object.entries(json.answers).map(([name, answer]) => {
+    const criteria = questions[name]?.criteria;
+    const known = answer.type !== "choice" || criteria === undefined || answer.choice in criteria;
+    return [name, known ? answer : { ...answer, choice: otherwise }];
+  });
+  return { ...json, answers: Object.fromEntries(answers) };
+};
+
 const thinkingRefused = (model, text) =>
   /^anthropic\/claude-(opus|sonnet)-5\.[5-9]$/.test(model) &&
   parse(text)?.inputs?.thinking?.type === "disabled";
@@ -182,7 +195,9 @@ export const answerFromScript = async (call, response) => {
     ? THINKING_REFUSED
     : answer.wellFormed === true
       ? wellFormed(call.model, call.text)
-      : answer.json;
+      : answer.otherwise === undefined
+        ? answer.json
+        : offered(answer, call.text);
   const text = json !== undefined ? JSON.stringify(json) : String(answer.text ?? "");
   response.writeHead(refused ? 400 : (answer.status ?? 200), {
     "content-type": json !== undefined ? "application/json" : "text/plain",

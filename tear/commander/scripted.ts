@@ -19,7 +19,13 @@ const claude = (decision: unknown) => ({
  */
 export const LATE_MS = 1_200;
 
-/** Every sergeant answers `label`; `news`: how sure it is that the general should know. */
+/** What a sergeant is offered beside the actions it may and can take now. */
+export const KEEP_ORDER = "keep_order";
+
+/**
+ * Every sergeant that is offered `label` answers it, and any other keeps its order;
+ * `news`: how sure it is that the general should know.
+ */
 export const sergeants = (
   label: string,
   confidence = 0.9,
@@ -43,6 +49,7 @@ export const sergeants = (
     answer: {
       status: 200,
       json: { model: "jev-1.13.0", answers, usage: { input_tokens: 1, output_tokens: 0 } },
+      otherwise: KEEP_ORDER,
       delayMs,
     },
   };
@@ -52,8 +59,13 @@ export const sergeants = (
 export const CARRY_ON = { intent: "Carry on.", orders: [], standing_orders: [] };
 
 /** The general decides `first` once and then changes nothing; every sergeant answers `label`. */
-export const script = (first: unknown, label: string, delayMs = 0): ReadonlyArray<ScriptEntry> => [
+export const script = (
+  first: unknown,
+  label: string,
+  delayMs = 0,
+  confidence = 0.9,
+): ReadonlyArray<ScriptEntry> => [
   { model: "anthropic/claude-sonnet-5.5", times: 1, answer: claude(first) },
   { model: "anthropic/claude-sonnet-5.5", times: 0, answer: claude(CARRY_ON) },
-  sergeants(label, 0.9, delayMs),
+  sergeants(label, confidence, delayMs),
 ];

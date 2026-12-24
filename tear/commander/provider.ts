@@ -92,6 +92,9 @@ export const outage = () =>
 
 interface Asked {
   readonly state?: { readonly groups?: Readonly<Record<string, { readonly group_id?: string }>> };
+  readonly questions?: Readonly<
+    Record<string, { readonly criteria?: Readonly<Record<string, string>> }>
+  >;
 }
 
 export const askedOf = (call: { readonly body: unknown }): Asked =>
