@@ -599,7 +599,8 @@ follows. Only a squad that this Commander raised, that is at a held objective or
 has stood still for two minutes, with no known enemy within 300 m, and none at a
 base of the side's own that reads `contested`. One at a time: the next goes once
 a new squad has appeared, or after five minutes (`RETIRE_AGAIN_MS`). A squad the
-game would not remove keeps its post for as long, and another is tried.
+game would not remove keeps its post for as long, and another is tried. An order
+that came too late (`order_too_old`) was never tried and does not count.
 
 No squad vanishes before the eyes of a player near it. A squad a player holds is
 never ordered at all, a despawn included. The wire does not say where players

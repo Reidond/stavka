@@ -2913,7 +2913,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         const last = memory.assignment;
         remember(state, command.group_id, {
           ...(lost ? { uncontrollable: true } : {}),
-          ...(command.command.type === "despawn_group" ? { despawn_refused_at_ms: state.now } : {}),
+          // Not for an order that came too late: the game never tried it, so the
+          // squad may go at the next look. After a `script_error` it waits as after
+          // a refusal, or the same squad would be tried every time and no other.
+          ...(command.command.type === "despawn_group" && receipt.reason !== "order_too_old"
+            ? { despawn_refused_at_ms: state.now }
+            : {}),
           ...(receipt.reason !== "superseded" &&
           last !== null &&
           last.at_ms === command.created_at_ms
