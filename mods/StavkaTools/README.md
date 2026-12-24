@@ -833,6 +833,19 @@ stuck deliveries nothing may be offered until it stands repaired somewhere else
 killed at the wheel, and the next delivery must drive on with the same truck
 (about ten minutes).
 
+Three cases put a soldier from a player loadout near the engineer truck before
+Stavka has control (`StavkaHqStandIn.c`); the product lists him as a living
+player, and no client is needed. With `near` he stands beside the truck, which
+must hold nothing back, then gets in and takes supplies, which must. With
+`watched` the product is asked whether it would turn the truck or change its
+place with him 60 m off looking at it, with his back to it, behind a vehicle,
+20 m and 150 m off; then he turns his back, and nothing may be held back for
+him. With `looked` he goes on looking: the first delivery takes the truck as it
+stands, and if it ends stuck there, the truck must change places before the next
+one all the same (up to an hour; give it `-stavkaSmokeMinutes 60`). The last two
+need a headquarters whose engineer truck stands shut in, like
+`-stavkaReportStart US_11623_1499,USSR_7583_8874` with the USSR.
+
 ## Seize tasks a player commander leaves
 
 `StavkaHqVisitSmoke.c` checks that a player who visits the commander role does
