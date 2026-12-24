@@ -107,10 +107,20 @@ class StavkaRuntime
   bool mapUploaded;
   string pendingBody;
   string pendingPath;
+  // World seconds when the pending request was first sent.
+  float pendingSince;
+  // An answer that comes later than this after its tick was first sent tells of
+  // a battlefield that is gone: its orders are refused (StavkaCommand.late). One
+  // lost answer costs 27 s and must not cost the orders; two cost 56 s.
+  static const float ORDERS_SECONDS = 40;
   int tick;
   int generation;
   int failures;
-  int emptyBodyFailures;
+  // Answers that said the pending body was lost or cut on its way.
+  int bodyFailures;
+  // Whether a try of the pending request ended in any other way than such an
+  // answer: the Commander may have it, although the bridge was not told.
+  bool maybeTaken;
   float nextRequest;
   float watchdog;
   float refreshAt;
@@ -124,9 +134,13 @@ class StavkaRuntime
 
   // This process has said why it starts no bridge. A static outlives its world.
   protected static bool s_bSaidOff;
-  // How long a session the service had accepted goes on asking while its keys
-  // are refused (401, 403), before the bridge stops for good; whether this
-  // outage has had such an answer, and when the first came.
+  // The keys the service last accepted from this process, in this match or an
+  // earlier one; empty again once it refused them for KEYS_WAIT_MINUTES. Never
+  // printed.
+  protected static string s_sAcceptedKeys;
+  // How long a bridge goes on asking while keys the service had accepted are
+  // refused (401, 403), before it stops for good; whether this outage has had
+  // such an answer, and when the first came.
   static const int KEYS_WAIT_MINUTES = 10;
   bool keysRefused;
   float keysRefusedAt;
@@ -254,7 +268,7 @@ class StavkaRuntime
     }
     if (busy)
     {
-      if (now > watchdog) Fail(0);
+      if (now > watchdog) { maybeTaken = true; Fail(0); }
       return;
     }
     if (now < nextRequest) return;
@@ -280,6 +294,9 @@ class StavkaRuntime
         pendingBody = snapshot.message;
         if (ended && endTick < 0) endTick = tick;
       }
+      pendingSince = now;
+      bodyFailures = 0;
+      maybeTaken = false;
     }
     Send();
   }
@@ -314,19 +331,26 @@ class StavkaRuntime
     if (status < 200 || status >= 300)
     {
       Print(Tag() + "Request rejected: path=" + pendingPath + " tick=" + tick.ToString() + " chars=" + pendingBody.Length().ToString() + " status=" + status.ToString(), LogLevel.WARNING);
-      if (StavkaWire.RetryEmptyBody(status, body, emptyBodyFailures))
+      bool ticks = pendingPath == "/api/tick";
+      int before = bodyFailures;
+      // The Commander refuses a tick it has when it comes with other content,
+      // and that is final: one it may have is never built again for a cut body.
+      if (ticks && maybeTaken) before = 0;
+      if (StavkaWire.RetryBody(status, body, pendingBody, before))
       {
-        emptyBodyFailures++;
-        // The server confirms that no payload reached its handler. Retain
-        // this tick and its exact pending body; never retry other 400 errors.
-        Print("[Stavka] Server received an empty body; retrying retained payload.", LogLevel.WARNING);
+        bodyFailures++;
+        // The app got none of this body, or a part of it.
+        Print(Tag() + "Server received an empty or cut body; retrying retained payload.", LogLevel.WARNING);
+        // The app looks at the keys first, so it accepts them.
+        keysRefused = false;
         Fail(0);
         return;
       }
-      if (pendingPath == "/api/tick" && StavkaWire.Unreadable(status, body))
+      if (ticks && StavkaWire.Unreadable(status, body))
       {
-        // A script error can leave an empty text in one tick. The Commander
-        // never saw it, so the next try builds the same tick again.
+        // A script error can leave an empty text in one tick, which no try can
+        // bring to the Commander; or every try of a good one arrived cut. It
+        // never saw this tick, so the next try builds the same tick again.
         Print(Tag() + "Tick " + tick.ToString() + " was not a valid message and is built again; a script error may be above.", LogLevel.ERROR);
         pendingBody = "";
         // The app looks at the keys first, so it accepts them.
@@ -334,6 +358,7 @@ class StavkaRuntime
         Fail(0, true);
         return;
       }
+      maybeTaken = true;
       Fail(status);
       return;
     }
@@ -349,6 +374,7 @@ class StavkaRuntime
       }
       config.interval = StavkaWire.TickIntervalSeconds(interval);
       connected = true;
+      s_sAcceptedKeys = config.HeaderDefinition();
       Print(Tag() + "Commander connected.", LogLevel.NORMAL);
       if (hq && config.hqSquads)
       {
@@ -369,6 +395,7 @@ class StavkaRuntime
         // Not a network fault, though it is retried like one: the operator
         // needs to know that the Commander answered.
         Print(Tag() + "Tick reply not understood: tick=" + tick.ToString() + " chars=" + body.Length().ToString() + ".", LogLevel.WARNING);
+        maybeTaken = true;
         Fail(0);
         return;
       }
@@ -454,7 +481,14 @@ class StavkaRuntime
       else if (tick % 60 == 0) Print(Tag() + "Snapshot acknowledged: tick=" + tick.ToString(), LogLevel.NORMAL);
       if (reply.commands.Count() > 0) Print(Tag() + "Commander orders received: " + reply.commands.Count().ToString(), LogLevel.NORMAL);
       tick++;
-      foreach (StavkaCommand command : reply.commands) registry.Execute(command);
+      float age = registry.Now() - pendingSince;
+      bool late = age > ORDERS_SECONDS;
+      if (late && reply.commands.Count() > 0) Print(Tag() + "They answer a snapshot " + Math.Round(age).ToString() + " s old and are refused; the Commander decides again on the next one.", LogLevel.WARNING);
+      foreach (StavkaCommand command : reply.commands)
+      {
+        command.late = late;
+        registry.Execute(command);
+      }
     }
     else if (pendingPath == "/api/map")
     {
@@ -464,7 +498,6 @@ class StavkaRuntime
     pendingBody = "";
     busy = false;
     failures = 0;
-    emptyBodyFailures = 0;
     nextRequest = registry.Now() + config.interval;
     // The game has the seat and nothing has been granted: the next tick only
     // asks for a grant.
@@ -485,11 +518,13 @@ class StavkaRuntime
     // An outage begins with the first request that fails after an answer, which
     // set `failures` to 0.
     if (failures == 0) keysRefused = false;
-    // Keys refused on a session the service had accepted are not final at
-    // once: while a key is replaced, part of the service still refuses the
-    // new one for about a minute. The session is kept and asked again like in
-    // any other outage, for KEYS_WAIT_MINUTES. At the first connect it is final.
-    bool keys = connected && (status == 401 || status == 403);
+    // Keys the service had accepted, in this match or an earlier one of this
+    // process, are not final at once when it refuses them: while a key is
+    // replaced, part of the service still refuses the new one for about a
+    // minute. The request is kept and sent again like in any other outage, for
+    // KEYS_WAIT_MINUTES. Keys it never accepted are final, and so are keys it
+    // refused for all that time, in the matches after this one too.
+    bool keys = (status == 401 || status == 403) && (keysRefused || config.HeaderDefinition() == s_sAcceptedKeys);
     if (keys && !keysRefused)
     {
       keysRefused = true;
@@ -500,7 +535,11 @@ class StavkaRuntime
     if (status >= 400 && status < 500 && status != 408 && status != 429 && (!keys || waited))
     {
       active = false;
-      if (waited) Print(Tag() + StavkaConfig.Stopped(status, KEYS_WAIT_MINUTES), LogLevel.ERROR);
+      if (waited)
+      {
+        s_sAcceptedKeys = "";
+        Print(Tag() + StavkaConfig.Stopped(status, KEYS_WAIT_MINUTES), LogLevel.ERROR);
+      }
       else Print(Tag() + StavkaConfig.Stopped(status), LogLevel.ERROR);
       return;
     }

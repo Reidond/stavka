@@ -211,10 +211,14 @@ case "$scenario" in
     export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=tour STAVKA_CAPTURE_TICKS=40
     done_file="$RUN/out/capture-done.json" ;;
   seize)
-    # The capture scenario with another script: two squads are spawned beside
-    # the enemy base nearest the headquarters and ordered to attack it; the
-    # run ends when that base is reported friendly, or at the tick limit.
-    export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=seize STAVKA_CAPTURE_TICKS=110
+    # The capture scenario with another script: two squads are spawned on the
+    # way from the headquarters to the enemy base nearest it and ordered to
+    # attack that base; the run ends when it is reported friendly, or at the
+    # tick limit. The game picks the headquarters: from HQWest the squads walk
+    # 190 m to Airport Base and had it after 41 ticks, from HQEast 490 m to
+    # Moss Hill and had it after 118, as fire teams of the US (about 2.1 s a
+    # tick, so the limit of 150 is inside the scenario's 400 s).
+    export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=seize STAVKA_CAPTURE_TICKS=150
     done_file="$RUN/out/capture-done.json" ;;
   combat)
     # A defended base, fought the way the Commander's rules fight it: the

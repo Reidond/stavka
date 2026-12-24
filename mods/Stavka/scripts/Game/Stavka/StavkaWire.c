@@ -153,9 +153,19 @@ class StavkaWire
     return code == "MALFORMED_BODY" || code == "INVALID_MESSAGE";
   }
 
-  static bool RetryEmptyBody(int status, string body, int previousFailures)
+  // Whether to send the same request again, three times at most: none of its
+  // body arrived, or the app could not read what did although `sent` is whole.
+  static bool RetryBody(int status, string body, string sent, int previousFailures)
   {
-    return status == 400 && previousFailures >= 0 && previousFailures < 3 && IsEmptyBodyRejection(body);
+    if (status != 400 || previousFailures < 0 || previousFailures >= 3) return false;
+    if (IsEmptyBodyRejection(body)) return true;
+    return ErrorCode(body) == "MALFORMED_BODY" && IsJson(sent);
+  }
+
+  static bool IsJson(string text)
+  {
+    JsonLoadContext context = new JsonLoadContext();
+    return context.LoadFromString(text);
   }
 
   static float TickIntervalSeconds(float milliseconds)
@@ -313,6 +323,8 @@ class StavkaCommand
   string optionId;
   int hqRevision;
   bool valid;
+  // It answers a snapshot too old to act on (StavkaRuntime.ORDERS_SECONDS).
+  bool late;
 
   bool ReadParams(JsonLoadContext context)
   {

@@ -478,6 +478,15 @@ class StavkaGroups
   // Every way through it ends in a Result.
   protected void CarryOut(StavkaCommand command)
   {
+    if (command.late)
+    {
+      // The general in the seat is told what to do after hq_revision_stale:
+      // its list is an old one, and it may choose the same again.
+      string old = "order_too_old";
+      if (hq) old = "hq_revision_stale";
+      Result(command.id, "failed", old);
+      return;
+    }
     if (hq)
     {
       if (command.kind != "select_hq_task" || !command.valid) { Result(command.id, "failed", "hq_mode_legacy_disabled"); return; }
@@ -587,12 +596,34 @@ class StavkaGroups
     return Math.Min(config.maxGroups, groups.Count() + fit);
   }
 
+  // Metres from a base within which the Commander has squads raised
+  // (SPAWN_AT_HELD_METERS in its planner).
+  static const float SPAWN_BASE_RADIUS = 300;
+
+  // Whether a squad may be raised there: not near a base, unless one of those
+  // near is the side's own now. The Commander asked for one by a snapshot, and
+  // the base may have fallen since. Away from every base there is nothing to
+  // hold.
+  bool HeldAt(vector position)
+  {
+    bool near;
+    foreach (string id, SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || !base.GetOwner() || vector.DistanceXZ(base.GetOwner().GetOrigin(), position) > SPAWN_BASE_RADIUS) continue;
+      Faction faction = base.GetFaction();
+      if (faction && faction.GetFactionKey() == config.engineFaction) return true;
+      near = true;
+    }
+    return !near;
+  }
+
   void Spawn(StavkaCommand command)
   {
     if ((!command.faction.IsEmpty() && command.faction != config.faction) || !config.templates.Contains(command.templateName))
     { Result(command.id, "failed", "template_or_faction_not_allowed"); return; }
     if (!command.objectiveId.IsEmpty() && !objectives.Contains(command.objectiveId))
     { Result(command.id, "failed", "unknown_target_objective"); return; }
+    if (!HeldAt(command.position)) { Result(command.id, "failed", "spawn_not_at_held_objective"); return; }
     int cost = SPAWN_COST;
     if (groups.Count() >= config.maxGroups || config.manpower < cost)
     { Result(command.id, "failed", "reinforcement_limit"); return; }

@@ -139,8 +139,8 @@ No client is connected: what a player sees of it is not shown.
 
 ## A service that refuses or does not answer
 
-`-stavkaSmoke 1 -stavkaSmokeOff 1` runs `StavkaOffSmoke.c`, about a minute and
-a half on Conflict Arland. It first reads what the log would say of a profile
+`-stavkaSmoke 1 -stavkaSmokeOff 1` runs `StavkaOffSmoke.c`, about five
+minutes on Conflict Arland. It first reads what the log would say of a profile
 that is not there, is turned off, is not JSON, lacks a key or has a wrong value
 (`StavkaConfig.Off`, from a file of its own), and that no line holds a value of
 the profile. Then direct-squad bridges, one after the other, talk to
@@ -152,10 +152,29 @@ a base, and it goes on with the same session and no new connect. Last, a 403 at
 a tick is waited out too, the run moves the start of that wait ten minutes back
 (not the clock), and the next 403 stops the bridge.
 
+Later bridges stand for later matches of the same server process. A 401 at the
+connect of the next one is final, since the keys were just refused for the whole
+wait. Once a connect is accepted, a 401 at the next bridge's connect is waited
+out, and one for other keys stops the bridge at once. A connect that arrives cut
+off twice (400 `MALFORMED_BODY`) is sent again and accepted; one that always
+does stops the bridge after four requests; a map is sent again as it was. A tick
+that was no JSON when it was sent is built again at once, and so is one that
+arrives cut four times. One whose answer was lost and whose next four tries
+arrive cut is sent a sixth time byte for byte, which the fixture, like the
+Commander, takes only so. Last, the orders: a move and a spawn whose reply comes
+a minute after its tick (the run moves that tick's start) fail as
+`order_too_old` and cost nothing, a move whose reply comes 27 s after it, as
+after one lost answer, runs, and a spawn at a base of the other side fails as
+`spawn_not_at_held_objective`.
+
 `-stavkaSmoke 1 -stavkaSmokeHqOff 1` is the same file on the HQ world, about two
 minutes: one bridge in the US commander seat under a grant. Three ticks answered
 503 lend the seat to the game and the next answer takes it again; three answered
-401 do the same, on the same session.
+401 do the same, on the same session. Then a selection whose reply comes a
+minute after its tick fails as `hq_revision_stale`, and the next one makes its
+task. From one of the starting places the game draws, no base is in reach and
+there is nothing to select; `-stavkaReportStart US_5375_11057,USSR_2745_4033`
+starts the US at another.
 
 The run checks what the bridges do. What the owner reads is in the server log
 of the same run, after `[Stavka] ` (`mods/Stavka/README.md`, "When Stavka does
@@ -193,8 +212,9 @@ the HQ world, needs a placeholder `stavka.json` in the scratch profile with
 credentials. The bridge starts from it in each match as on a server, but talks
 to `StavkaFixtureTransport.c`. The first match gets a grant, a selection and a
 squad, and is then restarted with `GameStateTransitions.RequestScenarioRestart`,
-the way an administrator restarts one: the game mode never ends. The second
-must start in the next epoch with nothing of the first. With `grant` it gets a
+the way an administrator restarts one: the game mode never ends. The second gets
+a 401 at its first connects, as while a key is replaced, and must go on asking,
+then start in the next epoch with nothing of the first. With `grant` it gets a
 grant after a minute. With `none` it gets none until after the 300 s window
 (the run moves the window's start, not the clock): the game's AI commander acts
 and a player can take the role meanwhile, the bridge ticks about every 30 s, and
@@ -489,8 +509,8 @@ simulated takeovers. It checks besides that:
   changes nothing in Conflict;
 - after a scenario restart the second match closes them again; everything below
   is in that match;
-- a bridge of the closed side whose keys are refused opens every side again, and
-  a new bridge closes them;
+- a bridge of the closed side whose connect is refused (409) opens every side
+  again, and a new bridge closes them;
 - the closed side recruits, and its squads take a base on foot; the run waits for
   that, and is `inconclusive` when it does not come in time or that side's start
   reaches no base;

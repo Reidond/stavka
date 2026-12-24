@@ -383,6 +383,9 @@ queued commands, the cadence hint and commander status.
   an order only while its group is still in the snapshot. Then the Commander
   stops waiting (`receipt_timeout`); a receipt that comes after all still
   counts.
+- The stored reply to a repeated tick carries the orders of its time. The addon
+  refuses them when it first sent that tick more than 40 seconds ago (section 7,
+  "Receipts").
 - The addon times a request out after 20 seconds and stops on most 4xx
   responses, so the handler is fast and returns 4xx only for errors the
   operator must fix.
@@ -494,7 +497,8 @@ All model calls run off the tick path.
   origin;
 - the manpower reserve (12) and the group cap allow a spawn, whoever asks;
 - a spawn lies within 300 m of an objective the faction holds
-  (`spawn_not_at_held_objective`): the addon puts a squad wherever it is asked
+  (`spawn_not_at_held_objective`). The addon checks the same against the bases
+  as they are when the order arrives, and puts a squad anywhere else it is asked
   to. A base of its own with an enemy near reads `contested` and is still
   held: it is the contested base that does not say `capturable`;
 - an attack, or a sweep into a base's capture area, does not aim at an objective
@@ -880,7 +884,8 @@ Access.
 checks the machine bearer and forwards to the Commander. The engine posts JSON
 with the media type `application/x-www-form-urlencoded`; the ingress decodes
 those bytes as strict JSON. An empty body returns HTTP 400 with error code
-`EMPTY_REQUEST_BODY`, which the addon retries up to three times.
+`EMPTY_REQUEST_BODY` and one that is not JSON `MALFORMED_BODY`; the addon sends
+the same request again (section 7, "Failure behaviour").
 
 **Operator API.** Every operator feature is an endpoint of
 `packages/operator-api` under `/api/operator`, owner-only. The web UI and the
@@ -1021,7 +1026,11 @@ longer keeps.
 `accepted`, `completed` or `failed`, and a `reason` on failure such as
 `invalid_position`, `reinforcement_limit`, `ai_limit`, `group_not_controllable`,
 `destination_not_reached`, `native_capture_is_engine_owned` or `control_lost`
-(a player took the squad). A `select_hq_task` fails with `hq_revision_stale`,
+(a player took the squad). An order in a reply that came more than 40 seconds
+after its tick was first sent is not carried out, because it answers a snapshot
+that is gone: it fails with `order_too_old`, a `select_hq_task` with
+`hq_revision_stale`, and the Commander decides again on the next tick. A
+`select_hq_task` fails with `hq_revision_stale`,
 `hq_option_unavailable`, `hq_seat_held_by_player`, `hq_native_refused` or
 `hq_construction_disabled`, and any squad command in a native-seat epoch with
 `hq_mode_legacy_disabled`. `KNOWN_FAILURE_REASONS` in
@@ -1048,19 +1057,25 @@ places. A body over a limit is refused whole (400, or 413 for its size).
 
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
-the operator fixes configuration, with three exceptions. A 400
-`EMPTY_REQUEST_BODY` is resent up to three times. A 401 or 403 on a session that
-was connected is retried in the same way for ten minutes before it stops the
-bridge (a key that is being replaced is refused for a while). A tick the app
-could not read (400 `MALFORMED_BODY` or `INVALID_MESSAGE`) never reached the
-Commander: the addon builds it again under the same tick id, with the same
-back-off. Each case is one line in the server log (`mods/Stavka/README.md`,
-"When Stavka does not command"). A session whose call was refused with a 400 or
-a 409 says so to the owner, with the Commander's message, whether the addon has
-stopped or builds the tick again, and what to do, until the game is accepted
-again. A late call of an earlier game is refused without a word while the next
-one is connected. In a native-seat epoch three failed requests in a row lend the
-seat to the game's AI commander until the Commander answers.
+the operator fixes configuration, with three exceptions. A request whose body
+was lost or cut on its way (400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY`) is
+resent as it was up to three times, and a tick the Commander may already have,
+because an earlier try got no usable answer, for as long as it takes: it is
+taken again only with the same content. A 401 or 403 for keys the service had
+accepted earlier in the same server process, in this match or one before, is
+retried in the same way for ten minutes before it stops the bridge (a key that
+is being replaced is refused for a while); a later match then does not wait for
+the same keys again. A tick that never reached the Commander is built again
+under the same tick id, with the same back-off: one that was no valid message
+when the addon sent it (400 `INVALID_MESSAGE`, or `MALFORMED_BODY` for a text
+that is no JSON), and one that arrived cut at each of four tries. Each case is
+one line in the server log (`mods/Stavka/README.md`, "When Stavka does not
+command"). A session whose call was refused with a 400 or a 409 says so to the
+owner, with the Commander's message, whether the addon has stopped or builds the
+tick again, and what to do, until the game is accepted again. A late call of an
+earlier game is refused without a word while the next one is connected. In a
+native-seat epoch three failed requests in a row lend the seat to the game's AI
+commander until the Commander answers.
 
 ## 8. Addon
 

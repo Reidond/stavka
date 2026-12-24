@@ -38,7 +38,7 @@ const SAID = {
   "no answer":
     "Waiting: the service at https://stavka.sands.red does not answer (HTTP 503). The game goes on without new orders and the bridge keeps asking. $profile:stavka.json needs no change; check that this server reaches the internet and was not started with -noBackend.",
   "keys wait":
-    "Waiting: the service refused api_key (HTTP 401) on a session it had accepted. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.",
+    "Waiting: the service refused api_key (HTTP 401), which it had accepted before. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.",
   terrain: "Native terrain accepted.",
   "too large": "Protocol envelope exceeds native REST limit; bridge stopped.",
   "no headers": "REST headers rejected.",

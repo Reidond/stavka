@@ -33,6 +33,7 @@ class StavkaMatchesSmoke
   float phaseAt;
   int offered;
   int ticksBefore;
+  int refusals;
   string task;
 
   static string Mode()
@@ -54,6 +55,8 @@ class StavkaMatchesSmoke
     Print("[StavkaMatchesSmoke] match " + s_iMatch.ToString() + ".", LogLevel.NORMAL);
     if (!runtimes.IsEmpty()) bridge = runtimes[0];
     if (bridge) wire = StavkaFixtureTransport.Cast(bridge.transport);
+    // A key that is being replaced: refused for the second match's first tries.
+    if (s_iMatch == 2 && wire) wire.connectStatus = 401;
     phase = s_iMatch * 10;
     nextAt = 5;
     if (s_iMatch == 1) nextAt = SETTLE_SECONDS;
@@ -204,11 +207,19 @@ class StavkaMatchesSmoke
   void Second()
   {
     StavkaHq hq = bridge.hq;
+    if (phase == 20 && wire.connectStatus != 200)
+    {
+      refusals = wire.Count("/api/connect");
+      Check(bridge.active && !bridge.connected && refusals > 0, "second match: the keys of the first are refused at its connect, and the bridge goes on asking", refusals.ToString() + " connects");
+      wire.connectStatus = 200;
+      nextAt = Now() + 8;
+      return;
+    }
     if (phase == 20)
     {
       Check(!s_bEnded, "the first match was restarted, not ended");
-      Check(bridge.connected && bridge.config.epoch == s_iFirstEpoch + 1 && wire.Last("/api/connect").Contains("\"mission_epoch\":" + (s_iFirstEpoch + 1).ToString()) && wire.Count("/api/connect") == 1,
-        "second match: one connect, in the next epoch", wire.Last("/api/connect"));
+      Check(bridge.connected && bridge.config.epoch == s_iFirstEpoch + 1 && wire.Last("/api/connect").Contains("\"mission_epoch\":" + (s_iFirstEpoch + 1).ToString()) && wire.Count("/api/connect") == refusals + 1,
+        "second match: one accepted connect, in the next epoch", wire.Last("/api/connect"));
       string first = wire.First("/api/tick", "\"tick_id\":0,");
       Check(!first.IsEmpty() && !first.Contains("\"capturable\"") && !first.Contains("\"controllable\""), "second match: the first tick has no key only the first match's Commander asked for");
       Check(first.Contains("\"seat\":\"vacant\"") && first.Contains("\"tasks\":[]") && first.Contains("\"command_results\":[]"), "second match: the first tick has none of the first match's tasks or receipts");

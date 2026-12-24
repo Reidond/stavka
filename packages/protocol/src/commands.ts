@@ -130,11 +130,16 @@ export type CommandReceipt = typeof CommandReceipt.Type;
  * `cannot_despawn_now`: a living player is near the squad to remove, and it can
  * join no other squad.
  * `script_error`: an error in the addon's own script ended a squad command.
+ * `order_too_old`: the reply came more than 40 s after its tick was first
+ * sent, so the order answers a snapshot that is gone.
+ * `spawn_not_at_held_objective`: the base the squad was to appear at is not
+ * the faction's any more.
  *
  * `hq_*` reasons answer commands of an `hq_mode` epoch: the selection named
- * an older `revision`, its option is no longer legal in the game, a human
- * holds the commander seat, or the game's own task creation refused it;
- * `hq_mode_legacy_disabled` answers any squad command there.
+ * an older `revision` or came too late as above, its option is no longer legal
+ * in the game, a human holds the commander seat, or the game's own task
+ * creation refused it; `hq_mode_legacy_disabled` answers any squad command
+ * there.
  */
 export const KNOWN_FAILURE_REASONS = [
   "invalid_or_unsupported_command",
@@ -146,6 +151,7 @@ export const KNOWN_FAILURE_REASONS = [
   "cannot_despawn_now",
   "template_or_faction_not_allowed",
   "unknown_target_objective",
+  "spawn_not_at_held_objective",
   "reinforcement_limit",
   "ai_limit",
   "receipt_limit",
@@ -165,6 +171,7 @@ export const KNOWN_FAILURE_REASONS = [
   "order_timeout",
   "destination_not_reached",
   "script_error",
+  "order_too_old",
   "hq_revision_stale",
   "hq_option_unavailable",
   "hq_seat_held_by_player",
