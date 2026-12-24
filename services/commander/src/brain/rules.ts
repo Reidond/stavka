@@ -42,8 +42,14 @@ export interface RuleInput {
   /** What is remembered of each objective's defenders (`rememberDefenders`); none: only what is in sight. */
   readonly defended?: Defended;
   /** When a squad was last retired, while no new one has appeared since. */
-  readonly retiredAtMs?: number;
+  readonly retiredAtMs?: number | undefined;
 }
+
+/** What `spentSquad` goes by. */
+export type SpentInput = Pick<
+  RuleInput,
+  "world" | "groups" | "current" | "nowMs" | "threatRangeMeters" | "retiredAtMs"
+>;
 
 /** Share of the force kept on defence, by doctrine. */
 export const GARRISON_SHARE: Record<Doctrine, number> = {
@@ -193,6 +199,18 @@ export const stuckSetbacks = (input: RuleInput) =>
       : [{ group_id: group.id, objective_id: objectiveId, setbacks }];
   });
 
+/** The squads that take orders now, by id. */
+const controllableGroups = ({ world, groups }: Pick<RuleInput, "world" | "groups">) =>
+  sorted(
+    world.groups.filter(
+      (group) =>
+        group.status !== "initializing" &&
+        group.strength.current > 0 &&
+        groups[group.id]?.uncontrollable !== true,
+    ),
+    byId,
+  );
+
 const soldiers = (groups: ReadonlyArray<GroupState>): number =>
   groups.reduce((sum, group) => sum + group.strength.current, 0);
 
@@ -202,16 +220,17 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
  * attack nothing. It is the weakest at or below half strength that this
  * Commander raised, at a held objective or standing still, with no known enemy
  * near. Whether a player would see it vanish only the game knows: it answers
- * `cannot_despawn_now`, and another is tried.
+ * `cannot_despawn_now`, and another is tried. `mayGo` leaves out more.
  */
-const spentSquad = (
-  input: RuleInput,
-  controllable: ReadonlyArray<GroupState>,
+export const spentSquad = (
+  input: SpentInput,
   held: ReadonlyArray<ObjectiveState>,
+  mayGo: (group: GroupState) => boolean = () => true,
 ): GroupState | undefined => {
   const { world, nowMs } = input;
   const lately = (atMs: number | undefined) => atMs !== undefined && nowMs - atMs < RETIRE_AGAIN_MS;
   if (lately(input.retiredAtMs)) return undefined;
+  const controllable = controllableGroups(input);
   if (controllable.some((group) => input.current[group.id]?.type === "despawn_group")) {
     return undefined;
   }
@@ -219,6 +238,7 @@ const spentSquad = (
     const memory = input.groups[group.id];
     return (
       isWeak(group) &&
+      mayGo(group) &&
       memory?.spawned === true &&
       !lately(memory.despawn_refused_at_ms) &&
       enemiesNear(world.contacts, group.position, input.threatRangeMeters) === 0 &&
@@ -230,6 +250,13 @@ const spentSquad = (
   });
   return sorted(candidates, (left, right) => left.strength.current - right.strength.current)[0];
 };
+
+/** The order that retires a spent squad. */
+export const retirement = ({ id, strength }: GroupState): OrderDraft => ({
+  body: { type: "despawn_group", params: { group_id: id } },
+  intent: `Retire ${id}, ${strength.current} of ${strength.max} left, to make room for a new squad.`,
+  objective_id: null,
+});
 
 /**
  * The deterministic baseline: garrison what is held, defend what is
@@ -268,15 +295,7 @@ const spentSquad = (
  */
 export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   const { world, nowMs } = input;
-  const controllable = sorted(
-    world.groups.filter(
-      (group) =>
-        group.status !== "initializing" &&
-        group.strength.current > 0 &&
-        input.groups[group.id]?.uncontrollable !== true,
-    ),
-    byId,
-  );
+  const controllable = controllableGroups(input);
   const objectives = sorted(world.objectives, byId);
   const held = objectives.filter((objective) => objective.status === "friendly");
   // What is not held, and of that what can be taken now: an objective out of
@@ -396,8 +415,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
     resources.reinforcement_cooldown_seconds === 0;
   const full = resources !== null && world.groups.length >= resources.max_active_units;
   const quiet = held.filter((objective) => !enemyWithin(objective.position));
-  const spent =
-    affordable && full && quiet.length > 0 ? spentSquad(input, controllable, held) : undefined;
+  const spent = affordable && full && quiet.length > 0 ? spentSquad(input, held) : undefined;
 
   const tasks = new Map<string, Task>();
   const assign = (group: GroupState, task: Task) => {
@@ -594,14 +612,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   //    trouble that has no known enemy within the threat range, and only when
   //    the squads already there have work. With the cap reached the weakest
   //    spent squad goes first, and the reinforcement follows.
-  if (spent !== undefined) {
-    const { current, max } = spent.strength;
-    drafts.push({
-      body: { type: "despawn_group", params: { group_id: spent.id } },
-      intent: `Retire ${spent.id}, ${current} of ${max} left, to make room for a new squad.`,
-      objective_id: null,
-    });
-  }
+  if (spent !== undefined) drafts.push(retirement(spent));
   const template = SPAWN_TEMPLATES[0];
   if (template !== undefined && quiet.length > 0) {
     if (affordable && !full) {

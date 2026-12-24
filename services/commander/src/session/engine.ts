@@ -97,6 +97,7 @@ import {
 } from "../brain/orders";
 import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
 import { playersDebrief, storyAfterPlan, storyAfterTick } from "../brain/players-debrief";
+import { withRoom } from "../brain/replacement";
 import { type RuleInput, ruleOrders, stuckSetbacks, THREAT_RANGE_METERS } from "../brain/rules";
 import { coolingDown, setbacksAfter, UNREACHABLE_COOLDOWN_MS } from "../brain/setbacks";
 import {
@@ -1225,11 +1226,12 @@ export const makeSessionEngine = Effect.gen(function* () {
    * theirs, and each keeps the place it has stayed at (`stoodAt`). A new
    * group named after one of this epoch's spawn commands (`g-<command id>`,
    * `StavkaGroups.Spawn`) is the Commander's own, whether or not the spawn's
-   * receipt has arrived yet.
+   * receipt has arrived yet. Returns whether there is one.
    */
   const reconcileGroups = (state: State) =>
     Effect.gen(function* () {
       const groups: Record<string, GroupMemory> = {};
+      let raised = false;
       for (const group of state.world.groups) {
         const known = knownGroup(state, group.id);
         const stood = stoodAt(known?.stood, group.position, state.now);
@@ -1243,14 +1245,11 @@ export const makeSessionEngine = Effect.gen(function* () {
           spawn.mission_epoch === state.meta.mission_epoch &&
           spawn.command.type === "spawn_group";
         groups[group.id] = { ...newGroupMemory(), stood, spawned };
-        if (spawned) {
-          // It has the place of the squad retired last: the next may go.
-          const { retired_at_ms: _retired, ...tactical } = state.tactical;
-          state.tactical = tactical;
-        }
+        raised ||= spawned;
       }
       state.tactical = { ...state.tactical, groups };
       reconcilePlayerControl(state);
+      return raised;
     });
 
   /**
@@ -1355,13 +1354,20 @@ export const makeSessionEngine = Effect.gen(function* () {
   /**
    * Plans drafts and queues the ones the planner accepts. Returns the log lines
    * for all of them: a rejected order is logged with its reason and never sent.
+   * With `replace` a spent squad may go for the reinforcement ordered.
    */
-  const enqueue = (state: State, drafts: ReadonlyArray<OrderDraft>, decisionId: string) =>
+  const enqueue = (
+    state: State,
+    drafts: ReadonlyArray<OrderDraft>,
+    decisionId: string,
+    replace = false,
+  ) =>
     Effect.gen(function* () {
       const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
       const context = yield* plannerContext(state, open, pendingSpawns(state, open));
       const logged: Array<LoggedOrder> = [];
-      for (const planned of planOrders(context, drafts)) {
+      const wanted = replace ? withRoom(context, state.tactical, drafts) : drafts;
+      for (const planned of planOrders(context, wanted)) {
         const { draft } = planned;
         const groupId = groupIdOf(draft.body);
         if (planned.keeps !== undefined && groupId !== null) {
@@ -1508,9 +1514,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         threatRangeMeters: THREAT_RANGE_METERS,
         contactRangeMeters: settings.contactRangeMeters,
         ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
-        ...(state.tactical.retired_at_ms === undefined
-          ? {}
-          : { retiredAtMs: state.tactical.retired_at_ms }),
+        retiredAtMs: state.tactical.retired_at_ms,
       };
       for (const { group_id, objective_id, setbacks } of stuckSetbacks(input)) {
         remember(state, group_id, { setbacks });
@@ -2231,7 +2235,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         } else {
           onModelSuccess(state, "general");
           const plan = toPlan(output, state.world);
-          const orders = yield* enqueue(state, plan.drafts, job.decisionId);
+          const orders = yield* enqueue(state, plan.drafts, job.decisionId, true);
           const own = currentOrders(yield* repo.listCommandsOfDecisions([job.decisionId]));
           const { situation } = job;
           const seen =
@@ -3055,6 +3059,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       );
       const commands: Array<Command> = [];
       let spawns = 0;
+      let leaving = 0;
       for (const command of open) {
         if (command.status === "sent") {
           // A sent order with no receipt is checked against this tick before
@@ -3102,6 +3107,15 @@ export const makeSessionEngine = Effect.gen(function* () {
             continue;
           }
         } else {
+          const replacement =
+            command.command.type === "despawn_group"
+              ? open.find(
+                  (next) =>
+                    next.status === "queued" &&
+                    next.decision_id === command.decision_id &&
+                    next.command.type === "spawn_group",
+                )
+              : undefined;
           const rejection =
             command.command.type === "select_hq_task"
               ? isHq(state.meta)
@@ -3117,7 +3131,11 @@ export const makeSessionEngine = Effect.gen(function* () {
                 : "hq_mode_off"
               : isHq(state.meta)
                 ? "hq_mode_legacy_disabled"
-                : checkOrder(context, bodyOf(command.command), spawns);
+                : (checkOrder(context, bodyOf(command.command), spawns, leaving) ??
+                  // A squad that makes room goes only while the new one can still come.
+                  (replacement === undefined
+                    ? null
+                    : checkOrder(context, bodyOf(replacement.command), spawns, leaving + 1)));
           if (rejection !== null) {
             yield* repo.updateCommand(command.command_id, {
               status: "rejected",
@@ -3135,6 +3153,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             continue;
           }
           if (command.command.type === "spawn_group") spawns += 1;
+          if (command.command.type === "despawn_group") leaving += 1;
         }
         if (commands.length >= MAX_COMMANDS_PER_REPLY) continue;
         if (isHq(state.meta) && command.command.type !== "select_hq_task") continue;
@@ -3322,13 +3341,14 @@ export const makeSessionEngine = Effect.gen(function* () {
       const firstTick = state.meta.last_tick_at_ms === null;
       const grantUntold = hqGrantUntold(state.meta);
       let requestFull = false;
+      let raised = false;
       if (body.type === "full") {
         state.world = fromSnapshot(body.snapshot);
         state.meta = { ...state.meta, baseline: true };
-        yield* reconcileGroups(state);
+        raised = yield* reconcileGroups(state);
       } else if (state.meta.baseline && body.since_tick === state.meta.last_tick_id) {
         state.world = applyChanges(state.world, body.changes);
-        yield* reconcileGroups(state);
+        raised = yield* reconcileGroups(state);
       } else {
         requestFull = true;
         state.meta = { ...state.meta, baseline: false };
@@ -3384,6 +3404,12 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
 
       yield* applyReceipts(state, body.tick_id, body.command_results);
+      if (raised) {
+        // The new squad has the place of the one retired last, which may have
+        // left in this very tick: the next may go.
+        const { retired_at_ms: _retired, ...tactical } = state.tactical;
+        state.tactical = tactical;
+      }
       let urgent = yield* applyEvents(state, body.events);
       if (lost.length > 0) {
         note(state, `held objective lost: ${lost.join(", ")}`);
