@@ -1050,9 +1050,12 @@ change, the task's completion and the victory.
     by the game, is not counted, gives no position and takes no task. Stavka
     never pulls them back.
   - A soldier a player recruits is that player's. The others keep their task,
-    and no squad is recruited in their place. Only a crew on lease stops: its
-    lease ends, and the others wait for a task. The game leaves a soldier the
-    player lets go without a group, and Stavka does not take them back.
+    and no squad is recruited in their place. A crew on lease keeps its lease
+    too, as after a death, while two of it are left and one of them can drive
+    (`StavkaHqSquads.Crew`): the delivery or the build goes on with them. With
+    fewer its lease ends, and the one left waits for a task. The game leaves a
+    soldier the player lets go without a group, and Stavka does not take them
+    back.
   - A squad with no live soldier left in its group is lost: it takes no task
     and holds no capacity. If the game puts a soldier back in the group, the
     squad works again.

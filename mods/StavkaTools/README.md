@@ -833,6 +833,13 @@ stuck deliveries nothing may be offered until it stands repaired somewhere else
 killed at the wheel, and the next delivery must drive on with the same truck
 (about ten minutes).
 
+With `recruited` a player recruits one soldier of the crew on its way to the
+truck (`StavkaHqCrewRecruited.c`; no client, the calls his command ends in on the
+server): the three left must keep their lease, drive and build the base, and no
+other squad be recruited (about seven minutes). With `emptied` he recruits two
+and then a third: two must keep the lease, and with one left it must end (two
+minutes).
+
 ## Seize tasks a player commander leaves
 
 `StavkaHqVisitSmoke.c` checks that a player who visits the commander role does

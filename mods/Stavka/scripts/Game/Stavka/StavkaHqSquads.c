@@ -231,6 +231,8 @@ class StavkaHqSquads
   static const float WAITING_SECONDS = 120;
   // A group whose members never appear is a failed spawn after this long.
   static const float MEMBERS_SECONDS = 60;
+  // A crew on lease a player recruited from goes on with this many or more.
+  static const int CREW_LEAST = 2;
   // An idle squad in a vehicle is told to get out this often, this many times.
   static const float GET_OUT_SECONDS = 30;
   static const int GET_OUT_TRIES = 3;
@@ -675,8 +677,9 @@ class StavkaHqSquads
 
   // A soldier a player recruited is that player's: the squad lets go of the
   // soldier, also when the player lets them go later (the game then leaves them
-  // without a group), and the others keep their task. A lessee hears of it as
-  // of any player who takes the squad.
+  // without a group), and the others keep their task. A crew on lease keeps
+  // its lease too, as after a death, while enough of it are left (Crew); with
+  // fewer its lessee hears of it as of any player who takes the squad.
   void LetGo(StavkaHqSquad squad)
   {
     int gone;
@@ -688,8 +691,22 @@ class StavkaHqSquads
     }
     if (gone == 0) return;
     squad.recruitedAway += gone;
-    Log("a player recruited " + gone.ToString() + " of " + squad.id + "'s soldiers; " + squad.alive.ToString() + " stay in the squad.");
-    if (squad.phase == "leased") EndLease(squad, "player");
+    string stay = " stay in the squad.";
+    if (squad.phase == "leased" && Crew(squad)) stay = " stay in the squad and keep its lease.";
+    Log("a player recruited " + gone.ToString() + " of " + squad.id + "'s soldiers; " + squad.alive.ToString() + stay);
+    if (squad.phase == "leased" && !Crew(squad)) EndLease(squad, "player");
+  }
+
+  // CREW_LEAST soldiers are left in the group, one of them fit to drive.
+  bool Crew(StavkaHqSquad squad)
+  {
+    if (squad.alive < CREW_LEAST) return false;
+    foreach (IEntity member : squad.members)
+    {
+      ChimeraCharacter soldier = ChimeraCharacter.Cast(member);
+      if (soldier && soldier.GetCharacterController().GetLifeState() == ECharacterLifeState.ALIVE) return true;
+    }
+    return false;
   }
 
   // A soldier who hangs in a run from danger takes no order: the squad goes on

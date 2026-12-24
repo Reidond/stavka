@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|recruited|emptied]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -103,6 +103,8 @@
 //   dead     FORCED: the whole crew is killed at the wheel. The next delivery
 //            must get the same truck, with the dead still in its seats, and a
 //            new crew must drive it. The run ends there.
+//   recruited, emptied   a player recruits soldiers out of the crew on its way
+//            to the truck (StavkaHqCrewRecruited.c).
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -217,6 +219,8 @@ class StavkaHqLogisticsSmoke
   int ticksAtRelease = -1;
   int leaseEnds;
   string leaseEndWhy;
+  // The cases recruited and emptied.
+  ref StavkaHqCrewRecruited recruited = new StavkaHqCrewRecruited();
   // release: the seat's revision, option count and the task's target at the
   // trigger, and the group's waypoints seen at the first frame after the
   // release event.
@@ -253,7 +257,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "recruited" || named == "emptied")) caseName = named;
     if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
@@ -360,7 +364,7 @@ class StavkaHqLogisticsSmoke
       caseAt = now;
     }
     // A triggered case watches its own evidence until it closes.
-    if (caseTriggered && caseName != "stays" && caseName != "far")
+    if (caseTriggered && caseName != "stays" && caseName != "far" && caseName != "recruited" && caseName != "emptied")
     {
       if (caseName == "cancel") CancelStep(now);
       else if (caseName == "killed") KilledStep(now);
@@ -505,6 +509,7 @@ class StavkaHqLogisticsSmoke
       if (caseName == "far" && FarStep(build, now)) return;
       if (caseName == "broken" && BrokenTrigger(now)) return;
       if (caseName == "dead" && DeadTrigger(now)) return;
+      if ((caseName == "recruited" || caseName == "emptied") && !build.truck && recruited.Step(this, now)) return;
       if (!build.truck)
       {
         Late(now, MOVING_SECONDS, engine + ": the truck reaches the site and construction takes it");
@@ -610,6 +615,7 @@ class StavkaHqLogisticsSmoke
       Expansion();
       if (firstTruck && !Wrecked(firstTruck)) Check(!CountedDown(firstTruck), engine + ": the game does not count the truck of " + taskId + " down for its clean-up");
       float left = wall - (now - startedAt);
+      if (caseName == "recruited") recruited.Built(this);
       if (round == 1 && caseName != "" && caseName != "stays")
       {
         Finish("case " + caseName + " ended with round 1 built");
