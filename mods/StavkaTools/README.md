@@ -71,6 +71,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqLapse 1` | What squads do when the seat is lost and back | `stavka-hq-lapse-smoke-result.json` |
 | `-stavkaSmokeHqDrops 1` | What a squad does whose waypoint goes too early | `stavka-hq-drops-smoke-result.json` |
 | `-stavkaSmokeHqBuilder 1` | What the squad does that built a base | `stavka-hq-builder-smoke-result.json` |
+| `-stavkaSmokeHqWorn 1` | Squads that cannot do their task any more | `stavka-hq-worn-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
@@ -667,6 +668,20 @@ no control point has a Seize task meanwhile. It checks that:
   than three soldiers.
 
 For all but the first, the run gives the squad back itself, with the real base.
+
+## Squads that cannot do their task any more
+
+`-stavkaSmoke 1 -stavkaSmokeHqWorn 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqWornSmoke.c` on Conflict HQ Commander, about five minutes, with no player.
+The seat's own code recruits two squads for the only task. It checks that:
+
+- with one soldier left in each (the run kills the others) a squad is recruited for
+  the task;
+- when one of two whole squads gives up on the task, another is recruited for it at
+  once, not when that one may try again;
+- a squad that holds a base it has not reached has the order again within a minute
+  after its walk failed (the game's own call), and has held the base for as long as
+  before.
 
 ## Where squads are recruited after the first control point
 

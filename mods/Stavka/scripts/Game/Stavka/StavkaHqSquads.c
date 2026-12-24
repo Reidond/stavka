@@ -86,8 +86,9 @@ class StavkaHqSquad
   bool dropped;
   float dropDistance;
   string dropReason;
-  // Since when it holds its target.
+  // Since when it holds its target, and when it last had the order to.
   float heldSince;
+  float holdGivenAt;
   // moving | holding: what a suspension interrupted, "" when nothing.
   string interrupted;
   // A task this squad gave up on, and until when.
@@ -184,6 +185,9 @@ class StavkaHqSquads
   static const float RECRUIT_SECONDS = 15;
   static const float REFUSED_SECONDS = 60;
   static const int SQUADS_PER_TASK = 2;
+  // Fewer live soldiers do not take up one of these two places: a last survivor
+  // would keep a whole squad away.
+  static const int PLACE_SOLDIERS = 2;
   // One task's recruitments: its two squads and one replacement of each. Then
   // none for as long as a side must hold its control points to win
   // (m_fVictoryTimer 900); squads that are free still go there.
@@ -209,6 +213,9 @@ class StavkaHqSquads
   // A squad holds a base at least this long after it was taken: the game
   // sends the defenders that are left to take it back.
   static const float HOLD_SECONDS = 300;
+  // A squad that did not get to the base it is to hold has the order again after
+  // this.
+  static const float HOLD_AGAIN_SECONDS = 60;
   // A task no squad is on for this long, a refused recruitment long, may draw
   // a squad from a base it holds.
   static const float UNMANNED_SECONDS = 60;
@@ -949,12 +956,14 @@ class StavkaHqSquads
     return null;
   }
 
-  int SquadsOn(string taskId)
+  // The squads on the task with at least `soldiers` alive, or whose soldiers are
+  // still to come.
+  int SquadsOn(string taskId, int soldiers = 0)
   {
     int count;
     foreach (StavkaHqSquad squad : squads)
     {
-      if (squad.taskId == taskId && (squad.phase == "moving" || squad.phase == "holding")) count++;
+      if (squad.taskId == taskId && (squad.phase == "moving" || squad.phase == "holding") && (!squad.everAlive || squad.alive >= soldiers)) count++;
     }
     return count;
   }
@@ -973,7 +982,7 @@ class StavkaHqSquads
     {
       if (!task.live || task.verdict != "can_capture") continue;
       if (taskId == squad.bannedTask && now < squad.bannedUntil) continue;
-      int count = SquadsOn(taskId);
+      int count = SquadsOn(taskId, PLACE_SOLDIERS);
       if (count >= SQUADS_PER_TASK) continue;
       float distance = vector.DistanceXZ(from, task.base.GetOwner().GetOrigin());
       bool point = task.base.IsControlPoint();
@@ -1023,14 +1032,13 @@ class StavkaHqSquads
       if (squad.phase == "holding" && squad.taskId.IsEmpty() && OwnerOf(squad.target) != faction)
         Idle(squad, BaseLabel(squad.target) + " is not " + faction + "'s any more");
     }
-    int waiting = Waiting();
     StavkaHqTask unmanned;
     StavkaHqSquad spare;
     foreach (string taskId, StavkaHqTask task : tasks)
     {
       if (!task.live || task.verdict != "can_capture" || SquadsOn(taskId) > 0) { task.unmannedSince = -1; continue; }
       if (task.unmannedSince < 0) task.unmannedSince = now;
-      if (waiting > 0 || now - task.unmannedSince < UNMANNED_SECONDS) continue;
+      if (Waiting(taskId, now) > 0 || now - task.unmannedSince < UNMANNED_SECONDS) continue;
       if (unmanned && (unmanned.base.IsControlPoint() || !task.base.IsControlPoint())) continue;
       StavkaHqSquad found = Spare(task, now);
       if (!found) continue;
@@ -1120,7 +1128,7 @@ class StavkaHqSquads
         if (!task.live || task.base != squad.opened) continue;
         if (GetOut(squad, now)) break;
         squad.opened = null;
-        if (SquadsOn(taskId) < SQUADS_PER_TASK) Seize(squad, taskId, now, false);
+        if (SquadsOn(taskId, PLACE_SOLDIERS) < SQUADS_PER_TASK) Seize(squad, taskId, now, false);
         break;
       }
     }
@@ -1177,6 +1185,22 @@ class StavkaHqSquads
     }
     Turn(now);
     Release(now);
+    HoldAgain(now);
+  }
+
+  // The task may end while a squad is still far away, and it then holds the base
+  // from there. When its walk fails, the game completes the order all the same.
+  void HoldAgain(float now)
+  {
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.phase != "holding" || !squad.taskId.IsEmpty() || !squad.target || now - squad.holdGivenAt < HOLD_AGAIN_SECONDS || HasOwnWaypoint(squad)) continue;
+      if (Nearest(squad, squad.target.GetOwner().GetOrigin()) <= SeizeRadius(squad.target)) continue;
+      float since = squad.heldSince;
+      Log(squad.id + " did not get to " + BaseLabel(squad.target) + ", " + Math.Round(vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin())).ToString() + " m away; it has the order again.");
+      Hold(squad, squad.target, now);
+      squad.heldSince = since;
+    }
   }
 
   // The way to a task ended before the base: the engine dropped the waypoint, or
@@ -1470,6 +1494,7 @@ class StavkaHqSquads
     squad.target = base;
     squad.phase = "holding";
     squad.heldSince = now;
+    squad.holdGivenAt = now;
     Log(squad.id + " holds " + BaseLabel(base) + ".");
   }
 
@@ -1669,12 +1694,14 @@ class StavkaHqSquads
   }
 
   // The squads free for any task: not one that stays free for its control point.
-  int Waiting()
+  // With a task, nor one that gave up on it lately.
+  int Waiting(string taskId = "", float now = 0)
   {
     int count;
     foreach (StavkaHqSquad squad : squads)
     {
-      if (squad.phase == "idle" && squad.alive > 0 && !Awaits(squad)) count++;
+      if (squad.phase != "idle" || squad.alive == 0 || Awaits(squad)) continue;
+      if (taskId.IsEmpty() || taskId != squad.bannedTask || now >= squad.bannedUntil) count++;
     }
     return count;
   }
@@ -1697,11 +1724,10 @@ class StavkaHqSquads
   StavkaHqTask ShortOfSquads(float now)
   {
     StavkaHqTask wanted;
-    int waiting = Waiting();
     foreach (string id, StavkaHqTask task : tasks)
     {
       if (!task.live || task.verdict != "can_capture") continue;
-      if (now < task.restUntil || SquadsOn(id) + waiting >= SQUADS_PER_TASK) continue;
+      if (now < task.restUntil || SquadsOn(id, PLACE_SOLDIERS) + Waiting(id, now) >= SQUADS_PER_TASK) continue;
       if (task.base.IsControlPoint()) return task;
       if (!wanted) wanted = task;
     }

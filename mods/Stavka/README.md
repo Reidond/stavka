@@ -1051,8 +1051,10 @@ change, the task's completion and the victory.
   takes a live task on a control point before any other, then the task with the
   fewest squads, then the nearest. The next squad is recruited for a control
   point first as well. One that has its two squads holds nobody back from other
-  tasks. A squad on its way to another base turns to a control point that opens
-  meanwhile (a build brings it into reach), but only to one nearer than its base.
+  tasks. A squad with one soldier left goes on, but is not one of the two: another
+  is sent beside it. A squad on its way to another base turns to a control point
+  that opens meanwhile (a build brings it into reach), but only to one nearer than
+  its base.
 - **Orders only while in control, for live tasks.** Each second it first
   observes members, waypoints, owners and tasks, then, only if in control,
   gives orders.
@@ -1064,9 +1066,9 @@ change, the task's completion and the victory.
     by the game, is not counted, gives no position and takes no task. Stavka
     never pulls them back.
   - A soldier a player recruits is that player's. The others keep their task,
-    and no squad is recruited in their place. Only a crew on lease stops: its
-    lease ends, and the others wait for a task. The game leaves a soldier the
-    player lets go without a group, and Stavka does not take them back.
+    and while two are left no squad is recruited in their place. Only a crew on
+    lease stops: its lease ends, and the others wait for a task. The game leaves a
+    soldier the player lets go without a group, and Stavka does not take them back.
   - A squad with no live soldier left in its group is lost: it takes no task
     and holds no capacity. If the game puts a soldier back in the group, the
     squad works again.
@@ -1089,13 +1091,18 @@ change, the task's completion and the victory.
   back and to one side, the next time to the other, until its leader is 10 m
   away, at most 15 s. A squad that got more than 10 m closer to the base since
   has its three tries again. After the last one it leaves that task for 300 s,
-  or for 60 s when no other task is open for it.
+  or for 60 s when no other task is open for it. Meanwhile it does not count as free
+  for that task, so another squad is recruited for it or leaves its base for it.
 - **Standing still.** A squad whose middle gets no further than 10 m in 120 s has
   one new order, after a step aside, and then leaves the task in the same way,
   so another squad may have it. The time in which it fights does not count (one
   of it sees an enemy, or is under fire), nor the time in which the engine has its
   AI switched off because nobody is near. One that stands still inside the seizing
   area holds there.
+- **A garrison that is not there yet.** When a base is taken while the squad is
+  still on its way, that squad holds it all the same, and walks on. When the engine
+  drops that order before anybody is in the seizing area, the squad has it again, at
+  most once a minute.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same
     tick.
