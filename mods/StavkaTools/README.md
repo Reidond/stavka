@@ -94,7 +94,10 @@ of a mission's groups are adopted, 8193 orders in one epoch with old ones asked
 again, the manpower of a spawn whose squad is destroyed, ordered or despawned
 while it forms up, that eight squads asked for under an engine AI limit of 40
 and one asked for in its last tenth leave a player's barracks open, what a base
-out of radio range says with and without a squad at it, that a squad at its
+out of radio range says with and without a squad at it, that every base says
+whether the game counts it for the win once the Commander asks
+(`report_hq_facts`), with its radio's range only where the faction's map shows
+the base and nothing of a seat, that a squad at its
 first objective reads `idle`, that an enemy killed 700 m from every squad stays
 a contact, and that a move to a place where one of the squad's soldiers already
 stands lasts until its leader is there. Last, a 409 stops the bridge while two

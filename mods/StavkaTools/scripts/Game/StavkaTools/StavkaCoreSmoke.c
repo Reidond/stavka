@@ -8,6 +8,7 @@
 // because its squad was destroyed, ordered or despawned while it formed up;
 // that the squads leave room under the engine's AI limit for players' soldiers;
 // what a base out of radio range says, with and without a squad at it;
+// which bases count for the win, said once the Commander asks;
 // the status of a squad at its first objective; a contact who dies out of
 // sight; a squad sent where one of its soldiers already stands; what the bridge
 // leaves behind when a 409 stops it in the middle of a capture; and where a
@@ -181,6 +182,8 @@ class StavkaCoreSmoke
       if (!bridge) { Finish(); return; }
       CheckBases();
       if (home.IsEmpty() || farBase.IsEmpty() || nearBase.IsEmpty()) { Check(false, "Conflict Arland has a headquarters, a base in radio range and one out of it"); Finish(); return; }
+      Check(!wire.Last("/api/tick").Contains("\"control_point\"") && !wire.Last("/api/tick").Contains("\"radio_range_meters\""), "no base says whether it counts for the win before the Commander asks");
+      wire.reportHqFacts = true;
       // Manpower moves only with squads until these checks are over.
       bridge.registry.income = false;
       wire.queued.Insert(SpawnAt("c1-1", At(home) + Vector(90, 0, 0)));
@@ -192,6 +195,7 @@ class StavkaCoreSmoke
     if (phase >= 30) { Antennas(now); return; }
     if (phase == 2)
     {
+      CheckWinFacts();
       bridge.registry.income = true;
       wire.queued.Insert(SpawnAt("core-scout", At(farBase)));
       wire.queued.Insert(SpawnAt("core-first", At(home) + Vector(90, 0, 0), home));
@@ -744,6 +748,45 @@ class StavkaCoreSmoke
     Check(hidden > 0 && told == 0, "a base out of radio range with no squad at it reads neutral", hidden.ToString() + " do, " + told.ToString() + " do not");
     Check(reached > 0, "a base in radio range says its owner", reached.ToString());
     Check(wire.Last("/api/tick").Contains("\"player_count\":{\"friendly\":0,\"enemy\":0}"), "the mission carries the player count the protocol requires");
+  }
+
+  // What the tick says of a base: its object in the newest body, or "".
+  string InTick(string id)
+  {
+    string body = wire.Last("/api/tick");
+    int from = body.IndexOf("{\"id\":" + StavkaWire.Quote(id) + ",");
+    if (from < 0) return "";
+    int to = body.IndexOfFrom(from, "}");
+    if (to < 0) return "";
+    return body.Substring(from, to - from + 1);
+  }
+
+  // Asked with `report_hq_facts`, a bridge without a seat says of every base
+  // whether the game counts it for the win, and its radio where the faction's
+  // map shows the base. The rest of the facts belongs to a seat and stays out.
+  void CheckWinFacts()
+  {
+    StavkaGroups registry = bridge.registry;
+    int points, plain, ranged, silent;
+    string wrong;
+    string named;
+    foreach (string id, SCR_CampaignMilitaryBaseComponent base : registry.bases)
+    {
+      string said = InTick(id);
+      string key = "\"control_point\":false";
+      if (base.IsControlPoint()) { key = "\"control_point\":true"; points++; named += " " + id; }
+      else plain++;
+      if (!said.Contains(key)) wrong += " " + id + " " + said;
+      bool shown = base.IsHQ() || registry.InRadioRange(base) || registry.SquadAt(base);
+      bool range = said.Contains("\"radio_range_meters\":");
+      if (range != shown) wrong += " " + id + " radio " + said;
+      if (range) ranged++;
+      else silent++;
+    }
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    Check(wrong.IsEmpty() && points > 0 && plain > 0, "asked, every base says whether the game counts it for the win", points.ToString() + " count (" + named.Trim() + "), " + plain.ToString() + " do not; the game wants " + campaign.GetControlPointTreshold().ToString() + " held for " + campaign.GetVictoryTimer().ToString() + " s" + wrong);
+    Check(wrong.IsEmpty() && ranged > 0 && silent > 0, "a base says its radio's range only where the faction's map shows the base", ranged.ToString() + " say it, " + silent.ToString() + " do not" + wrong);
+    Check(!wire.Last("/api/tick").Contains("\"victory\"") && !wire.Last("/api/tick").Contains("\"hq\":"), "a bridge without a seat says nothing a seat says");
   }
 
   void SpawnEnemy(vector position)

@@ -864,6 +864,11 @@ supplies, and each base's radio will be reported (hq facts).`
   catalog's price of one squad. The executor is started for it on the first
   tick Stavka is in control, and spends nothing.
 
+A direct-squad bridge, which has no seat, answers the same request with the
+first of these only: `control_point` and `radio_range_meters` on every base.
+Its log says `[Stavka] Bases now say whether they count for the win and how
+far their radio reaches (hq facts).`
+
 The game calls every base built in the match "Base"; an objective names it by
 its map square, `Built base at grid 39 61`, as the Establish option that made
 it was named. This does not wait for a request.

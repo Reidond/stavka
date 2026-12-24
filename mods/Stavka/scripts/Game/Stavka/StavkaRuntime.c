@@ -377,6 +377,13 @@ class StavkaRuntime
         StavkaObjectiveState.s_bReportHqFacts = true;
         Print(Tag() + "HQ: the win rule, the seat's squads and supplies, and each base's radio will be reported (hq facts).", LogLevel.NORMAL);
       }
+      // Without a seat only the bases' own two keys exist: which ones count
+      // for the win, and their radio.
+      if (reply.reportHqFacts && !hq && !StavkaObjectiveState.s_bReportHqFacts)
+      {
+        StavkaObjectiveState.s_bReportHqFacts = true;
+        Print("[Stavka] Bases now say whether they count for the win and how far their radio reaches (hq facts).", LogLevel.NORMAL);
+      }
       if (reply.reportPlayerControl && !StavkaGroupState.s_bReportPlayerControl)
       {
         StavkaGroupState.s_bReportPlayerControl = true;
