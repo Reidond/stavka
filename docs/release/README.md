@@ -122,7 +122,9 @@ In this order. 1 to 4 need no preparation.
   and a new mission begins, which a grant for one mission does not cover. The server
   then runs, so only the Host page, `pnpm stavka host status` and, for 15 minutes,
   the alarm say that it happened. The sixth crash since the last start by hand leaves
-  it down ([host/README.md](../../host/README.md), "The game server").
+  it down ([host/README.md](../../host/README.md), "The game server"). The public unit
+  keeps this rule, `--restart=on-failure:5`, and the end of a match is no restart
+  ([server.md](server.md), "After a match").
 - **The server's memory grows with every match**, by about 0.5 GB a day on Everon if
   it plays all day. Restart it from the Host page every few days, when nobody is playing
   ([server.md](server.md), "Restart the server every few days").

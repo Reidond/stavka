@@ -225,10 +225,12 @@ spend cap or a rejected key in the words of the war room's notices (`pauseCause`
 
 The Worker's schedule (`triggers` in `wrangler.jsonc`) makes the same check every two minutes. A run
 that finds a trouble fails with the troubles in its error, so the owner can have Cloudflare send an
-e-mail when no run has succeeded for ten minutes. That also covers a Worker that no longer runs, and
-a restart or a change of the match is over before. So is one error in the addon's scripts, which is
-told for five minutes; one that keeps coming fails every run. The app sends nothing itself and needs
-no secret for it. Once, in the Cloudflare dashboard, **Alerts > Monitors > Create a Monitor**: method
+e-mail when no run has succeeded for ten minutes. That also covers a Worker that no longer runs. A
+restart of your own or a change of the match is over before, so neither sends one. Nor does one error
+in the addon's scripts, which is told for five minutes; one that keeps coming fails every run. A
+crash is told for 15 minutes, so it does send one. The end of a match is no crash, because the game
+goes on in the same process (`docs/release/server.md`, "After a match"). The app sends nothing itself
+and needs no secret for it. Once, in the Cloudflare dashboard, **Alerts > Monitors > Create a Monitor**: method
 Threshold, evaluation window 10 minutes, result `< 1`, the owner's e-mail address as destination,
 and this query with the account's id:
 
