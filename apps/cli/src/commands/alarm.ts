@@ -13,6 +13,7 @@ export const alarm = define({
   summary: "What keeps the models from commanding the sessions you granted",
   details: [
     "Watches the sessions with a grant that has not expired: the host, the game server, its bridges, the addon's scripts, the disk, the grant's budget and the models.",
+    "A grant that ran out in the middle of a match is told for 15 minutes, as long as that match runs.",
     "A crash of the game server is told without such a session too, while a game is connected: it ends a grant for one mission.",
     "Exit 0 when the check could be made, whatever it found; `troubles` in the answer lists what is wrong.",
   ],

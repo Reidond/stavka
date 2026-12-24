@@ -18,7 +18,7 @@ import {
 import type { Command, GroupState, HqState, ObjectiveState, Vector3 } from "@stavka/protocol";
 
 import { clock, dateTime, duration, span } from "./format";
-import { KEY_REJECTED_REASON, pauseCause, SPEND_CAP_REASON } from "./pause-view";
+import { KEY_REJECTED_REASON, pauseCause, SPEND_CAP_REASON, withoutGrantText } from "./pause-view";
 
 /** A disconnected mission may resume. Only an explicit mission end is final. */
 export const sessionGroups = (rows: ReadonlyArray<SessionSummary>) => ({
@@ -1273,10 +1273,7 @@ export const grantNotice = (summary: SessionSummary, now: number): PauseNotice |
   if (grant === null || summary.mode !== "rule" || !modeIsNow(summary)) return null;
   const standing = grantStanding(grant, now);
   if (standing === "live" || standing === "ending") return null;
-  const lasting =
-    summary.hq_mode === true
-      ? "The game's AI commander has the seat. Renew the grant and Stavka takes it back within a minute."
-      : "The rule commander has the session. Renew the grant and the model commands again.";
+  const lasting = withoutGrantText(summary);
   return {
     kind: "grant",
     tone: "alert",

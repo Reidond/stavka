@@ -13,7 +13,7 @@ import { Clock, Duration, Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { type Alarm, AppApi, type Trouble } from "../api";
-import { pauseCause } from "../ui/pause-view";
+import { pauseCause, withoutGrantText } from "../ui/pause-view";
 import { HostAgent } from "./host-agent";
 import { Commander, describeFailure } from "./upstream";
 
@@ -24,10 +24,11 @@ const SESSIONS_TIMEOUT = Duration.seconds(15);
  */
 const SCRIPT_ERROR_NEWS_MS = 5 * 60_000;
 /**
- * How long a server that Podman started again is news: longer than the owner's
- * monitor waits, so one crash, which dropped every player, mails once.
+ * How long a server that Podman started again is news, and a grant that ran out
+ * in a match: longer than the owner's monitor waits, so one crash, which dropped
+ * every player, or the end of the models' play mails once.
  */
-const RESTART_NEWS_SECONDS = 15 * 60;
+const NEWS_SECONDS = 15 * 60;
 
 const about = (name: string, message: string): Trouble => ({
   name,
@@ -39,15 +40,16 @@ const about = (name: string, message: string): Trouble => ({
 /**
  * What is wrong with a session whose grant should have a model at work, or
  * `null` for one nobody waits for: no grant, one past its expiry, one for a
- * mission that has ended, or a session the owner switched to the rules. Of a
- * grant for one mission the Commander does not say whether the owner chose the
- * rules or the budget ran out, so a used-up one counts until it is revoked.
+ * mission that has ended, or a session the owner switched to the rules. An
+ * expiry in the middle of a match is news first, for as long as that match runs.
+ * Of a grant for one mission the Commander does not say whether the owner chose
+ * the rules or the budget ran out, so a used-up one counts until it is revoked,
+ * and the expiry of one is news under the rules too.
  */
 const sessionTroubles = (summary: SessionSummary, now: number): ReadonlyArray<Trouble> | null => {
   const { grant, faction } = summary;
   if (
     grant === null ||
-    grant.expires_at_ms <= now ||
     grant.rules === true ||
     (summary.mission_ended && grant.later_missions !== true)
   ) {
@@ -55,6 +57,16 @@ const sessionTroubles = (summary: SessionSummary, now: number): ReadonlyArray<Tr
   }
   const session = { session_id: summary.session_id, faction };
   const name = `${summary.session_id}, ${faction}`;
+  if (grant.expires_at_ms <= now) {
+    const news =
+      summary.connected &&
+      !summary.mission_ended &&
+      grant.mission_epoch === summary.mission_epoch &&
+      now - grant.expires_at_ms < NEWS_SECONDS * 1000;
+    if (!news) return null;
+    const message = `${name}: the grant ran out in the middle of the match. ${withoutGrantText(summary)} Revoke it to go on without a model.`;
+    return [{ name: "grant", session, message, since_ms: grant.expires_at_ms }];
+  }
   if (grant.ended === "spent" || grant.requests_used >= grant.request_budget) {
     const message = `${name}: the grant's ${grant.request_budget} requests are used up. No model commands until you renew it; revoke it to go on with the rules.`;
     return [{ name: "grant", session, message, since_ms: null }];
@@ -117,7 +129,7 @@ const scriptTroubles = (server: ServerStatus): ReadonlyArray<Trouble> => {
 
 /** A server that crashed and runs again; its uptime is since the last time. */
 const restartTroubles = ({ restarts, uptime_seconds: up }: ServerStatus): ReadonlyArray<Trouble> =>
-  restarts == null || restarts === 0 || up === null || up >= RESTART_NEWS_SECONDS
+  restarts == null || restarts === 0 || up === null || up >= NEWS_SECONDS
     ? []
     : [about("crash", `${restartsTitle(restarts)}. ${RESTARTS_COST}`)];
 

@@ -199,11 +199,17 @@ The Sessions page shows it above the live sessions, every other page as a chip w
 wrong, and the CLI as `stavka alarm`.
 
 A session is watched while it has a grant that has not expired, unless the owner switched it to the
-rules. With no such session nothing is watched, and a stopped server is no trouble. A crash is told
-all the same while a game is connected: the server that Podman started again begins a new mission,
-which ends a grant for one mission, so there is no session left to watch. A grant for one
-mission whose requests are used up is told until it is renewed or revoked, also after a switch to the
-rules: the Commander records that switch only for a grant that covers later missions.
+rules. A grant that runs out in the middle of a match is told for 15 minutes, as long as that match
+runs: the text says whether the rule commander or the game's own one plays now. One that runs out
+after its match, or that the owner revoked, is not told.
+
+With no such session nothing is watched, and a stopped server is no trouble. A crash is told all the
+same while a game is connected: the server that Podman started again begins a new mission, which
+ends a grant for one mission, so no session is left to watch.
+
+A grant for one mission whose requests are used up is told until it is renewed or revoked, and one
+that ran out for its 15 minutes, also after a switch to the rules: the Commander records that switch
+only for a grant that covers later missions.
 
 | Trouble     | When                                                                          |
 | ----------- | ----------------------------------------------------------------------------- |
@@ -215,7 +221,7 @@ rules: the Commander records that switch only for a grant that covers later miss
 | `scripts`   | The addon's scripts wrote an error to the log in the last five minutes.       |
 | `disk`      | `doctor` warns about the host's disk (less than 10 GiB free).                 |
 | `session`   | The game stopped sending or was refused, in a mission that has not ended.     |
-| `grant`     | The grant's requests are used up, or it does not cover the running mission.   |
+| `grant`     | Requests used up, time run out in this match, or a match it does not cover.   |
 | `model`     | No model answers, a reached spend cap included: rules or the game command.    |
 | `sergeants` | The squads' fast model is off for the same reasons.                           |
 
@@ -231,10 +237,10 @@ that finds a trouble fails with the troubles in its error, so the owner can have
 e-mail when no run has succeeded for ten minutes. That also covers a Worker that no longer runs. A
 restart of your own or a change of the match is over before, so neither sends one. Nor does one error
 in the addon's scripts, which is told for five minutes; one that keeps coming fails every run. A
-crash is told for 15 minutes, so it does send one. The end of a match is no crash, because the game
-goes on in the same process (`docs/release/server.md`, "After a match"). The app sends nothing itself
-and needs no secret for it. Once, in the Cloudflare dashboard, **Alerts > Monitors > Create a Monitor**: method
-Threshold, evaluation window 10 minutes, result `< 1`, the owner's e-mail address as destination,
+crash and a grant that ran out are told for 15 minutes, so each does send one. The end of a match is
+no crash, because the game goes on in the same process (`docs/release/server.md`, "After a match").
+The app sends nothing itself and needs no secret for it. Once, in the Cloudflare dashboard,
+**Alerts > Monitors > Create a Monitor**: method Threshold, evaluation window 10 minutes, result `< 1`, the owner's e-mail address as destination,
 and this query with the account's id:
 
 ```sql
@@ -249,7 +255,7 @@ WHERE accountTag = '<account id>'
 
 Do not count `events.workersInvocations` instead: this Worker's invocations are sampled there, so a
 few good runs can be missing. Revoke the grant when the evening is over and the server is stopped,
-or the alarm goes on until the grant expires.
+or the alarm goes on until the grant expires, and 15 minutes longer while a match runs.
 
 ## Live view
 

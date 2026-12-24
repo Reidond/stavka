@@ -181,7 +181,7 @@ const contact = {
 };
 
 /** The game's commander seat, with one task to choose: every tick of a native seat carries it. */
-const HQ = {
+export const HQ = {
   revision: 0,
   seat: "vacant",
   options: [
