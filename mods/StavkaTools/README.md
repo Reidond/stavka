@@ -833,7 +833,10 @@ stuck deliveries nothing may be offered until it stands repaired somewhere else
 killed at the wheel, and the next delivery must drive on with the same truck
 (about ten minutes). With `reboard` the crew is put out of the truck before the
 load at the headquarters and again after it: each time it must board again and
-the truck drive on (about five minutes).
+the truck drive on (about five minutes). With `short` the truck is put, crewed
+and with empty tanks, about 31 m from the HQ point on the leg to the site: it
+must be offered where it stands, outside the parking band, and the HQ be built
+from there (about ten minutes).
 
 ## Seize tasks a player commander leaves
 

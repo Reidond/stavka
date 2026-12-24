@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|reboard]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|reboard|short]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -108,6 +108,11 @@
 //            failed drive (StavkaHqReboard.c), once on the leg to the load and
 //            once more on the leg to the site. Each time it must board again
 //            and the truck drive on. The run ends there.
+//   short    FORCED: on the leg to the site the truck is put, with its crew
+//            in it and its tanks empty, about 31 m from the HQ point, outside
+//            the parking band and within the reach of its provider. It cannot
+//            get nearer. It must be offered where it stands, and the HQ be
+//            built from there. The run ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -258,7 +263,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "reboard")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "reboard" || named == "short")) caseName = named;
     if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
@@ -374,6 +379,7 @@ class StavkaHqLogisticsSmoke
       else if (caseName == "broken") BrokenStep(now);
       else if (caseName == "dead") DeadStep(now);
       else if (caseName == "reboard") ReboardStep(now);
+      else if (caseName == "short") ShortStep(now);
       else ReleaseStep(now);
       return;
     }
@@ -512,6 +518,7 @@ class StavkaHqLogisticsSmoke
       if (caseName == "broken" && BrokenTrigger(now)) return;
       if (caseName == "dead" && DeadTrigger(now)) return;
       if (caseName == "reboard" && ReboardTrigger(now)) return;
+      if (caseName == "short" && ShortTrigger(build, now)) return;
       if (!build.truck)
       {
         Late(now, MOVING_SECONDS, engine + ": the truck reaches the site and construction takes it");
@@ -1242,6 +1249,88 @@ class StavkaHqLogisticsSmoke
     Finish("case reboard");
   }
 
+  // short: how far from the HQ point the truck stood when construction took
+  // it, and what the offer was made on.
+  static const float SHORT_SECONDS = 1200;
+  static const float SHORT_METRES = 31.5;
+  float shortTaken = -1;
+  float shortReach = -1;
+
+  bool ShortTrigger(StavkaHqBuild build, float now)
+  {
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    if (!StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held) || !vehicle || !crewed || stage != "to_site") return false;
+    if (vector.DistanceXZ(vehicle.GetOrigin(), build.placePos) <= StavkaHqLogistics.NEAR_SITE) return false;
+    // A free spot on the ring: the truck stands across the line to the point,
+    // so that its provider is about as far from it as the truck itself.
+    vector spot = vector.Zero;
+    vector along = vector.Zero;
+    bool found = false;
+    for (int turn = 0; turn < 12 && !found; turn++)
+    {
+      float angle = turn * 30 * Math.DEG2RAD;
+      vector free = vector.Zero;
+      if (!SCR_WorldTools.FindEmptyTerrainPosition(free, build.placePos + Vector(Math.Sin(angle), 0, Math.Cos(angle)) * SHORT_METRES, 1, 5)) continue;
+      float ring = vector.DistanceXZ(free, build.placePos);
+      if (ring <= StavkaHqLogistics.PARK_RADIUS + 0.5 || ring > SHORT_METRES + 1) continue;
+      spot = free;
+      along = Vector(Math.Cos(angle), 0, -Math.Sin(angle));
+      found = true;
+    }
+    caseTriggered = true;
+    caseAt = now;
+    caseTruck = vehicle;
+    if (!found)
+    {
+      caseClosed = true;
+      CaseCheck(false, "a free spot " + SHORT_METRES.ToString() + " m from the HQ point " + build.placePos.ToString() + " to put the truck on");
+      Finish("case short: no spot");
+      return true;
+    }
+    float litres = -1;
+    SCR_FuelManagerComponent fuel = SCR_FuelManagerComponent.Cast(vehicle.FindComponent(SCR_FuelManagerComponent));
+    if (fuel)
+    {
+      fuel.SetTotalFuelPercentage(0);
+      litres = fuel.GetTotalFuel();
+    }
+    vector put[4];
+    Math3D.DirectionAndUpMatrix(along, vector.Up, put);
+    put[3] = spot + vector.Up * 0.5;
+    BaseGameEntity.Cast(vehicle).Teleport(put);
+    vehicle.GetPhysics().SetVelocity("0 -0.1 0");
+    float reach = -1;
+    SCR_CampaignBuildingProviderComponent provider = StavkaHqConstruction.Provider(vehicle);
+    if (provider) reach = vector.DistanceXZ(provider.GetOwner().GetOrigin(), build.placePos);
+    Print(string.Format("[StavkaHqLogisticsSmoke] case short: FORCED: the truck is put with its crew at %1, %2 m from the HQ point (its provider %3 m, which reaches %4 m), its tanks empty (%5 l).", spot, vector.DistanceXZ(spot, build.placePos), reach, StavkaHqConstruction.TRUCK_RADIUS, litres), LogLevel.WARNING);
+    return true;
+  }
+
+  void ShortStep(float now)
+  {
+    StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
+    if (!build || !caseTruck) { caseClosed = true; CaseCheck(false, "construction keeps the build " + taskId + ", and the truck stays"); Finish("case short: gone"); return; }
+    float from = vector.DistanceXZ(caseTruck.GetOrigin(), build.placePos);
+    if (shortTaken < 0 && build.truck == caseTruck)
+    {
+      shortTaken = from;
+      StavkaHqParkEvidence park = StavkaHqLogistics.Park(engine, taskId);
+      if (park) shortReach = park.reach;
+      Print(string.Format("[StavkaHqLogisticsSmoke] case short: construction took the truck %1 m from the HQ point, %2 s after it was put there (offered in reach: provider %3 m).", shortTaken, Math.Round(now - caseAt), shortReach), LogLevel.NORMAL);
+    }
+    if (!build.done && now - caseAt <= SHORT_SECONDS) return;
+    caseClosed = true;
+    string detail = string.Format("taken at %1 m, provider %2 m, now %3 m; %4 (%5) after %6 s", shortTaken, shortReach, from, build.doneWhy, build.doneDetail, Math.Round(now - caseAt));
+    CaseCheck(shortTaken > StavkaHqLogistics.PARK_RADIUS && shortReach >= 0, "the truck that cannot get nearer is offered where it stands, outside the parking band", detail);
+    CaseCheck(build.done && build.doneWhy == "placed_built", "the HQ is built from where the truck stands", detail);
+    Finish("case short");
+  }
+
   // One charge of the catalog price, the one it had when the case began.
   void CaseCharge(StavkaHqBuild build)
   {
@@ -1535,7 +1624,15 @@ class StavkaHqLogisticsSmoke
     Print("[StavkaHqLogisticsSmoke] " + taskId + " parking: " + timing + ".", LogLevel.NORMAL);
     bool timed = park.firstAt >= 0 && park.offerAt >= 0 && span >= StavkaHqLogistics.STOPPED_SECONDS && park.samples >= 2 && park.maxGap <= StavkaHqLogistics.PARK_SAMPLE_GAP;
     bool inBand = park.fromPoint >= StavkaHqLogistics.PARK_MIN && park.fromPoint <= StavkaHqLogistics.PARK_RADIUS;
-    Check(timed && inBand, engine + ": the offer followed an unbroken crewed standstill of at least 3 s of game time inside the parking band", timing);
+    // A truck that stalled or jammed short of its parking point is offered
+    // where it stands instead (OfferInReach): no standstill samples then, and
+    // the bound is its provider's reach less the spare.
+    if (park.reach >= 0)
+    {
+      string reached = string.Format("after %1: the truck %2 m from the HQ point, its provider %3 m of the %4 m it reaches; now %5 m", park.reachAfter, park.fromPoint, park.reach, StavkaHqConstruction.TRUCK_RADIUS, nowFrom);
+      Check(park.fromPoint >= StavkaHqLogistics.PARK_MIN && park.reach <= StavkaHqConstruction.TRUCK_RADIUS - StavkaHqLogistics.REACH_SPARE, engine + ": the truck that got no nearer was offered where it stood, clear of the HQ point and with its provider in reach of it", reached);
+    }
+    else Check(timed && inBand, engine + ": the offer followed an unbroken crewed standstill of at least 3 s of game time inside the parking band", timing);
     if (!park.adapted)
     {
       Unproven(engine + ": a near-site alternative parking approach (round " + round.ToString() + ")", "not needed in this delivery");

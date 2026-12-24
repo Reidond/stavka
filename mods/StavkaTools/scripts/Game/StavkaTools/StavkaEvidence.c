@@ -233,6 +233,11 @@ class StavkaHqParkEvidence
   int samples;
   float maxGap;
   float fromPoint = -1;
+  // Offered where it stood after a stall or a jam (OfferInReach): how far its
+  // provider was from the point then (-1: the usual offer in the parking
+  // band), and what it followed.
+  float reach = -1;
+  string reachAfter;
 }
 
 modded class StavkaHqDelivery
@@ -412,8 +417,27 @@ modded class StavkaHqLogistics
       park.samples = delivery.offerPark.samples;
       park.maxGap = delivery.offerPark.maxGap;
       park.fromPoint = delivery.offerPark.fromPoint;
+      park.reach = delivery.offerPark.reach;
+      park.reachAfter = delivery.offerPark.reachAfter;
     }
     return park;
+  }
+
+  override protected bool OfferInReach(StavkaHqDelivery delivery, string after)
+  {
+    float reach = -1;
+    if (delivery.truck)
+    {
+      SCR_CampaignBuildingProviderComponent provider = StavkaHqConstruction.Provider(delivery.truck);
+      if (provider) reach = vector.DistanceXZ(provider.GetOwner().GetOrigin(), delivery.placePos);
+    }
+    if (!super.OfferInReach(delivery, after)) return false;
+    if (delivery.offerPark)
+    {
+      delivery.offerPark.reach = reach;
+      delivery.offerPark.reachAfter = after;
+    }
+    return true;
   }
 
   override protected void Offer(StavkaHqDelivery delivery)

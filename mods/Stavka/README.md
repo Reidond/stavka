@@ -1624,7 +1624,13 @@ Everything comes from the game:
   leg keeps its own new move and detour allowance across reboarding, resume
   and retargets; after the alternative, progress no longer renews the move.
   The choice is logged as an adaptation; with no such point the same target
-  is tried again, as before. Construction moves the squad's lease to itself
+  is tried again, as before. Before any of that, a truck that stalls, or that
+  the game gave up on, is offered where it stands when it is on its wheels with
+  its crew in it, at least 12 m from the HQ point, and its building provider is
+  within its own reach of the point (35 m) less 2 m: the band of 12 to 30 m is
+  where the truck is sent, and construction itself tests only that reach before
+  it places anything. Another approach from there has nothing to gain and can
+  lose the delivery. This too is logged as an adaptation. Construction moves the squad's lease to itself
   inside that call (`StavkaHqSquads.Transfer`) before it orders the crew; a
   refused offer leaves the lease here, and a delivery stopped before acceptance
   returns it once.

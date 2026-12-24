@@ -345,6 +345,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
   static const string LESSEE = "logistics";
   // The provider reaches 35 m; construction asks for 30.
   static const float PARK_RADIUS = 30;
+  // A truck that stalls or jams short of its parking point is offered where it
+  // stands while its provider reaches the HQ point with this much to spare
+  // (OfferInReach): construction tests that reach before it places anything.
+  static const float REACH_SPARE = 2;
   // The truck counts as an obstruction to the HQ: it parks clear of the point,
   // aiming for PARK_OFFSET from it on the side it comes from.
   static const float PARK_MIN = 12;
@@ -2702,6 +2706,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       }
       delivery.putOut = -1;
       int jammed = delivery.jam.Observe(delivery.truck.GetOrigin(), now, stuck);
+      if (jammed != 0 && OfferInReach(delivery, "the truck is jammed")) return;
       if (jammed == 1)
       {
         BackOff(delivery, distance);
@@ -2753,6 +2758,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     Print(string.Format("[Stavka] Logistics: %1 task %2: stall, the truck moved %3 m in %4 s, %5 m from the goal (best %6 m), %7 m/s.", delivery.faction, delivery.taskId, Math.Round(moved), Math.Round(window), Math.Round(distance), Math.Round(delivery.bestDistance), Math.Round(Speed(delivery.truck) * 10) / 10), LogLevel.WARNING);
+    if (OfferInReach(delivery, "no progress")) return;
     int tries;
     if (site) tries = ++delivery.siteRetries;
     else tries = ++delivery.retries;
@@ -2781,6 +2787,27 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     Print(string.Format("[Stavka] Logistics: %1 task %2: no progress at %3 m with a squad driver at the wheel; one new move.", delivery.faction, delivery.taskId, Math.Round(distance)), LogLevel.WARNING);
     DriveTo(delivery, delivery.stage, delivery.target, delivery.targetRadius);
+  }
+
+  // The truck stalled, or the game gave up on it, short of its parking point.
+  // The parking band (PARK_MIN..PARK_RADIUS) is where it is sent, not all the
+  // game builds from: that is the provider's own building radius, 35 m. So a
+  // truck that stands on its wheels with its crew in it, clear of the HQ point
+  // and with its provider within that radius less REACH_SPARE, is offered where
+  // it stands; another approach can only lose what it has (seen: 31 m from the
+  // point after 875 m, one other approach, stalled again, delivery lost).
+  protected bool OfferInReach(StavkaHqDelivery delivery, string after)
+  {
+    if (delivery.stage != "to_site" || !Crewed(delivery) || Speed(delivery.truck) > STOPPED_SPEED) return false;
+    if (delivery.truck.GetTransformAxis(1)[1] < FACING) return false;
+    SCR_CampaignBuildingProviderComponent provider = StavkaHqConstruction.Provider(delivery.truck);
+    if (!provider) return false;
+    float fromPoint = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.placePos);
+    float reach = vector.DistanceXZ(provider.GetOwner().GetOrigin(), delivery.placePos);
+    if (fromPoint < PARK_MIN || reach > provider.GetBuildingRadius() - REACH_SPARE) return false;
+    Print(string.Format("[Stavka] Logistics: %1 task %2: adaptation: %3 with the truck %4 m from the HQ point and its provider %5 m, within its reach of %6 m less %7; it is offered where it stands.", delivery.faction, delivery.taskId, after, Math.Round(fromPoint), Math.Round(reach), provider.GetBuildingRadius(), REACH_SPARE), LogLevel.WARNING);
+    Offer(delivery);
+    return true;
   }
 
   protected void Jammed(StavkaHqDelivery delivery, float distance)
