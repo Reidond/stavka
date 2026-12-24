@@ -937,7 +937,7 @@ and fixed for it. `packages/protocol/README.md` has the full contract.
   `mission_epoch` and `mission_id`, once per `faction` (`BLUFOR`, `OPFOR`),
   and sends each side's own ticks and disconnect. The Commander keeps the
   sides apart by `session_id` and `faction`; command ids repeat across sides.
-- The Commander asks such an epoch for `report_outcome`. The first `outcome`
+- The Commander asks such an epoch, like any other, for `report_outcome`. The first `outcome`
   (`winner_factions`, `end_reason`, `own_result` of `won`, `lost` or `none`)
   ends the side's mission.
 - A reply whose mode is `degraded` or `rule` reaches such a game too. Its

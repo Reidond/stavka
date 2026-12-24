@@ -3383,7 +3383,16 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.tactical = { ...state.tactical, held_up: {} };
       }
 
-      yield* applyReceipts(state, body.tick_id, body.command_results);
+      const reported =
+        body.type === "full" ? body.snapshot.mission.outcome : body.changes.mission.outcome;
+      // At the game's end the addon gives its squads back and ends their orders
+      // as `control_lost`, as if a player had taken them. Nobody did: such an
+      // order stays as it was.
+      const receipts =
+        reported === undefined
+          ? body.command_results
+          : body.command_results.filter((receipt) => receipt.reason !== "control_lost");
+      yield* applyReceipts(state, body.tick_id, receipts);
       let urgent = yield* applyEvents(state, body.events);
       if (lost.length > 0) {
         note(state, `held objective lost: ${lost.join(", ")}`);
@@ -3397,8 +3406,6 @@ export const makeSessionEngine = Effect.gen(function* () {
       // Only a tick the Commander applied may end the mission: an outcome on
       // a delta it could not apply comes again with the full snapshot asked for.
       // It ends after this tick's receipts and events, so the debrief reads them.
-      const reported =
-        body.type === "full" ? body.snapshot.mission.outcome : body.changes.mission.outcome;
       const unended = state.meta.outcome == null;
       const endJob =
         requestFull || reported === undefined
@@ -3450,9 +3457,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_id: body.tick_id,
         tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
         request_full_snapshot: requestFull,
-        config_updates: isHq(state.meta)
-          ? { report_outcome: true, report_ended_tasks: true }
-          : { report_capturable: true, report_player_control: true },
+        config_updates: {
+          report_outcome: true,
+          ...(isHq(state.meta)
+            ? { report_ended_tasks: true }
+            : { report_capturable: true, report_player_control: true }),
+        },
         commander_status: {
           mode: shownMode(state.meta),
           connected: true,

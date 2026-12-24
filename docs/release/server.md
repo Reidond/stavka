@@ -132,7 +132,6 @@ as the server starts it by path. The public server above does not use it.
 | Squad reactions  | A second, fast model                                 | The game's own AI. No second model                                                                         |
 | Without a grant  | The rule commander plays                             | After 300 s the game's own AI acts in the seat until a grant comes                                         |
 | Service is down  | Squads get no new orders until it answers            | The game's own AI commands until it answers                                                                |
-| Who won          | Not sent to the service, not on the session page     | On the session page                                                                                        |
 | Real client seen | Yes, on the live server                              | Yes, on test servers                                                                                       |
 | Not shown        | A match the model won                                | A match with the real Commander, squads and building                                                       |
 

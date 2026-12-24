@@ -74,7 +74,8 @@ While the commander runs, the server sends this to the author's service, hosted 
 - enemy soldiers and vehicles its squads notice: kind, position and time. One of them can be you, but nothing says who you are;
 - how many players are on the commander's own side;
 - that a player took over a squad, but not which player;
-- the shape of the terrain.
+- the shape of the terrain;
+- who won.
 The service passes a summary to AI providers to get decisions. Today these are Anthropic, which keeps requests for 30 days, and TypeSafe.
 The addon does not send names, Steam or platform IDs, IP addresses, chat or voice.
 Decisions, orders, events, match results and debriefs older than 60 days are deleted when a new match starts.
@@ -117,16 +118,15 @@ Replace these parts:
   game's own AI or a player) and, on the map, in one line what the AI wants."
 - "It does not use vehicles" becomes "It uses trucks only to carry supplies and
   build bases", if construction is on.
-- Under PRIVACY, "the shape of the terrain" becomes "supplies, buildings and who
-  won".
+- Under PRIVACY, "the shape of the terrain" becomes "supplies and buildings".
 
 ## Where the statements come from
 
 - What the addon sends: `mods/Stavka/scripts/Game/Stavka/StavkaSnapshot.c` and the
   schemas in `packages/protocol/src`. The player manager is read only to count the
   players on the commander's own side. The other side's count is always sent as 0.
-- "Who won" is not in the Arland text: the service asks only an HQ session for the
-  result (`report_outcome` in `services/commander/src/session/engine.ts`).
+- Who won: the service asks every session for the result (`report_outcome` in
+  `services/commander/src/session/engine.ts`).
 - The times and the 30 days: PRODUCT.md, the table of the Opus 5.6 decision, and
   [services/inference](../../services/inference/README.md).
 - NOT PROVEN YET: [README.md](README.md), "Blocked", and PRODUCT.md section 11, "M4.

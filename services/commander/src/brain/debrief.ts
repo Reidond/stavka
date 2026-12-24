@@ -191,7 +191,7 @@ export const buildDebriefInput = (input: DebriefInput) => {
       doctrine: input.meta.doctrine,
       elapsed_seconds: round(input.world.mission?.time_elapsed_seconds ?? 0),
     },
-    // A squad session's digest is as it was: it never asks for the outcome.
+    // A squad session's digest says it only when the game did.
     ...(hq || input.meta.outcome != null
       ? {
           game_outcome:

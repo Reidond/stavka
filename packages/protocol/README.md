@@ -315,11 +315,11 @@ before a Commander that asks is deployed behind it.
 
 Added 2026-12-16, protocol version unchanged.
 
-| Where                                       | Key                               | Meaning                                                                                                                      |
-| ------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Tick reply, `config_updates`                | `report_outcome: true` (optional) | The Commander reads `outcome`; it asks in a native-seat (`hq_mode`) epoch. An addon that does not know the update ignores it |
-| `mission`, in `snapshot` and `changes`      | `outcome` (optional)              | On every tick after the game ended, complete                                                                                 |
-| `disconnect` with `reason: "mission_ended"` | `outcome` (optional)              | The same, once more, best effort                                                                                             |
+| Where                                       | Key                               | Meaning                                                                                                  |
+| ------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Tick reply, `config_updates`                | `report_outcome: true` (optional) | The Commander reads `outcome`; it asks in every epoch. An addon that does not know the update ignores it |
+| `mission`, in `snapshot` and `changes`      | `outcome` (optional)              | On every tick after the game ended, complete                                                             |
+| `disconnect` with `reason: "mission_ended"` | `outcome` (optional)              | The same, once more, best effort                                                                         |
 
 `outcome` is `{ winner_factions, end_reason, own_result }`, taken only from the
 engine's own end data (`SCR_GameModeEndData` given to `OnGameModeEnd`):
@@ -341,7 +341,10 @@ one up. The Commander:
   never shown;
 - ends the side's mission with the first one, in that tick, as a
   `mission_ended` disconnect would: no command in that reply or after, a
-  native seat reads `rule`, and the final debrief is written once.
+  native seat reads `rule`, and the final debrief is written once;
+- does not read a `control_lost` receipt on a tick that carries an outcome: the
+  addon ends the orders of the squads it gives back with that reason, and no
+  player took one.
 
 Every pairing of old and new works: an old Commander never asks, so the addon
 never sends the key; an old addon ignores the request.

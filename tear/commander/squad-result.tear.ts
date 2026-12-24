@@ -6,11 +6,10 @@
 // they still have as `control_lost`, the same word as when a player takes a
 // squad, and that tick is the one that carries them.
 //
-// - the-owner-sees-who-won: once the game is over the session has the game's own
-//   result. It does not today: the Commander asks only a native seat (#428).
+// - the-owner-sees-who-won: once the game is over the session has it.
 // - no-order-fails-by-the-end: an order a squad had taken is not shown as
 //   failed, nor the debrief as if somebody had taken the squad.
-import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import {
@@ -22,8 +21,6 @@ import {
 } from "../support/wire.ts";
 import { ordered } from "./field.ts";
 import { acknowledged, type Game, newGame, restart, SQUADS, tick } from "./game.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/428";
 
 const WINNERS = { won: ["OPFOR"], lost: ["BLUFOR"], none: [] } as const;
 type Result = keyof typeof WINNERS;
@@ -150,11 +147,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.received.push(...told.commands.map((command) => command.command_id));
   },
   check(w) {
-    const { asked, result, taken } = w.state;
+    const { result, taken } = w.state;
     const detail = w.snapshots.stavka.detail as Detail | null;
     if (detail === null || result === null) return;
     const { outcome } = detail.summary;
-    if (outcome === undefined && !asked) knownBug("a-squad-game-is-not-asked", { issue: ISSUE });
     expect(outcome?.own_result, "the-owner-sees-who-won").toEqual(result);
     const failed = ordered(detail)
       .filter((row) => taken.includes(row.command_id) && row.order.state === "failed")

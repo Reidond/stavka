@@ -150,9 +150,8 @@ matches the number of people.
 
 **Pass:** the session page shows a debrief; the log shows `Mission epoch` with a
 higher number and `Starting new playthrough`; the bridge connects; the commander
-gives orders in the second match. On Everon the session page also shows who won. On
-Arland it does not: the service does not ask for the result there. Then restart the
-host's unit once and check that no old match comes back.
+gives orders in the second match; the session page shows who won the first. Then
+restart the host's unit once and check that no old match comes back.
 
 **Optional, for a later version:** repeat it without `-autoreload 60 -autoshutdown 1`
 in the unit. The world then reloads after 75 seconds in the same process and players
