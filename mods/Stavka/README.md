@@ -283,7 +283,8 @@ does not remove a squad. Its soldiers join another one (`StavkaGroups.Host`,
 `Join`): the nearest squad of the commander's own that
 
 - stands at its post or has no order, and does not move or attack;
-- has room for all of them, six soldiers together at most;
+- has room for all of them, up to its own full strength (six soldiers, four on
+  the US side), so that its strength still means what it did;
 - has its leader within 150 m of each of them, on ground they can walk
   (`StavkaFootWay.c`: nowhere steeper than 40 degrees, no water deeper than
   0.8 m, no way round of more than 200 m). The navmesh is loaded only around
@@ -299,7 +300,9 @@ with `cannot_despawn_now`, and the squad stays as it is, with its order.
 A soldier who has not arrived after 180 s and has come to a stop (less than 15 m
 from where he set out, or in any further minute) leaves the squad, so that it is
 not stretched for good: it no longer counts him, no loss is reported, and he is
-removed once no player is within 300 m of him.
+removed once no player is within 300 m of him, also after the bridge is over.
+One who is unconscious or under fire stays in the squad, and has a minute from
+when that ends (`StavkaGroups.Pinned`).
 
 The order is answered `completed`, as for a squad that was removed: it is gone
 for the Commander, and the next snapshot has the other squad with the strength

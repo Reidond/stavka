@@ -92,7 +92,8 @@ class StavkaGroups
   static const float DESPAWN_SIGHT = 300;
   static const float JOIN_REACH = 150;
   // A joiner has JOIN_SECONDS to get there. From then on he is left behind
-  // once he has moved less than JOIN_STEP metres in JOIN_AGAIN seconds.
+  // once he has moved less than JOIN_STEP metres in JOIN_AGAIN seconds, neither
+  // unconscious nor under fire (Pinned) in that time.
   static const float JOIN_SECONDS = 180;
   static const float JOIN_AGAIN = 60;
   static const float JOIN_STEP = 15;
@@ -1379,7 +1380,8 @@ class StavkaGroups
   }
 
   // The squad a worn one can join, the nearest of them: standing at its post
-  // or without an order, with room for all the soldiers, and within JOIN_REACH
+  // or without an order, with room for all the soldiers up to its own full
+  // strength (a US squad has four, a Soviet one six), and within JOIN_REACH
   // of each on ground they can walk. Null when there is none.
   StavkaManagedGroup Host(StavkaManagedGroup worn)
   {
@@ -1393,7 +1395,7 @@ class StavkaGroups
       foreach (string id, StavkaManagedGroup managed : groups)
       {
         if (managed == worn || refused.Contains(managed) || !Whole(managed)) continue;
-        if (managed.state.status == "moving" || managed.state.status == "engaged" || soldiers + Living(managed) > SQUAD_SOLDIERS) continue;
+        if (managed.state.status == "moving" || managed.state.status == "engaged" || soldiers + Living(managed) > managed.state.maximum) continue;
         float farthest;
         foreach (IEntity member : worn.members)
         {
@@ -1440,7 +1442,6 @@ class StavkaGroups
     KeepNativeAIActive(host);
     int current = host.entity.GetAgentsCount();
     host.state.current = current;
-    host.state.maximum = Math.Max(current, host.state.maximum);
     host.previousStrength = current;
     Print("[Stavka] Group " + worn.state.id + ": a player is near enough to see it removed, so its " + joined.ToString() + " soldiers joined group " + host.state.id + ", " + Math.Round(vector.Distance(worn.state.position, host.state.position)).ToString() + " m away, which has " + current.ToString() + " now; the squad no longer exists.", LogLevel.NORMAL);
   }
@@ -1454,9 +1455,20 @@ class StavkaGroups
     return holds && vector.DistanceXZ(soldier.GetOrigin(), managed.destination) <= managed.arrivalRadius + JOIN_STEP;
   }
 
+  // Whether a soldier cannot walk for now: unconscious, or under fire.
+  static bool Pinned(IEntity soldier)
+  {
+    ChimeraCharacter character = ChimeraCharacter.Cast(soldier);
+    if (character && character.GetCharacterController() && character.GetCharacterController().IsUnconscious()) return true;
+    AIAgent agent = AgentOf(soldier);
+    if (!agent) return false;
+    SCR_AIUtilityComponent utility = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+    return utility && utility.m_ThreatSystem && utility.m_ThreatSystem.GetThreatMeasureWithoutInjuryFactor() >= StavkaHqSquads.UNDER_FIRE;
+  }
+
   // Joiners who are there are soldiers of the squad like any other. One who is
-  // not in time, and no longer comes nearer, would keep the squad stretched
-  // and count for it where he is no help: he leaves it.
+  // not in time, and no longer comes nearer though he could, would keep the
+  // squad stretched and count for it where he is no help: he leaves it.
   void Arrivals(StavkaManagedGroup managed, float now)
   {
     for (int i = managed.joiners.Count() - 1; i >= 0; i--)
@@ -1466,6 +1478,12 @@ class StavkaGroups
       if (!soldier || !Alive(soldier) || managed.members.Find(soldier) < 0 || managed.recruited.Contains(soldier) || Arrived(managed, soldier))
       {
         managed.joiners.Remove(i);
+        continue;
+      }
+      if (Pinned(soldier))
+      {
+        joiner.lookAt = Math.Max(joiner.lookAt, now + JOIN_AGAIN);
+        joiner.position = soldier.GetOrigin();
         continue;
       }
       if (now < joiner.lookAt) continue;
@@ -1490,13 +1508,16 @@ class StavkaGroups
     }
   }
 
-  // A stray goes when nobody sees it; a player who recruits him first has him.
+  // A stray goes when nobody sees it, also after the bridge is over
+  // (StavkaRuntime.Update). A player who recruits him first has him, or a Game
+  // Master who puts him into a group.
   void Strays()
   {
     for (int i = strays.Count() - 1; i >= 0; i--)
     {
       IEntity soldier = strays[i];
-      if (soldier && Alive(soldier) && !PlayerGroupOf(soldier))
+      AIAgent agent = AgentOf(soldier);
+      if (soldier && Alive(soldier) && !(agent && agent.GetParentGroup()))
       {
         array<IEntity> alone = {soldier};
         if (PlayerSees(alone)) continue;

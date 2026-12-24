@@ -12,17 +12,23 @@
 //   post. They join; weapons, post, strength, losses and receipt are checked,
 //   and that they get there.
 // - cap: the commander has as many squads as it may. A worn one joins, and the
-//   new one comes.
+//   new one comes. One who joined is unconscious past the time a joiner has: he
+//   stays in the squad, and walks to it once he wakes.
 // - truck: one sits in a car: refused. He is out of it: they join. One of them
 //   cannot get there: he leaves the squad, and goes when no player is near.
-// - full: four and three are more than a squad: refused. Four and two join.
+// - full: four and three are more than a squad: refused. Four and two join. One
+//   who joined is under fire past his time: he stays in the squad. Without the
+//   fire he has a minute, and leaves it.
 // - held: a player is in the other squad, in the worn one, or leads one of its
 //   soldiers, or the other squad has a waypoint of somebody else's: refused.
 //   Without all that they join.
 // - sea: later, a worn squad in deep water and another on the shore: refused.
+// - team: later, two and a whole squad of four: refused. Two of the four are
+//   lost: they join, and four is still the squad's full strength.
 //
-// Last, StavkaFootWay alone: over open ground, through deep water and up a
-// terrace. The result is $profile:stavka-join-smoke-result.json.
+// Then StavkaFootWay alone: over open ground, through deep water and up a
+// terrace. Last the bridge stops with a soldier in no squad: he goes when no
+// player is near. The result is $profile:stavka-join-smoke-result.json.
 class StavkaJoinSmoke
 {
   static const float SETTLE_SECONDS = 15;
@@ -30,6 +36,7 @@ class StavkaJoinSmoke
   static const float PAIRS_APART = 260;
   static const int STAND_IN_PLAYER = 9001;
   static const ResourceName GUN = "{723870DBB19D30B0}Prefabs/Weapons/Tripods/Tripod_6T5_PKM.et";
+  static const ResourceName FOUR = "{30ED11AA4F0D41E5}Prefabs/Groups/OPFOR/Group_USSR_FireGroup.et";
   static const ResourceName CAR = "{259EE7B78C51B624}Prefabs/Vehicles/Wheeled/UAZ469/UAZ469.et";
 
   ref StavkaRuntime bridge;
@@ -53,6 +60,12 @@ class StavkaJoinSmoke
   SCR_AIGroup emptied;
   IEntity stuck;
   vector stuckAt;
+  // Who joined unconscious, and who joined under fire and stays where he is.
+  IEntity knocked;
+  bool knock;
+  IEntity pinned;
+  vector pinnedAt;
+  bool fire;
   int tries;
   ref array<IEntity> joined = {};
   float joinedAt;
@@ -60,6 +73,7 @@ class StavkaJoinSmoke
   int capBefore;
   vector shore;
   vector sea;
+  ref array<string> waited = {};
   int longestFrame;
 
   static bool Requested()
@@ -156,7 +170,30 @@ class StavkaJoinSmoke
     if (done) return;
     // The soldier who cannot get there is put back where he was.
     if (stuck && StavkaGroups.Alive(stuck)) Put(stuck, stuckAt);
+    if (pinned && StavkaGroups.Alive(pinned)) Put(pinned, pinnedAt);
+    if (knock && knocked && !Unconscious(knocked)) Damage(knocked).ForceUnconsciousness();
+    if (fire && pinned && Threat(pinned) && Threat(pinned).GetSuppressionMeasure() < 0.6) Threat(pinned).ThreatBulletImpact(5);
     if (bridge) bridge.Update(timeSlice);
+  }
+
+  static SCR_CharacterDamageManagerComponent Damage(IEntity soldier)
+  {
+    return SCR_CharacterDamageManagerComponent.Cast(SCR_DamageManagerComponent.GetDamageManager(soldier));
+  }
+
+  static bool Unconscious(IEntity soldier)
+  {
+    ChimeraCharacter character = ChimeraCharacter.Cast(soldier);
+    return character && character.GetCharacterController().IsUnconscious();
+  }
+
+  static SCR_AIThreatSystem Threat(IEntity soldier)
+  {
+    AIAgent agent = StavkaGroups.AgentOf(soldier);
+    if (!agent) return null;
+    SCR_AIUtilityComponent utility = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+    if (!utility) return null;
+    return utility.m_ThreatSystem;
   }
 
   static void Put(IEntity soldier, vector place)
@@ -184,6 +221,9 @@ class StavkaJoinSmoke
     if (phase == 10) { Swim(); return; }
     if (phase == 11) { Swimmers(now); return; }
     if (phase == 12) { Ashore(); return; }
+    if (phase == 13) { Ways(); return; }
+    if (phase == 14) { Freed(now); return; }
+    if (phase == 15) { Over(now); return; }
   }
 
   void Begin()
@@ -219,7 +259,7 @@ class StavkaJoinSmoke
     inland.Normalize();
     side = Vector(-inland[2], 0, inland[0]);
     FindSpots(home);
-    if (spots.Count() < pairs.Count()) { Check(false, "there is open ground for each pair", spots.Count().ToString()); Finish(); return; }
+    if (spots.Count() <= pairs.Count()) { Check(false, "there is open ground for each pair", spots.Count().ToString()); Finish(); return; }
     foreach (int index, string pair : pairs)
     {
       wire.queued.Insert(StavkaCoreSmoke.SpawnAt(pair, Worn(index)));
@@ -228,7 +268,8 @@ class StavkaJoinSmoke
     Go(2, 5);
   }
 
-  // The nearest places for a pair, apart from each other and from every base.
+  // The nearest places for a pair, apart from each other and from every base:
+  // one for each, and one for the squad of four.
   void FindSpots(vector home)
   {
     for (float away = 400; away <= 2000; away += 100)
@@ -238,7 +279,7 @@ class StavkaJoinSmoke
         vector place = Ground(home + Vector(Math.Sin(turn * Math.DEG2RAD), 0, Math.Cos(turn * Math.DEG2RAD)) * away);
         if (!Apart(place) || !Open(place)) continue;
         spots.Insert(place);
-        if (spots.Count() == pairs.Count()) return;
+        if (spots.Count() > pairs.Count()) return;
       }
     }
   }
@@ -388,7 +429,9 @@ class StavkaJoinSmoke
     Check(other.state.current == 6 && other.entity.GetAgentsCount() == 6 && other.members.Count() == 6, "the other squad has the soldiers of both at once", other.state.current.ToString() + " soldiers");
     Check(registry.config.manpower == reserve, "joining costs and returns no manpower", registry.config.manpower.ToString());
 
-    // At the cap.
+    // At the cap. One of the two falls unconscious.
+    knocked = Last("cap");
+    knock = true;
     string freed = Retire("join-cap", "cap", Leader("cap-other"));
     Check(freed == "completed" && registry.groups.Count() == capBefore - 2, "at the cap a worn squad joins another", freed + ", " + registry.groups.Count().ToString() + " squads of " + registry.config.maxGroups.ToString());
     registry.Execute(Spawn("cap-new", Worn(4) + side * 30));
@@ -475,6 +518,9 @@ class StavkaJoinSmoke
   {
     StavkaManagedGroup other = Squad("gun-other");
     string between = Between(Squad("full"), Squad("full-other"));
+    pinned = Last("full");
+    pinnedAt = pinned.GetOrigin();
+    fire = true;
     Check(Retire("join-full-two", "full", Leader("full-other")) == "completed" && Squad("full-other") && Squad("full-other").state.current == 6, "with one soldier fewer the same squad joins it", Answer("join-full-two") + ", " + between);
     Check(!emptied, "the empty group is gone from the world");
     Check(ToldGone("g-gun") && ToldSix("g-gun-other"), "the Commander hears that the worn squad is gone and how strong the other is");
@@ -591,7 +637,14 @@ class StavkaJoinSmoke
     Check(bridge.registry.strays.Contains(stuck) && other.state.current == 5 && other.entity.GetAgentsCount() == 5, "a soldier who does not get there leaves the squad", Math.Round(now - joinedAt).ToString() + " s after the first join, the squad has " + other.state.current.ToString());
     Check(stuck && StavkaGroups.Alive(stuck) && StavkaGroups.AgentOf(stuck).GetParentGroup() == null, "with a player near he stays in the world, in no squad");
     Check(Losses().IsEmpty(), "and is not reported as a loss", Losses());
+    Check(Unconscious(knocked) && In("cap-other", knocked) && Squad("cap-other").state.current == 6, "one who is unconscious that long stays in the squad", Squad("cap-other").state.current.ToString() + " soldiers");
+    Check(StavkaGroups.Pinned(pinned) && In("full-other", pinned) && Squad("full-other").state.current == 6, "one who is under fire that long stays in the squad", Squad("full-other").state.current.ToString() + " soldiers");
     Go(9, 4);
+  }
+
+  bool In(string id, IEntity soldier)
+  {
+    return soldier && StavkaGroups.AgentOf(soldier).GetParentGroup() == Squad(id).entity && Squad(id).members.Contains(soldier);
   }
 
   void Gone(float now)
@@ -637,34 +690,73 @@ class StavkaJoinSmoke
     return false;
   }
 
-  // A worn squad in the sea, and another on the shore 100 m from it.
+  // A worn squad in the sea, and another on the shore 100 m from it. On land
+  // one beside a squad whose full strength is four.
   void Swim()
   {
-    if (!FindShore()) { Unproven("a worn squad does not join one across deep water", "no shore on this map"); Ways(); return; }
-    bridge.registry.config.maxGroups = 20;
-    wire.queued.Insert(StavkaCoreSmoke.SpawnAt("sea", sea));
-    wire.queued.Insert(StavkaCoreSmoke.SpawnAt("shore", shore));
+    StavkaGroups registry = bridge.registry;
+    registry.config.maxGroups = 20;
+    registry.config.templates.Insert("four", FOUR);
+    registry.Execute(Spawn("team", Worn(pairs.Count())));
+    StavkaCommand four = Spawn("team-other", Other(pairs.Count()));
+    four.templateName = "four";
+    registry.Execute(four);
+    waited = {"team", "team-other"};
+    if (FindShore())
+    {
+      registry.Execute(Spawn("sea", sea));
+      registry.Execute(Spawn("shore", shore));
+      waited.Insert("sea");
+      waited.Insert("shore");
+    }
+    else Unproven("a worn squad does not join one across deep water", "no shore on this map");
     Go(11, 5);
   }
 
   void Swimmers(float now)
   {
-    if ((!Answer("sea").StartsWith("completed") || !Answer("shore").StartsWith("completed")) && now - phaseAt < 60) return;
-    if (!Squad("sea") || !Squad("shore")) { Check(false, "a squad forms up in the sea and one on the shore", Answer("sea") + ", " + Answer("shore")); Finish(); return; }
-    Leave(Squad("sea"), 2);
-    Leave(Squad("shore"), 4);
+    foreach (string id : waited)
+    {
+      if (Answer(id).StartsWith("completed")) continue;
+      if (now - phaseAt < 60) return;
+      Check(false, "the squads in the sea, on the shore and of four form up", id + " " + Answer(id));
+      Finish();
+      return;
+    }
+    Leave(Squad("team"), 2);
+    if (waited.Contains("sea"))
+    {
+      Leave(Squad("sea"), 2);
+      Leave(Squad("shore"), 4);
+    }
     Go(12, 3);
   }
 
   void Ashore()
   {
-    string between = Between(Squad("sea"), Squad("shore"));
-    Check(Retire("join-sea", "sea", Leader("shore")) == "failed cannot_despawn_now" && Squad("sea") && Squad("sea").state.current == 2, "a worn squad does not join one across deep water", Answer("join-sea") + ", " + between);
-    Ways();
+    if (waited.Contains("sea"))
+    {
+      string between = Between(Squad("sea"), Squad("shore"));
+      Check(Retire("join-sea", "sea", Leader("shore")) == "failed cannot_despawn_now" && Squad("sea") && Squad("sea").state.current == 2, "a worn squad does not join one across deep water", Answer("join-sea") + ", " + between);
+    }
+    Check(Retire("join-team", "team", Leader("team-other")) == "failed cannot_despawn_now" && Squad("team") && Squad("team-other").state.current == 4 && Squad("team-other").state.maximum == 4, "a whole squad of four takes nobody in", Answer("join-team") + ", " + Strength("team-other"));
+    Leave(Squad("team-other"), 2);
+    Go(13, 3);
+  }
+
+  string Strength(string id)
+  {
+    if (!Squad(id)) return "gone";
+    return Squad(id).state.current.ToString() + " of " + Squad(id).state.maximum.ToString();
   }
 
   void Ways()
   {
+    if (Squad("team"))
+    {
+      string between = Between(Squad("team"), Squad("team-other"));
+      Check(Retire("join-team-two", "team", Leader("team-other")) == "completed" && Strength("team-other") == "4 of 4", "with two of the four lost it takes two in, and four is its full strength", Answer("join-team-two") + ", " + Strength("team-other") + ", " + between);
+    }
     // A way over land that is as long, for the same search.
     vector start = Worn(0);
     vector goal = Other(0);
@@ -684,6 +776,36 @@ class StavkaJoinSmoke
     bank.up = inland;
     bank.height = 0.8;
     Check(!cliff.Reaches(start) && bank.Reaches(start), "there is no way up a cliff, and one up a bank");
+    // The one wakes, and nobody shoots at the other any more.
+    knock = false;
+    if (knocked) Damage(knocked).FullHeal();
+    fire = false;
+    StavkaGroups.s_StavkaPretendBody = Leader("full-other");
+    Go(14, 1);
+  }
+
+  void Freed(float now)
+  {
+    StavkaGroups registry = bridge.registry;
+    if ((!registry.strays.Contains(pinned) || !Squad("cap-other").joiners.IsEmpty()) && now - phaseAt < 150) return;
+    string took = Math.Round(now - phaseAt).ToString() + " s, ";
+    Check(In("cap-other", knocked) && Squad("cap-other").joiners.IsEmpty() && Squad("cap-other").state.current == 6, "once awake he walks to his squad", took + Strength("cap-other"));
+    Check(registry.strays.Contains(pinned) && Squad("full-other").state.current == 5 && now - phaseAt >= StavkaGroups.JOIN_AGAIN, "without the fire the other has a minute, does not come and leaves the squad", took + Strength("full-other"));
+    // The bridge is over while he stands there.
+    bridge.Stop();
+    Go(15, 4);
+  }
+
+  void Over(float now)
+  {
+    if (StavkaGroups.s_StavkaPretendBody)
+    {
+      Check(pinned != null, "after the bridge is over he is still there while the player is");
+      StavkaGroups.s_StavkaPretendBody = null;
+      nextAt = now + 3;
+      return;
+    }
+    Check(!pinned && bridge.registry.strays.IsEmpty(), "and he goes when no player is near");
     Finish();
   }
 
