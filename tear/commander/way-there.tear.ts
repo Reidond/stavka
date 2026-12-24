@@ -1,10 +1,11 @@
-// Pass 1. "For fifteen minutes, or until the squad is 200 m from where it
-// failed" (`PRODUCT.md` section 5.3, "A squad that cannot get there goes
-// elsewhere"). From where they stand the squads reach nothing: the game ends
-// every order `destination_not_reached`. `unreachable.tear.ts` checks that none
-// is sent there again from the same place. Here they are later seen somewhere
-// else, near or far: a squad that has moved 200 m tries again, one that has
-// moved less does not.
+// Pass 1. "For fifteen minutes, or until the squad is 200 m nearer to it than
+// where it failed" (`PRODUCT.md` section 5.3, "A squad that cannot get there
+// goes elsewhere"). From where they stand the squads reach nothing: the game
+// ends every order `destination_not_reached`. `unreachable.tear.ts` checks that
+// none is sent there again from the same place. Here they are later seen
+// somewhere else: one that has come 200 m nearer to the airport tries again.
+// One that has come less near, or has walked away from it, does not: it would
+// find the same way blocked.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -15,16 +16,19 @@ import {
   OBJECTIVES,
   type Receipt,
   sequence,
+  type Vector3,
 } from "../support/wire.ts";
 import { ordered } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 
-type Act = { readonly op: "tick" } | { readonly op: "walk"; readonly metres: 100 | 250 };
+/** Towards the airport, or away from it when less than 0. */
+type Metres = 100 | 250 | -250;
+type Act = { readonly op: "tick" } | { readonly op: "walk"; readonly metres: Metres };
 
 interface State {
   game: Game;
-  /** How far east of where they started the squads stand. */
-  metres: number;
+  /** How much nearer to the airport than where they started the squads stand. */
+  metres: Metres | 0;
   /** Commands the game received and has not ended yet. */
   unended: string[];
   /** The highest command number shown when the squads walked. */
@@ -34,6 +38,13 @@ interface State {
 const AIRPORT = OBJECTIVES[1];
 const SQUADS = [0, 1, 2].map((index) => group(`g-${index}`, index));
 const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" });
+
+/** `metres` from here on the straight line to the airport. */
+const nearer = ([x, y, z]: Vector3, metres: number): Vector3 => {
+  const [toX, , toZ] = AIRPORT.position;
+  const share = metres / Math.hypot(toX - x, toZ - z);
+  return [x + (toX - x) * share, y, z + (toZ - z) * share];
+};
 
 /** Every attack on the airport the war room lists. */
 const attacks = (detail: Detail) =>
@@ -58,6 +69,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       out.push(
         choice<Act>({ op: "walk", metres: 100 }, 2),
         choice<Act>({ op: "walk", metres: 250 }, 4),
+        choice<Act>({ op: "walk", metres: -250 }, 4),
       );
     }
     return out;
@@ -79,7 +91,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.game.next += 1;
     const groups = SQUADS.map((squad) => ({
       ...squad,
-      position: [squad.position[0] + state.metres, squad.position[1], squad.position[2]] as const,
+      position: nearer(squad.position, state.metres),
     }));
     w.hosts.stavka.send({
       as: "game",
@@ -104,8 +116,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     const again = attacks(detail).filter((row) => sequence(row.command_id) > state.walkedAt);
     assert(
       state.metres < 200 ? again.length === 0 : again.length > 0,
-      "a-squad-that-has-moved-tries-again",
-      `${state.metres} m from where every squad failed to reach ${AIRPORT.name}, ${again.length} order(s) send one there`,
+      "a-squad-that-has-come-nearer-tries-again",
+      `${state.metres} m nearer to ${AIRPORT.name} than where every squad failed to reach it, ${again.length} order(s) send one there`,
     );
   },
 });
