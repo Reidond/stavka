@@ -7,8 +7,8 @@
 //
 // - forgotten-only-confirmed: the tab sends one forget for each confirmation
 //   in the dialog, and none before.
-// - off-while-connected: while the game is connected, the button cannot be
-//   pressed.
+// - says-why-not: the dialog always opens; opened while the game is connected,
+//   it says so and has no button that forgets the session.
 // - says-what-goes: the dialog names the decisions, the debrief and the
 //   earlier matches.
 // - gone-when-confirmed: confirmed while the game is away, the session is
@@ -26,6 +26,8 @@ type Act =
   | { readonly op: "open" }
   | { readonly op: "confirm" }
   | { readonly op: "cancel" }
+  /** Of the dialog that only says why not. */
+  | { readonly op: "close" }
   /** The tab has a second to take in the answer. */
   | { readonly op: "wait" };
 
@@ -36,6 +38,8 @@ interface State {
   due: "gone" | "kept" | null;
   /** Whether that time has passed. */
   answered: boolean;
+  /** Whether the game was connected when the dialog was opened. */
+  connected: boolean;
 }
 
 const FORGET = "Forget session";
@@ -46,7 +50,7 @@ export default test<Act, State, { page: typeof page }>({
   id: "app-forget-dialog",
   maxSteps: 8,
   hosts: { page },
-  state: () => ({ confirmed: 0, due: null, answered: false }),
+  state: () => ({ confirmed: 0, due: null, answered: false, connected: false }),
   choices(w): Choice<Act>[] {
     const snap = w.snapshots.page as Snap | undefined;
     if (snap === undefined || snap.epoch === 0) return [choice<Act>({ op: "start" })];
@@ -58,11 +62,12 @@ export default test<Act, State, { page: typeof page }>({
       return [
         ...(controls.includes(FORGET) ? [choice<Act>({ op: "confirm" }, 3)] : []),
         choice<Act>({ op: "start" }),
-        choice<Act>({ op: "cancel" }),
+        ...(controls.includes("Cancel") ? [choice<Act>({ op: "cancel" })] : []),
+        ...(controls.includes("Close") ? [choice<Act>({ op: "close" })] : []),
       ];
     }
     return [
-      ...(controls.includes(FORGET) ? [choice<Act>({ op: "open" }, 4)] : []),
+      choice<Act>({ op: "open" }, snap.summary?.connected === true ? 1 : 4),
       ...(snap.summary?.mission_ended === false ? [choice<Act>({ op: "leave" }, 3)] : []),
       choice<Act>({ op: "start" }),
     ];
@@ -82,9 +87,12 @@ export default test<Act, State, { page: typeof page }>({
       case "leave":
         return send({ as: "mission-ends" });
       case "open":
+        state.connected = (w.snapshots.page as Snap).summary?.connected === true;
         return send({ as: "press", name: FORGET });
       case "cancel":
         return send({ as: "press", name: "Cancel" });
+      case "close":
+        return send({ as: "press", name: "Close" });
       case "wait":
         state.answered = true;
         return send({ as: "wait", ms: 3_000 });
@@ -94,7 +102,12 @@ export default test<Act, State, { page: typeof page }>({
     }
   },
   reply(w, sent, pressed) {
-    if ((sent.action as Call).as !== "press" || w.state.due === null) return;
+    const call = sent.action as Call;
+    if (call.as !== "press") return;
+    if (call.name === FORGET && w.state.due === null) {
+      assert(pressed === true, "says-why-not", `${FORGET} cannot be pressed`);
+    }
+    if (w.state.due === null) return;
     if (pressed === true) w.state.confirmed += 1;
     else w.state.due = null;
   },
@@ -110,14 +123,15 @@ export default test<Act, State, { page: typeof page }>({
       "forgotten-only-confirmed",
       `${forgets} forget(s) were sent and ${confirmed} confirmed`,
     );
-    if (look.dialog === null && look.path.startsWith("/sessions/") && summary?.connected === true) {
+    if (look.dialog !== null && w.state.connected) {
       assert(
-        !look.controls.includes(FORGET),
-        "off-while-connected",
-        `the game is connected and ${FORGET} can be pressed`,
+        look.dialog.text.includes("The game of this session is connected") &&
+          !look.controls.includes(FORGET),
+        "says-why-not",
+        `the game is connected and the dialog says: ${look.dialog.text}`,
       );
     }
-    if (look.dialog?.title.startsWith("Forget ") === true) {
+    if (look.dialog !== null && !w.state.connected) {
       assert(
         ["decisions", "debrief", "earlier matches"].every((lost) =>
           look.dialog?.text.includes(lost),

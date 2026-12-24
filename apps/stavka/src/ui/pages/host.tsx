@@ -125,16 +125,12 @@ function ServerPanel(props: {
           <Fact label="Players">{server.player_count ?? unknown}</Fact>
           {bridge.lines.map(({ name, tone, label, lastLineAtMs }) => (
             <Fact key={name} label={name}>
-              <span
-                className={bridgeText[tone]}
-                title={
-                  lastLineAtMs === null
-                    ? undefined
-                    : `Last bridge line in the server log ${dateTime(lastLineAtMs)}`
-                }
-              >
-                {label}
-              </span>
+              <span className={bridgeText[tone]}>{label}</span>
+              {lastLineAtMs === null ? null : (
+                <span className="block text-xs text-fg-subtle" title={dateTime(lastLineAtMs)}>
+                  Last line in the server log {ago(lastLineAtMs, props.now)}
+                </span>
+              )}
             </Fact>
           ))}
           <Fact label="Mission epoch">{bridge.epoch ?? unknown}</Fact>

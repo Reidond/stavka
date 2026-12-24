@@ -32,8 +32,9 @@ An action that ends something in the running mission is confirmed in a dialog: `
 `End mission` and, on a native seat, `Switch to rules`, which gives the seat back to the game. A
 grant and `End mission` name the epoch of the mission their dialog was opened for, so when the
 mission restarts while the dialog is open the Commander refuses them (`STALE_EPOCH`) and the new
-mission is not touched. A revoke and a mode switch name no epoch. `Switch to AI` waits for a grant that still has time and budget. An ended
-squad session has no actions; an ended native seat keeps its grant for the debrief.
+mission is not touched. A revoke and a mode switch name no epoch. `Switch to AI` waits for a grant
+that still has time and budget; the line under it says what it waits for. An ended squad session has
+no actions; an ended native seat keeps its grant for the debrief.
 
 The dialogs of `Grant AI`, `End mission`, `Forget session` and `Stop all AI` stay open until their
 write has an answer, and say it when it failed. While the write is under way neither `Cancel` nor
@@ -41,10 +42,11 @@ Escape nor a press outside closes them (`Modal` in `src/ui/kit/overlay.tsx`): th
 write back. It ends after 30 s at the latest, by the time limit of every write.
 
 The grant dialog asks what the grant covers: `This mission only`, chosen each time it opens, or
-`Later missions too`, with one budget and one expiry for all of them. Under the grant the page says
-which it is, the missions covered so far with the requests of each, and, when the grant did not reach
-the running mission, why. While a grant waits for the next mission an ended session keeps its
-actions, so that the grant can be revoked.
+`Later missions too`, with one budget and one expiry for all of them. A renewal also says who gave
+the current grant, when and until when. Under the grant the page says which it is, the missions
+covered so far with the requests of each, and, when the grant did not reach the running mission, why.
+While a grant waits for the next mission an ended session keeps its actions, so that the grant can be
+revoked.
 
 `Stop all AI` ends the grants of every session at once. It is a component of its own
 (`src/ui/components/stop-all-ai.tsx`) in two places: the head of the Sessions page, and the top bar of
@@ -58,9 +60,9 @@ session that stopped and what its grant had used, and apart from those each sess
 
 `Forget session` removes a session whose game is not connected: everything the Commander stored of
 it (decisions, commands and receipts, log, debrief, earlier matches, map, grant) and its row in the list. Its dialog
-says so, nothing is exported first and it cannot be undone. While the game is connected the button
-is off and the Commander refuses (`SESSION_CONNECTED`). The game server is not touched: a game that
-connects under the same session id and faction starts a new session.
+says so, nothing is exported first and it cannot be undone. While the game is connected the dialog
+only says why not, and the Commander refuses (`SESSION_CONNECTED`). The game server is not touched: a
+game that connects under the same session id and faction starts a new session.
 
 A write has a time limit like a read (30 s; longer where the server itself may take longer: 130 s
 to start, stop or restart the server, 75 s for a probe and 225 s for a save of the mapping). Past it
@@ -308,6 +310,11 @@ Each page names itself in the browser tab's title, a war room by its side and se
 link leaves the keyboard on the link, or on the page's content when the link went away with the
 page it was on. Every control has an accessible name, the markers of the map included; that of an
 objective or a contact says where it is, to the nearest 100 m.
+
+A fact, a reason or an instruction the owner may need is never only in a tooltip, which a touch
+screen does not show and a screen reader may leave out. A tooltip repeats what the page has in words,
+or has the exact time behind "5 min ago" and the whole of a text that is cut. A button that is off
+says why in text.
 
 The war room is worked without a mouse. The map, the groups, the decisions and the commands are each
 one stop for Tab, so a press or two leads past any of them however long it is. Inside, the up and

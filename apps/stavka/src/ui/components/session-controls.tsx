@@ -1,5 +1,5 @@
 import type { SessionSummary } from "@stavka/commander-api";
-import { type Ref, useImperativeHandle, useState } from "react";
+import { type Ref, useId, useImperativeHandle, useState } from "react";
 
 import { ago, dateTime, serverNow } from "../format";
 import { useAction } from "../hooks";
@@ -129,11 +129,7 @@ export function NativeHqBadge(props: {
   readonly summary: Pick<SessionSummary, "hq_mode" | "hq_squads" | "hq_construction">;
 }) {
   const native = nativeHqOf(props.summary);
-  return native === null ? null : (
-    <span title={native.text}>
-      <Badge tone="blue">{native.word}</Badge>
-    </span>
-  );
+  return native === null ? null : <Badge tone="blue">{native.word}</Badge>;
 }
 
 /** How the game itself ended the mission; nothing while it runs and nothing was reported. */
@@ -293,7 +289,10 @@ export function SessionControls(props: {
   };
   const dialog = revokeDialog(summary.session_id, summary.faction, summary, props.now);
   const rules = rulesDialog(summary.session_id, summary.faction, summary, props.now);
-  const blocked = llmBlocked(summary, props.now);
+  // Of the button that switches to AI, while there is one.
+  const blocked =
+    hqEnded(summary) || summary.mode !== "rule" ? null : llmBlocked(summary, props.now);
+  const whyOff = useId();
   const granting = grantDialog(
     asked.session_id,
     asked.faction,
@@ -329,10 +328,10 @@ export function SessionControls(props: {
           <Button
             size="sm"
             disabled={busy || blocked !== null}
-            // The keyboard reaches it all the same: its title says why it is off.
+            // The keyboard reaches it all the same, and a screen reader reads the line that says why.
             focusableWhenDisabled={blocked !== null}
+            aria-describedby={blocked === null ? undefined : whyOff}
             loading={setMode.pending}
-            title={blocked ?? undefined}
             onClick={() => act(() => setMode.run("llm"))}
           >
             Switch to AI
@@ -369,6 +368,11 @@ export function SessionControls(props: {
           />
         )}
       </div>
+      {blocked === null ? null : (
+        <span id={whyOff} className="w-0 min-w-full text-right text-xs text-fg-muted">
+          {blocked}
+        </span>
+      )}
       {failure === undefined ? null : (
         // No wider than the buttons, however long the sentence: it wraps under them.
         <span className="w-0 min-w-full text-right text-xs wrap-anywhere text-bad" role="alert">

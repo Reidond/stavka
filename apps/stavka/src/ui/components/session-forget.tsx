@@ -10,13 +10,15 @@ import { FORGET_CONNECTED, forgetDialog } from "../session-view";
 
 /**
  * Removes a session whose game is not connected, after a dialog that says what
- * goes with it. The page of a forgotten session shows nothing, so the owner is
- * taken to the list.
+ * goes with it; while the game is connected the dialog says why not. The page
+ * of a forgotten session shows nothing, so the owner is taken to the list.
  */
 export function ForgetSession(props: { readonly summary: SessionSummary }) {
   const { summary } = props;
   const [open, setOpen] = useState(false);
-  const dialog = forgetDialog(summary.session_id, summary.faction);
+  // As the dialog was opened: it does not turn into the other one under the owner's hand.
+  const [connected, setConnected] = useState(false);
+  const dialog = connected ? FORGET_CONNECTED : forgetDialog(summary.session_id, summary.faction);
   const forget = useAction(
     (api, _input: null) =>
       api.sessions.forget({
@@ -32,12 +34,10 @@ export function ForgetSession(props: { readonly summary: SessionSummary }) {
       <Button
         size="sm"
         variant="danger"
-        disabled={summary.connected || forget.pending}
-        // The keyboard reaches it all the same: its title says why it is off.
-        focusableWhenDisabled={summary.connected}
-        title={summary.connected ? FORGET_CONNECTED : undefined}
+        disabled={forget.pending}
         onClick={() => {
           forget.clear();
+          setConnected(summary.connected);
           setOpen(true);
         }}
       >
@@ -49,14 +49,17 @@ export function ForgetSession(props: { readonly summary: SessionSummary }) {
         title={dialog.title}
         description={dialog.description}
         pending={forget.pending}
+        leave={dialog.action === null ? "Close" : "Cancel"}
         action={
-          <Button
-            variant="danger-solid"
-            loading={forget.pending}
-            onClick={() => void forget.run(null)}
-          >
-            {dialog.action}
-          </Button>
+          dialog.action === null ? null : (
+            <Button
+              variant="danger-solid"
+              loading={forget.pending}
+              onClick={() => void forget.run(null)}
+            >
+              {dialog.action}
+            </Button>
+          )
         }
       >
         {forget.error === undefined ? null : (
