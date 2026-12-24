@@ -58,8 +58,9 @@ so.
   the inference version before it live again ([AGENTS.md](../../AGENTS.md),
   "Production deployment"), or set `PROMPT_CACHE` to `"off"` in
   `services/inference/wrangler.jsonc` and deploy. After a seat's second
-  decision, open that call in AI Gateway's log of gateway `default`:
-  `usage.cache_read_input_tokens` in its response is above zero
+  decision, the `inference call` line of that call in the inference Worker's
+  log has `cache_read_tokens` above zero; AI Gateway's log of gateway
+  `default` shows the same as `usage.cache_read_input_tokens`
   ([services/inference/README.md](../../services/inference/README.md), "Prompt
   cache").
 
