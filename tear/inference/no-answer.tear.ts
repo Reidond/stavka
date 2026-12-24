@@ -6,6 +6,8 @@
 // as with a deadline or a lost connection. A call the platform refused before
 // any model ran (3006 "Request is too large") was answered and costs nothing.
 //
+// - answered: a call says how it ended: Workers AI's 3007 is a `timeout`, the
+//   others are `failed`.
 // - no-answer-is-lost: the day's usage says of every call that ended without an
 //   answer that it is lost, and counts the tier no less than the provider may
 //   have charged (#416).
@@ -21,11 +23,16 @@ const PRICE = { input: 4_000, output: 20_000 };
 const USAGE = { input_tokens: 100, output_tokens: 1500 };
 const CHARGE = USAGE.input_tokens * PRICE.input + USAGE.output_tokens * PRICE.output;
 
-/** What the platform says of a call that ended without the provider's answer. */
+/** What the platform says of a call that ended without the provider's answer, and what the caller is told. */
 const NO_ANSWER = {
-  "gateway-2005": { status: 400, code: 2005, message: "Failed to get response from provider" },
-  "workers-ai-3007": { status: 408, code: 3007, message: "Request timeout" },
-  "workers-ai-3008": { status: 408, code: 3008, message: "Request was aborted" },
+  "gateway-2005": {
+    status: 400,
+    code: 2005,
+    message: "Failed to get response from provider",
+    said: "failed",
+  },
+  "workers-ai-3007": { status: 408, code: 3007, message: "Request timeout", said: "timeout" },
+  "workers-ai-3008": { status: 408, code: 3008, message: "Request was aborted", said: "failed" },
 } as const;
 type NoAnswer = keyof typeof NO_ANSWER;
 const ENDS = ["answered", "too-large", ...(Object.keys(NO_ANSWER) as NoAnswer[])] as const;
@@ -119,7 +126,8 @@ export default test<Act, State, { inference: typeof inference }>({
     const { status, body, upstream } = raw as Reply;
     const said = (body as { status?: string } | null)?.status;
     expect([status, upstream.length], "answered").toEqual([200, 1]);
-    expect(said === "ok", "answered").toEqual(end === "answered");
+    const ended = noAnswer(end) ? NO_ANSWER[end].said : end === "answered" ? "ok" : "failed";
+    expect(said, "answered").toEqual(ended);
     if (end === "answered") w.state.answered += 1;
     if (noAnswer(end)) w.state.unanswered += 1;
   },
