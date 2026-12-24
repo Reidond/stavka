@@ -25,6 +25,8 @@ class StavkaHqRecruitSmoke
   // Four soldiers form up in ten seconds and walk 3 m/s.
   static const float MARCH_SECONDS = 90;
   static const float MARCH_METRES = 60;
+  // The game completes the move of a squad that stands there, and the seat sees it.
+  static const float THERE_SECONDS = 20;
   // From every place the game spawns players at, and from the respawn point of
   // the base: beside them, and still at the base.
   static const float CLEAR_METRES = 20;
@@ -50,7 +52,7 @@ class StavkaHqRecruitSmoke
   bool done;
   float startedAt = -1;
   float lastStep;
-  // settle | control | reach | poor | rich | march | crew
+  // settle | control | reach | poor | rich | march | there | crew
   string phase = "settle";
   float phaseAt;
   int paid;
@@ -338,6 +340,15 @@ class StavkaHqRecruitSmoke
       March(marcher, marchFrom, point, "its four soldiers stand up there, clear of where players spawn, and walk to the task");
       if (first) March(first, firstFrom, home, "so do those of the squad recruited at the HQ");
       Words();
+      StavkaHqLimitsSmoke.MoveTo(marcher);
+      phase = "there";
+      phaseAt = now;
+      return;
+    }
+    if (phase == "there")
+    {
+      if (marcher.phase != "holding" && waited < THERE_SECONDS) return;
+      WordsThere();
       Choices();
       // One more task near the control point, which can pay for a squad. The HQ
       // cannot, and a crew for a truck beside it is not raised so far away.
@@ -373,9 +384,8 @@ class StavkaHqRecruitSmoke
     string taskId = marcher.taskId;
     string was = marcher.phase;
     marcher.phase = "holding";
-    Said("Squads: 1 to " + there + ", 1 taking " + there + ".", "one at the base of its task takes it");
     marcher.taskId = "";
-    Said("Squads: 1 to " + there + ", 1 holding " + there + ".", "one that stayed at a taken base holds it");
+    Said("Squads: 2 to " + there + ".", "one that is to hold a taken base is on its way until it is there");
     marcher.phase = "idle";
     Said("Squads: 1 to " + there + ", 1 waiting.", "one with no task waits");
     marcher.phase = "player";
@@ -386,6 +396,17 @@ class StavkaHqRecruitSmoke
     if (engine == "USSR") enemy = "US";
     string read = StavkaHqSeatView.ReportFor(GetGame().GetFactionManager().GetFactionByKey(enemy));
     Check(read.IsEmpty() && StavkaHqSeatView.ReportFor(null).IsEmpty(), "the other side's players read nothing of it, nor does one of no side", read);
+  }
+
+  // The second squad stands in the base's area now.
+  void WordsThere()
+  {
+    string there = StavkaGroups.BaseName(target, "");
+    Said("Squads: 1 to " + there + ", 1 taking " + there + ".", "one at the base of its task takes it");
+    string taskId = marcher.taskId;
+    marcher.taskId = "";
+    Said("Squads: 1 to " + there + ", 1 holding " + there + ".", "one that is at a taken base holds it");
+    marcher.taskId = taskId;
   }
 
   void Said(string expected, string label)
