@@ -31,8 +31,8 @@ export const git = (root: string, ...args: ReadonlyArray<string>): string => {
   return run.stdout.trim();
 };
 
-/** A directory whose entries are links to the installed packages of the real one, all but `cf`. */
-const linkModules = (from: string, to: string): void => {
+/** A directory whose entries are links to those of the real one, such as installed packages; all but `cf`. */
+export const linkModules = (from: string, to: string): void => {
   mkdirSync(to, { recursive: true });
   for (const name of readdirSync(from)) {
     if (!name.startsWith(".") && name !== "cf") symlinkSync(join(from, name), join(to, name));

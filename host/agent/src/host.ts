@@ -32,7 +32,7 @@ import {
 } from "@stavka/host-api";
 import { Clock, Context, Data, Duration, Effect, Layer, Option } from "effect";
 
-import { type Bridges, type BridgeScan, continueScan } from "./bridge";
+import { type BridgeScan, continueScan } from "./bridge";
 import { AGENT_VERSION, AgentConfig, TEST_CONTAINER_PREFIX } from "./config";
 import { lastPlayerCount, selectLines } from "./log-lines";
 import { type ContainerInfo, Podman, type PodmanError, type RawLogLine } from "./podman";
@@ -298,6 +298,7 @@ export const HostLive = Layer.effect(
           bridge_connected: null,
           bridge: null,
           bridges: null,
+          script_errors: null,
           checked_at_ms: now,
         };
       }
@@ -316,7 +317,7 @@ export const HostLive = Layer.effect(
           })),
         );
       let lines: ReadonlyArray<RawLogLine> = [];
-      let known: Bridges | null = null;
+      let known: BridgeScan | null = null;
       if (running) {
         const startedAtMs = info.startedAtMs ?? 0;
         const stored = yield* store.bridgeScan.pipe(Effect.orElseSucceed(() => null));
@@ -327,13 +328,13 @@ export const HostLive = Layer.effect(
             ? yield* read(DEEP_SCAN_LINES).pipe(Effect.catch(() => read(LOG_SCAN_LINES)))
             : yield* read(LOG_SCAN_LINES);
         lines = window.lines;
-        const scan: BridgeScan = continueScan(previous, startedAtMs, lines, window.tail);
-        known = scan;
-        if (JSON.stringify(scan) !== JSON.stringify(previous)) {
+        known = continueScan(previous, startedAtMs, lines, window.tail);
+        if (JSON.stringify(known) !== JSON.stringify(previous)) {
           // Not being able to record the scan only makes the next read start over.
-          yield* store.setBridgeScan(scan).pipe(Effect.ignore);
+          yield* store.setBridgeScan(known).pipe(Effect.ignore);
         }
       }
+      const errors = known?.script_errors;
       return {
         state,
         container: server,
@@ -351,6 +352,10 @@ export const HostLive = Layer.effect(
         bridge_connected: known === null ? null : known.bridge.state === "connected",
         bridge: known?.bridge ?? null,
         bridges: known?.bridges ?? null,
+        script_errors:
+          errors === undefined
+            ? null
+            : { count: errors.count, partial: errors.partial, last: errors.last },
         checked_at_ms: now,
       };
     });
