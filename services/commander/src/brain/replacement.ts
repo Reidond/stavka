@@ -4,6 +4,7 @@ import { groupIdOf, type OrderDraft, type Tactical, type World } from "../sessio
 import { type CurrentOrder, heldObjectives } from "./orders";
 import { checkOrder, type PlannerContext } from "./planner";
 import { retirement, spentSquad, THREAT_RANGE_METERS } from "./rules";
+import { onItsWay } from "./standstill";
 
 export interface ReplacementInput {
   readonly world: World;
@@ -16,8 +17,8 @@ export interface ReplacementInput {
 /**
  * The squad that goes when the general raises one with the cap reached: the
  * spent squad the rules would retire (`spentSquad`), but never one that
- * attacks or is on its way somewhere, and none of `named`, the squads the
- * general's own answer gives an order.
+ * attacks or is on its way somewhere (`onItsWay`), and none of `named`, the
+ * squads the general's own answer gives an order.
  */
 export const squadToReplace = (
   { world, tactical, current, nowMs }: ReplacementInput,
@@ -38,7 +39,8 @@ export const squadToReplace = (
         (group) =>
           !named.has(group.id) &&
           group.status !== "engaged" &&
-          (current[group.id]?.type ?? "defend_group") === "defend_group",
+          (current[group.id]?.type ?? "defend_group") === "defend_group" &&
+          !onItsWay(group, tactical.groups[group.id]?.stood, current[group.id], nowMs),
       );
 
 /**

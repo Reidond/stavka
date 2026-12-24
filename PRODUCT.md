@@ -595,12 +595,13 @@ The general can do the same. With the cap reached and such a squad there, its
 situation says that one reinforcement is accepted. When it orders one, the
 Commander sends the spent squad away right before it, in the same reply. Which
 squad goes is chosen when the answer is applied, by the game's last report:
-never one that attacks or moves, nor one the same answer gives an order. One per
-decision, and none when the reinforcement itself would be refused. When the
-game then has no room for the new squad (`ai_limit`) or a player is near the old
-one, the general reads why. *Away decision, 2026-12-24.* Before it, a full cap
-of worn squads left the general without reinforcements for the rest of its
-grant. To undo it, let `squadToReplace` in `brain/replacement.ts` return nothing.
+never one that attacks or is on its way to its post, unless it has not moved for
+two minutes, nor one the same answer gives an order. One per decision, and none
+when the reinforcement itself would be refused. When the game then has no room
+for the new squad (`ai_limit`) or a player is near the old one, the general
+reads why. *Away decision, 2026-12-24.* Before it, a full cap of worn squads
+left the general without reinforcements for the rest of its grant. To undo it,
+let `squadToReplace` in `brain/replacement.ts` return nothing.
 
 **An attack that is held up ends.** An accepted attack or sweep whose squad has
 stood within 300 m of the objective for five minutes while no capture ran is

@@ -2,10 +2,10 @@
 // squad makes room for a new one"). With the cap reached the general is told it
 // may raise one squad when a worn one can go for it. Orders it one, the worn
 // squad leaves and the new one comes, in one reply: one at most, and none for
-// nothing. Never a squad a player leads, one that attacks, or one the same
-// answer gives an order. The game reports something new between the general's
-// document and its answer: what counts is the last report. When the game has no
-// room for the new squad, the general is told why.
+// nothing. Never a squad a player leads, one that attacks or is on its way to
+// its post, or one the same answer gives an order. The game reports something
+// new between the general's document and its answer: what counts is the last
+// report. When the game has no room for the new squad, the general is told why.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -31,8 +31,8 @@ const NO_ROOM = "the game has no room for 6 more soldiers";
 /** `with an order`: beside the reinforcement one squad is told to hold the headquarters. */
 type Plan = "nothing" | "reinforce" | "reinforce twice" | "reinforce with an order" | "attack";
 
-/** What the game reports new: losses, a player's squad, the farm, a refusal, the engine's limit. */
-type News = "nothing" | "wear" | "hold" | "farm" | "refuse" | "crowd";
+/** What the game reports new: losses, a player's squad, a first walk, the farm, a refusal, the engine's limit. */
+type News = "nothing" | "wear" | "hold" | "walk" | "farm" | "refuse" | "crowd";
 
 type Act =
   | { readonly op: "grant" }
@@ -60,9 +60,12 @@ interface State {
   crowded: boolean;
   /** A squad left and no new one has come since. */
   awaited: boolean;
-  /** The squads the game would not remove, and those sent to attack. */
+  /** The squads the game would not remove, those sent to attack, and those sent to a post they are not at. */
   refused: string[];
   attacking: string[];
+  sent: string[];
+  /** The squad that still walks where its spawn sent it: it reports `moving` and has no order. */
+  walks: string | null;
   /** The commands of the last reply: the game carries them out at its next report. */
   arrived: Command[];
   /** The game refused the general's reinforcement since its last document. */
@@ -97,6 +100,9 @@ const spent = (state: State): string[] =>
             id !== state.held &&
             !state.refused.includes(id) &&
             !state.attacking.includes(id) &&
+            // Two minutes on one spot would end a march; no trial is that long.
+            !state.sent.includes(id) &&
+            id !== state.walks &&
             [HQ, ...(state.farm ? [FARM] : [])].some(
               (base) => metres(base.position, position) < 300,
             ),
@@ -125,6 +131,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     awaited: false,
     refused: [],
     attacking: [],
+    sent: [],
+    walks: null,
     arrived: [],
     noRoom: false,
     reported: false,
@@ -147,6 +155,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         tick("nothing", 2),
         ...(strong && state.squads.length === CAP ? [tick("wear", 8)] : []),
         tick("hold"),
+        tick("walk", 2),
         tick("farm"),
         tick("refuse"),
         tick("crowd"),
@@ -193,6 +202,10 @@ export default test<Act, State, { stavka: typeof stack }>({
         const attack = plan === "attack";
         state.attacking = state.attacking.filter((id) => id !== squad);
         if (attack) state.attacking.push(squad);
+        const at = state.squads.find(({ id }) => id === squad)?.position ?? HQ.position;
+        state.sent = state.sent.filter((id) => id !== squad);
+        if (!attack && metres(at, HQ.position) > 100) state.sent.push(squad);
+        if (state.walks === squad) state.walks = null;
         orders.push({
           action: attack ? "attack" : "defend",
           group_id: squad,
@@ -241,6 +254,12 @@ export default test<Act, State, { stavka: typeof stack }>({
       const [weakest] = [...state.squads].sort((left, right) => left.strength - right.strength);
       state.held = state.held === null ? (weakest?.id ?? null) : null;
     }
+    if (action.news === "walk") {
+      const free = state.squads.find(
+        ({ id }) => ![...state.attacking, ...state.sent, state.held].includes(id),
+      );
+      state.walks = state.walks === null ? (free?.id ?? null) : null;
+    }
     if (action.news === "farm") state.farm = !state.farm;
     if (action.news === "refuse") state.refuses = !state.refuses;
     if (action.news === "crowd") state.crowded = !state.crowded;
@@ -248,7 +267,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       ...group(id),
       position,
       strength: { current: strength, max: 6 },
-      status: state.attacking.includes(id) ? "engaged" : "defending",
+      status: state.attacking.includes(id)
+        ? "engaged"
+        : id === state.walks
+          ? "moving"
+          : "defending",
       ...(id === state.held ? { controllable: false } : {}),
     }));
     w.hosts.stavka.send(
@@ -270,7 +293,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const detail = w.snapshots.stavka.detail as Detail | null;
     if (detail === null || state.foreign === null) return;
     const { squads, arrived } = state;
-    const shown = `cap ${cap(state)}, squads ${squads.map(({ id, strength }) => `${id} (${strength})`).join(", ")}; held ${state.held}, attacking ${state.attacking.join() || "none"}, refused ${state.refused.join() || "none"}, farm ours ${state.farm}, a new one awaited ${state.awaited}`;
+    const shown = `cap ${cap(state)}, squads ${squads.map(({ id, strength }) => `${id} (${strength})`).join(", ")}; held ${state.held}, attacking ${state.attacking.join() || "none"}, sent ${state.sent.join() || "none"}, walks ${state.walks}, refused ${state.refused.join() || "none"}, farm ours ${state.farm}, a new one awaited ${state.awaited}`;
     const out = arrived.findIndex(({ type }) => type === "despawn_group");
     assert(
       out < 0 || arrived.slice(out).some(({ type }) => type === "spawn_group"),

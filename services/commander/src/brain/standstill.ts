@@ -37,24 +37,49 @@ export const stoodAt = (
     ? previous
     : { position, since_ms: nowMs };
 
+type Sent = Pick<CurrentOrder, "position" | "radius" | "at_ms">;
+
+/** Whether the order names a place and the group is not there. */
+const isElsewhere = (group: Pick<GroupState, "position">, order: Sent | undefined): boolean =>
+  order !== undefined &&
+  order.position !== null &&
+  distance(group.position, order.position) >
+    (order.radius ?? CAPTURE_RADIUS_METERS) + STANDSTILL_RADIUS_METERS;
+
+/** For how long a group has not moved; time before its order does not count. */
+const stillMs = (stood: Stood, order: Sent | undefined, nowMs: number): number =>
+  nowMs - Math.max(stood.since_ms, order?.at_ms ?? stood.since_ms);
+
 /**
  * For how long a group has not moved although its order sends it somewhere
  * else, or `null`: it moves, it is where the order wants it, the order names
- * no place, or it has not been `STANDSTILL_MS` yet. Time before the order does
- * not count.
+ * no place, or it has not been `STANDSTILL_MS` yet.
  */
 export const standsStillMs = (
   group: Pick<GroupState, "position">,
   stood: Stood | undefined,
-  order: Pick<CurrentOrder, "position" | "radius" | "at_ms"> | undefined,
+  order: Sent | undefined,
   nowMs: number,
 ): number | null => {
-  if (stood === undefined || order === undefined || order.position === null) return null;
-  const wanted = (order.radius ?? CAPTURE_RADIUS_METERS) + STANDSTILL_RADIUS_METERS;
-  if (distance(group.position, order.position) <= wanted) return null;
-  const still = nowMs - Math.max(stood.since_ms, order.at_ms);
+  if (stood === undefined || !isElsewhere(group, order)) return null;
+  const still = stillMs(stood, order, nowMs);
   return still >= STANDSTILL_MS ? still : null;
 };
+
+/**
+ * Whether a group is on its way somewhere: it reports `moving`, as a new squad
+ * does on the walk its spawn gave it (no order here names that one), or its
+ * order sends it elsewhere: one sent to a post reports `defending` from the
+ * order on. One that has not moved for `STANDSTILL_MS` is not on its way.
+ */
+export const onItsWay = (
+  group: Pick<GroupState, "position" | "status">,
+  stood: Stood | undefined,
+  order: Sent | undefined,
+  nowMs: number,
+): boolean =>
+  (group.status === "moving" || isElsewhere(group, order)) &&
+  (stood === undefined || stillMs(stood, order, nowMs) < STANDSTILL_MS);
 
 /**
  * Whether the rule commander takes a squad for stuck: it stands still
