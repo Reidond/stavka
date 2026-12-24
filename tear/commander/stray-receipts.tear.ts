@@ -10,7 +10,7 @@ import { acknowledged, type Game, newGame, receiptsOf, restart, SQUADS, tick } f
 type Act =
   /** A tick that answers this many commands the Commander never sent. */
   | { readonly op: "strays"; readonly count: number }
-  /** The last ten of them again, in a new tick, as the addon repeats a receipt. */
+  /** Ten of them again that newer ones followed, in a new tick, as the addon repeats a receipt. */
   | { readonly op: "repeat" }
   | { readonly op: "restart" };
 
@@ -51,7 +51,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       }));
       state.born += action.count;
     }
-    const receipts = action.op === "repeat" ? state.last.slice(-10) : state.last;
+    const receipts = action.op === "repeat" ? state.last.slice(-100).slice(0, 10) : state.last;
     w.hosts.stavka.send(tick(state.game, { groups: SQUADS, receipts }));
   },
   reply(w, sent, reply) {

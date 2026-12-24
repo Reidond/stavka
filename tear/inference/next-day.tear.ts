@@ -2,8 +2,9 @@
 // cap"): a tier that has reached it is refused until the next UTC midnight,
 // the `reset_at_ms` it names, and from then on is asked again with nothing
 // spent. The same goes for the cap of 1 dollar a day on the owner's probes. The
-// usage of that one day is what the tier spent on it. The clock of the stack is
-// moved from outside (`support/clock.ts`).
+// usage of that one day is what the tier spent on it: a call that is out at
+// midnight is on the day whose cap let it start. The clock of the stack is moved
+// from outside (`support/clock.ts`).
 import { choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { type Stack, stavka, TIERS } from "../support/stack.ts";
@@ -18,7 +19,8 @@ const PROBE = { model: "anthropic/claude-opus-5.6", output: 60_000, nano: 60_000
 const PROBES_CAP_NANO = 1_000_000_000;
 
 type Act =
-  | { readonly op: "classify"; readonly tokens: number }
+  /** `over`: the day ends while the provider has the call. */
+  | { readonly op: "classify"; readonly tokens: number; readonly over: boolean }
   | { readonly op: "probe" }
   /** A minute before the day ends, or a second into the next one. */
   | { readonly op: "clock"; readonly to: "the last minute" | "the next day" };
@@ -27,7 +29,7 @@ interface Reply {
   readonly status: string | null;
   readonly reason: string | null;
   readonly opens: "next midnight" | "another time" | null;
-  /** What the Models page shows for the tier and this one day, in nano-dollars. */
+  /** What the Models page shows for the tier and the day it was asked on, in nano-dollars. */
   readonly shown?: number;
 }
 
@@ -46,10 +48,26 @@ const move = (stack: Stack, to: "the last minute" | "the next day"): void => {
   stack.clock?.forward(Math.max(0, Math.ceil((at - stack.now()) / 1000)));
 };
 
-const classify = async (stack: Stack, tokens: number): Promise<Reply> => {
+/** Moves the clock over midnight once the provider has the call, if the cap lets it have one. */
+const passMidnight = async (stack: Stack, id: string, asked: Promise<unknown>): Promise<void> => {
+  let answered = false;
+  void asked.finally(() => {
+    answered = true;
+  });
+  while (!answered && (await stack.modelCallsWith(id)).calls.length === 0) {
+    await new Promise((done) => setTimeout(done, 5));
+  }
+  move(stack, "the next day");
+};
+
+const classify = async (stack: Stack, tokens: number, over: boolean): Promise<Reply> => {
   const id = stack.nextSession();
+  const day = new Date(stack.now()).toISOString().slice(0, 10);
+  const opens = midnight(stack);
   const answer = {
     status: 200,
+    // Longer than the clock needs to be over midnight.
+    ...(over ? { delayMs: 400 } : {}),
     json: {
       model: "jev-1.13.0",
       answers: { clear: { type: "noul", noul: 0.4 } },
@@ -57,15 +75,16 @@ const classify = async (stack: Stack, tokens: number): Promise<Reply> => {
     },
   };
   const script = await stack.scriptModelCalls([{ contains: id, answer }]);
-  const reply = await stack.inference("POST", "/v1/classify", {
+  const asked = stack.inference("POST", "/v1/classify", {
     request_id: id,
     tier: SERGEANT,
     state: { marker: id },
     questions: { clear: { type: "noul", text: "Is the objective clear?" } },
     deadline_ms: 5000,
   });
+  if (over) await passMidnight(stack, id, asked);
+  const reply = await asked;
   await stack.clearScript(script);
-  const day = new Date(stack.now()).toISOString().slice(0, 10);
   const usage = await stack.operator("GET", `/models/usage?from=${day}&to=${day}`);
   const { rows } = usage.body as {
     readonly rows: ReadonlyArray<{ readonly tier: string; readonly spend_usd: number }>;
@@ -82,7 +101,7 @@ const classify = async (stack: Stack, tokens: number): Promise<Reply> => {
     opens:
       body?.reset_at_ms === undefined
         ? null
-        : body.reset_at_ms === midnight(stack)
+        : body.reset_at_ms === opens
           ? "next midnight"
           : "another time",
     shown: Math.round(shown.reduce((sum, spend) => sum + spend, 0)),
@@ -119,7 +138,7 @@ const inference = host<Stack, Act, Reply | null, null>({
     return stack;
   },
   async act(stack, action) {
-    if (action.op === "classify") return classify(stack, action.tokens);
+    if (action.op === "classify") return classify(stack, action.tokens, action.over);
     if (action.op === "probe") return probe(stack);
     move(stack, action.to);
     return null;
@@ -134,8 +153,9 @@ export default test<Act, State, { inference: typeof inference }>({
   hosts: { inference },
   state: () => ({ spent: 0, probed: 0, late: false }),
   choices: (w): Choice<Act>[] => [
-    choice<Act>({ op: "classify", tokens: 20_000 }, 2),
-    choice<Act>({ op: "classify", tokens: 60_000 }, 2),
+    choice<Act>({ op: "classify", tokens: 20_000, over: false }, 2),
+    choice<Act>({ op: "classify", tokens: 60_000, over: false }, 2),
+    choice<Act>({ op: "classify", tokens: 60_000, over: true }),
     choice<Act>({ op: "probe" }, 2),
     choice<Act>({ op: "clock", to: "the next day" }, 2),
     ...(w.state.late ? [] : [choice<Act>({ op: "clock", to: "the last minute" })]),
@@ -167,5 +187,6 @@ export default test<Act, State, { inference: typeof inference }>({
     );
     if (!reached) state.spent += action.tokens * NANO_PER_TOKEN;
     expect(shown, "usage-of-one-day").toEqual(state.spent);
+    if (action.over) Object.assign(state, { spent: 0, probed: 0, late: false });
   },
 });

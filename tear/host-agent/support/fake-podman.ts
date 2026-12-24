@@ -220,6 +220,9 @@ export class FakePodman {
   killed = 0;
   /** Podman's service drops every connection, as one that is starting or restarting does. */
   down = false;
+  /** Podman's service takes every request and answers none, and how many it has taken so. */
+  silent = false;
+  unanswered = 0;
   /** Operations Podman takes and does not answer until `release`. */
   readonly #held = new Set<string>();
   #released: Array<() => void> = [];
@@ -558,6 +561,10 @@ export class FakePodman {
     }
     if (this.down) {
       request.socket.destroy();
+      return;
+    }
+    if (this.silent) {
+      this.unanswered += 1;
       return;
     }
     const url = new URL(request.url ?? "/", "http://podman");

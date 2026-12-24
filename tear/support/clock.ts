@@ -24,7 +24,8 @@ const written = (seconds: number): Buffer => {
   return bytes;
 };
 
-export const movableClock = (): Clock => {
+/** With `timers` the timers of the process move too: those that are due go off when it next wakes. */
+export const movableClock = (timers = false): Clock => {
   const directory = mkdtempSync(join(tmpdir(), "tear-clock-"));
   process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
   const library = join(directory, "clock.so");
@@ -36,7 +37,7 @@ export const movableClock = (): Clock => {
   const file = openSync(path, "r+");
   let ahead = 0;
   return {
-    env: { LD_PRELOAD: library, CLOCK_AHEAD: path },
+    env: { LD_PRELOAD: library, CLOCK_AHEAD: path, ...(timers ? { CLOCK_TIMERS: "1" } : {}) },
     now: () => Date.now() + ahead * 1000,
     forward: (seconds) => {
       ahead += seconds;

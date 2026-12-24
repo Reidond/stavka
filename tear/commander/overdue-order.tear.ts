@@ -4,7 +4,10 @@
 // about with an order nobody carries out. The only squad has one base to
 // attack: it is sent there again a minute after that deadline, or once it has
 // sat idle for two minutes, and not before. It is seen somewhere else at every
-// report, so it never counts as stuck.
+// report, so it never counts as stuck. Now and then the game
+// reports, with the news that the squad carried its order out, that the order
+// before it had run out of time: that says nothing of the newer one, which is
+// not given again for two minutes.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -19,6 +22,8 @@ interface Act {
   /** The time that passes before the game reports. */
   readonly seconds: number;
   readonly status: "moving" | "idle";
+  /** The squad has carried its order out, and only now the game says how the one before ended. */
+  readonly late?: true;
 }
 
 interface State {
@@ -31,6 +36,10 @@ interface State {
   had: { readonly id: string; readonly at: number } | null;
   /** That order is over by now. */
   due: boolean;
+  /** The order before that one, until the game says how it ended. */
+  older: string | null;
+  /** The orders the game said the end of. */
+  ended: string[];
 }
 
 const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" }, undefined, true);
@@ -42,24 +51,54 @@ export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-overdue-order",
   maxSteps: 9,
   hosts: { stavka: stack },
-  state: () => ({ game: newGame(), clock: 0, sent: [], had: null, due: false }),
+  state: () => ({
+    game: newGame(),
+    clock: 0,
+    sent: [],
+    had: null,
+    due: false,
+    older: null,
+    ended: [],
+  }),
   choices(w): Choice<Act>[] {
-    if (w.state.sent.length === 0) return [choice<Act>({ seconds: 0, status: "moving" })];
+    const { sent, had, older, clock } = w.state;
+    const now = choice<Act>({ seconds: 0, status: "moving" }, 8);
+    if (sent.length === 0 || had === null) return [now];
+    // A newer order leaves with the game's next report.
+    const newer = attack(w.snapshots.stavka.detail as Detail | null)?.command_id !== had.id;
+    const ends = !newer && older !== null && sent.includes(had.id) && clock - had.at < IDLE_SECONDS;
     return [
       choice<Act>({ seconds: 100, status: "idle" }, 2),
       choice<Act>({ seconds: 100, status: "moving" }),
       choice<Act>({ seconds: 400, status: "moving" }, 4),
+      ...(newer ? [now] : []),
+      ...(ends ? [choice<Act>({ seconds: 0, status: "idle", late: true }, 8)] : []),
     ];
   },
   act(w, action) {
     const { state } = w;
     const id = attack(w.snapshots.stavka.detail as Detail | null)?.command_id;
-    if (id !== undefined && id !== state.had?.id) state.had = { id, at: state.clock };
+    if (id !== undefined && id !== state.had?.id) {
+      state.older = state.had?.id ?? null;
+      state.had = { id, at: state.clock };
+    }
     if (action.seconds > 0) w.hosts.stavka.send({ as: "clock", seconds: action.seconds });
     state.clock += action.seconds;
     const age = state.had === null ? 0 : state.clock - state.had.at;
-    state.due = age >= (action.status === "idle" ? IDLE_SECONDS : OVERDUE_SECONDS);
-    const receipts: Receipt[] = state.sent.map((id) => ({ command_id: id, status: "accepted" }));
+    const receipts: Receipt[] = [];
+    if (action.late === true && state.older !== null && state.had !== null) {
+      receipts.push(
+        { command_id: state.older, status: "failed", reason: "order_timeout" },
+        { command_id: state.had.id, status: "completed" },
+      );
+      state.ended.push(state.older, state.had.id);
+      state.older = null;
+    }
+    for (const sent of state.sent) {
+      if (!state.ended.includes(sent)) receipts.push({ command_id: sent, status: "accepted" });
+    }
+    const over = action.status === "idle" || state.ended.includes(state.had?.id ?? "");
+    state.due = age >= (over ? IDLE_SECONDS : OVERDUE_SECONDS);
     const only = group("g-only");
     const [x, y, z] = only.position;
     const groups = [

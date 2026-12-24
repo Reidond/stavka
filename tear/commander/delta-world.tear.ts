@@ -1,22 +1,32 @@
 // Pass 1. The Commander's picture is the game's (`PRODUCT.md` section 5.2):
 // a delta is merged only when it follows the last acknowledged tick, any
 // other one is answered with `request_full_snapshot` until a full snapshot
-// comes, and what the war room shows is what the game has reported, also when
+// comes, as after a connect, and what the war room shows is what the game has reported, also when
 // the Commander stopped and started again from its storage between two ticks.
 // While it knows of an enemy it asks the game to report more often than at rest.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { deltaTick, type Group, group, tickReply, type Vector3 } from "../support/wire.ts";
+import {
+  connect,
+  deltaTick,
+  type Group,
+  group,
+  OBJECTIVES,
+  tickReply,
+  type Vector3,
+} from "../support/wire.ts";
 import { type Contact, contact, full } from "./field.ts";
 import { type Game, newGame } from "./game.ts";
 
-const CHANGES = ["joins", "falls", "moves", "sees", "forgets", "spends"] as const;
+const CHANGES = ["joins", "falls", "moves", "sees", "forgets", "spends", "loses a base"] as const;
 type Change = (typeof CHANGES)[number];
 
 type Act =
   | { readonly op: "full" }
   | { readonly op: "evict" }
+  /** The game's connection was lost, and it connects again in the same epoch. */
+  | { readonly op: "reconnect" }
   /** The next delta, with one thing that happened since the last tick. */
   | { readonly op: "delta"; readonly change: Change }
   /** That tick is lost on the way, or its reply is: `base` is the tick the next delta builds on. */
@@ -26,6 +36,7 @@ type Act =
 interface World {
   groups: Group[];
   contacts: Contact[];
+  bases: (typeof OBJECTIVES)[number][];
   manpower: number;
 }
 
@@ -47,6 +58,7 @@ const happens = (state: State, change: Change) => {
   const changes: Record<string, unknown> = {};
   const [first] = world.groups;
   const [seen] = world.contacts;
+  const [base] = world.bases;
   if (change === "joins") {
     state.born += 1;
     const joined = group(`g-${state.born}`, state.born);
@@ -67,6 +79,9 @@ const happens = (state: State, change: Change) => {
   } else if (change === "forgets" && seen !== undefined) {
     world.contacts = world.contacts.slice(1);
     changes["known_enemies_expired"] = [seen.id];
+  } else if (change === "loses a base" && base !== undefined) {
+    world.bases = world.bases.slice(1);
+    changes["objectives_removed"] = [base.id];
   } else if (change === "spends") {
     world.manpower -= 1;
   }
@@ -85,6 +100,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     world: {
       groups: [group("g-0")],
       contacts: [contact("e-0", "g-0", [1000, 30, 2900])],
+      bases: [...OBJECTIVES],
       manpower: 48,
     },
     born: 0,
@@ -97,6 +113,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     return [
       choice<Act>({ op: "full" }, 6),
       choice<Act>({ op: "evict" }, 6),
+      choice<Act>({ op: "reconnect" }, 4),
       ...CHANGES.flatMap((change) => [
         choice<Act>({ op: "delta", change }, 4),
         choice<Act>({ op: "gap", base: "unknown", change }),
@@ -111,9 +128,16 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.hosts.stavka.send({ as: "evict" });
       return;
     }
+    if (action.op === "reconnect") {
+      w.hosts.stavka.send({ as: "game", call: "connect", body: connect(game.epoch) });
+      return;
+    }
     if (action.op === "full" || game.acked === null) {
-      const { groups, contacts, manpower } = world;
-      w.hosts.stavka.send(full(game, { groups, contacts, resources: { manpower } }));
+      const { groups, contacts, bases, manpower } = world;
+      const call = full(game, { groups, contacts, resources: { manpower } });
+      if (call.as !== "game") return;
+      const snapshot = { ...(call.body["snapshot"] as object), objectives: bases };
+      w.hosts.stavka.send({ ...call, body: { ...call.body, snapshot } });
       return;
     }
     if (action.op === "gap") {
@@ -138,6 +162,12 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     if (call.as !== "game") return;
     const reply = got as { status: number; body: unknown };
+    if (call.call === "connect") {
+      const { request_full_snapshot: wants } = reply.body as { request_full_snapshot: boolean };
+      expect([reply.status, wants], "full-snapshot-asked-until-it-comes").toEqual([200, true]);
+      state.synced = false;
+      return;
+    }
     const answered = tickReply(reply);
     assert(answered !== null, "tick-accepted", `a tick was answered ${JSON.stringify(reply)}`);
     if (answered === null) return;
@@ -166,6 +196,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const detail = w.snapshots.stavka.detail as {
       groups: { id: string }[];
       contacts: { id: string }[];
+      objectives: { id: string }[];
       resources: { manpower: number } | null;
     } | null;
     if (detail === null || !state.synced) return;
@@ -173,11 +204,13 @@ export default test<Act, State, { stavka: typeof stack }>({
     const shown: unknown = {
       groups: byId(detail.groups),
       contacts: byId(detail.contacts).map((one) => one.id),
+      bases: byId(detail.objectives).map((one) => one.id),
       manpower: detail.resources?.manpower,
     };
     expect(shown, "war-room-shows-what-the-game-reported").toEqual({
       groups: byId(world.groups),
       contacts: byId(world.contacts).map((one) => one.id),
+      bases: byId(world.bases).map((one) => one.id),
       manpower: world.manpower,
     });
   },

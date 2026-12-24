@@ -6,7 +6,8 @@
 // - `PUT /models/tiers` replaces the whole mapping. A model is saved only
 //   after a probe of that exact model succeeds; only tiers whose model
 //   changed are probed; one failed probe (409) or a model without a price or
-//   a moving alias (400) saves nothing. What is read back is what was saved.
+//   a moving alias (400) saves nothing, and the refusal of an alias says that it
+//   is one, not that a price is missing. What is read back is what was saved.
 // - Callers name a tier: a call goes to the model the tier maps to, called
 //   as `typesafe/jev` for `typesafe/jev-1.13.0` and as written otherwise; an
 //   unmapped tier is `failed` without a call; a cap of 0 closes the tier.
@@ -261,6 +262,13 @@ export default test<Act, State, { inference: typeof inference }>({
         expect(reply.status, "save-status").toEqual(
           expectedSave(state.start, wanted, state.probes[0] ?? "ok"),
         );
+        const never = TIER_NAMES.map((tier) => wanted[tier]?.model ?? null).find(
+          (model) => model !== null && (isAlias(model) || !PRICED.has(model)),
+        );
+        if (never != null) {
+          const said = JSON.stringify(reply.body).includes("is a moving alias");
+          expect([never, said], "an-alias-is-refused-as-one").toEqual([never, isAlias(never)]);
+        }
       }
       return;
     }

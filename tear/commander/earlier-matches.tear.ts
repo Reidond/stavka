@@ -4,7 +4,8 @@
 // ended and the log it had, as it was shown last while it played, and the log
 // of the match that plays now holds nothing of the others. A game that died
 // before its first tick was no match, also when a grant for later missions
-// covered it.
+// covered it. "The log is kept for 60 days: older entries and matches are dropped
+// when a mission starts"; the model moves the clock.
 import { choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -32,6 +33,8 @@ interface War extends Detail {
 
 type Act =
   | { readonly op: "tick" | "evict" | "restart" }
+  /** Nobody plays for so many days. */
+  | { readonly op: "later"; readonly days: 30 | 61 }
   /** For this match only, or for the later ones too. */
   | { readonly op: "grant"; readonly budget: number; readonly later: boolean }
   | { readonly op: "end"; readonly result: "won" | "lost" };
@@ -39,13 +42,21 @@ type Act =
 interface State {
   game: Game;
   grants: number;
-  /** What the owner was shown last of each match before the game restarted, newest first. */
-  played: Told[];
+  /** The days the clock was moved, and those of them when the game ticked last. */
+  days: number;
+  ticked: number;
+  /**
+   * What the owner was shown last of each match before the game restarted, newest first, of those
+   * that are kept.
+   */
+  played: { readonly match: Told; readonly day: number }[];
 }
 
 const WINNERS = { won: ["OPFOR"], lost: ["BLUFOR"] } as const;
 
-const stack = stavkaHost({}, undefined, false, true);
+const KEPT_DAYS = 60;
+
+const stack = stavkaHost({}, undefined, true, true);
 
 const told = ({ mission_epoch, outcome, notes }: Match): Told => ({
   mission_epoch,
@@ -61,7 +72,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-earlier-matches",
   maxSteps: 10,
   hosts: { stavka: stack },
-  state: () => ({ game: newGame(), grants: 0, played: [] }),
+  state: () => ({ game: newGame(), grants: 0, days: 0, ticked: 0, played: [] }),
   choices(w): Choice<Act>[] {
     const { state } = w;
     const detail = w.snapshots.stavka.detail as War | null;
@@ -74,6 +85,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     return [
       choice<Act>({ op: "restart" }, over ? 6 : 2),
       choice<Act>({ op: "evict" }),
+      choice<Act>({ op: "later", days: 30 }),
+      choice<Act>({ op: "later", days: 61 }),
       ...(over
         ? []
         : [
@@ -88,7 +101,12 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     const { game } = state;
     switch (action.op) {
+      case "later":
+        state.days += action.days;
+        w.hosts.stavka.send({ as: "clock", seconds: action.days * 86_400 });
+        return;
       case "tick":
+        state.ticked = state.days;
         w.hosts.stavka.send(tick(game, {}));
         return;
       case "grant":
@@ -120,7 +138,10 @@ export default test<Act, State, { stavka: typeof stack }>({
         return;
       case "restart": {
         const { summary, notes } = w.snapshots.stavka.detail as War;
-        if (game.acked !== null) state.played.unshift(told({ ...summary, notes }));
+        if (game.acked !== null) {
+          state.played.unshift({ match: told({ ...summary, notes }), day: state.ticked });
+        }
+        state.played = state.played.filter(({ day }) => state.days - day < KEPT_DAYS);
         w.hosts.stavka.send(restart(game));
       }
     }
@@ -130,7 +151,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     acknowledged(w.state.game, sent.action as Call, answer);
   },
   check(w) {
-    const { played } = w.state;
+    const played = w.state.played.map(({ match }) => match);
     const detail = w.snapshots.stavka.detail as War | null;
     if (detail === null) return;
     const old = played.flatMap(({ log }) => grantsIn(log));

@@ -4,7 +4,8 @@
 // there meanwhile; with squads the two hard events of `PRODUCT.md` section
 // 5.3, "answered sooner, 10 s after the last call: a squad destroyed and a
 // held objective lost", under fire too, where softer news waits for 90 s. When
-// nothing happened it is not asked again: every call is the owner's money.
+// nothing happened it is not asked again: every call is the owner's money. A
+// loss the game reports a second time is no news.
 //
 // Those 10 s pass once a trial, on a clock the model moves, for both kinds of
 // session together: one side of the game has the native seat, the other squads.
@@ -33,6 +34,7 @@ const SEAT_NEWS = [
 /** What happens to the squads of OPFOR. */
 const SQUAD_NEWS = [
   "nothing",
+  "an old loss again",
   "a squad destroyed",
   "a squad destroyed under fire",
   "a held base lost",
@@ -80,6 +82,16 @@ const FIRST: Seat = {
   ],
 };
 
+/** What the game had reported when the general decided first: a squad lost before. */
+const OLD_LOSS = {
+  id: "e-0",
+  type: "group_destroyed",
+  significance: "urgent",
+  group_id: "g-lost",
+  position: [0, 0, 0],
+  timestamp: 1_796_926_000,
+} as const;
+
 const seatReport = (game: Game, news: News["BLUFOR"], refused: string | null): Call => {
   if (refused !== null) {
     const receipt = { command_id: refused, status: "failed", reason: "hq_native_refused" } as const;
@@ -91,8 +103,11 @@ const seatReport = (game: Game, news: News["BLUFOR"], refused: string | null): C
   return seatTick(game, news === "a task over" ? { ...FIRST, tasks: [] } : FIRST);
 };
 
-const squadReport = (game: Game, news: News["OPFOR"], later: boolean): Call => {
+const squadReport = (game: Game, news: News["OPFOR"] | null, later: boolean): Call => {
   const [alpha, bravo] = SQUADS;
+  if (news === null || news === "an old loss again") {
+    return full(game, { groups: SQUADS, events: [OLD_LOSS] });
+  }
   if (news === "a squad destroyed under fire" && alpha !== undefined && bravo !== undefined) {
     // First it loses a man, which is softer news, then it is gone and an enemy is seen.
     const event = { group_id: alpha.id, position: alpha.position, significance: "urgent" } as const;
@@ -123,6 +138,9 @@ const squadReport = (game: Game, news: News["OPFOR"], later: boolean): Call => {
   const snapshot = call.body["snapshot"] as Readonly<Record<string, unknown>>;
   return { ...call, body: { ...call.body, snapshot: { ...snapshot, objectives } } };
 };
+
+/** Whether the general is to be asked again for it. */
+const isNew = (news: News[Side]): boolean => news !== "nothing" && news !== "an old loss again";
 
 /** The open calls of the general, by the side they decide for. */
 const asked = (calls: ReadonlyArray<OpenCall>, since = 0): Record<Side, OpenCall[]> => {
@@ -204,7 +222,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     } else if (state.connected) {
       state.told = state.news !== null;
       send("BLUFOR", seatReport(games.BLUFOR, state.news?.BLUFOR ?? "nothing", state.choice));
-      send("OPFOR", squadReport(games.OPFOR, state.news?.OPFOR ?? "nothing", state.later));
+      send("OPFOR", squadReport(games.OPFOR, state.news?.OPFOR ?? null, state.later));
       // An event waits a second for a sergeant to be asked with it.
       if (state.news?.OPFOR === "a squad destroyed under fire" && !state.later) {
         w.hosts.stavka.send({ as: "wait", ms: 1_200 });
@@ -229,9 +247,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     const again = asked(w.calls, state.decided);
     for (const side of SIDES) {
       const news = state.news[side];
-      if (news !== "nothing" && !state.later) continue;
+      if (isNew(news) && !state.later) continue;
       assert(
-        again[side].length > 0 === (news !== "nothing"),
+        again[side].length > 0 === isNew(news),
         "asked-again-soon-only-after-news",
         `${state.later ? LATER_SECONDS : 0} s after the general decided, with "${news}" since, it was ${again[side].length > 0 ? "" : "not "}asked again for ${side === "BLUFOR" ? "the native seat" : "the squads"}`,
       );

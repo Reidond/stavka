@@ -21,8 +21,17 @@ const HEAVY = "stavka/heavy";
 const COMMANDER = "stavka/commander";
 /** Nano-dollars per token of `anthropic/claude-opus-5.6`, the heavy tier's model. */
 const NANO = { input: 4_000, output: 20_000 };
-/** What every reply reports: far less than its request's text and its `max_tokens` allow. */
+/** What the provider counts of a short request: far less than its text allows. */
 const INPUT = 100;
+/**
+ * A long situation in a script of three bytes to a character, of which the
+ * provider counts every byte as a token, the most there can be. With its repair
+ * such a call costs $1.76, and its characters say half of that: under a cap of
+ * `ROOMY` dollars they have room for three, and its bytes for one.
+ */
+const LONG = "ა".repeat(60_000);
+const LONG_INPUT = 180_000;
+const ROOMY = 3;
 
 type Act =
   /** The owner sets the tier's cap to today's spend plus this many dollars. */
@@ -36,6 +45,8 @@ type Act =
       readonly output: number;
       /** The first reply does not match the schema, so the call is two replies. */
       readonly repaired: boolean;
+      /** The request holds `LONG`. */
+      readonly long: boolean;
     };
 
 interface State {
@@ -73,21 +84,31 @@ export default test<Act, State, { inference: typeof inference }>({
       return [
         generated<Act>(
           "cap",
-          g.object({ op: "cap" as const, above: g.element([0.001, 0.2, 0.2, 0.2, 1]) }) as never,
+          g.object({
+            op: "cap" as const,
+            above: g.element([0.001, 0.2, 0.2, 0.2, ROOMY, ROOMY]),
+          }) as never,
         ),
       ];
     }
+    const ask = {
+      op: "ask" as const,
+      tier: g.element([HEAVY, HEAVY, COMMANDER] as const),
+      repaired: g.element([false, true, true]),
+    };
+    const short = { sessions: g.int(1, 4), output: g.element([50, 1500, 8000, 8000, 8000]) };
+    const long = { sessions: g.int(3, 4), output: g.constant(8000) };
     return [
-      generated<Act>(
-        "ask",
-        g.object({
-          op: "ask" as const,
-          tier: g.element([HEAVY, HEAVY, COMMANDER] as const),
-          sessions: g.int(1, 4),
-          output: g.element([50, 1500, 8000, 8000, 8000]),
-          repaired: g.element([false, true, true]),
-        }) as never,
-      ),
+      generated<Act>("ask", g.object({ ...ask, ...short, long: g.constant(false) }) as never),
+      ...(w.state.limit === ROOMY * 1_000_000_000
+        ? [
+            generated<Act>(
+              "ask-long",
+              g.object({ ...ask, ...long, long: g.constant(true) }) as never,
+              3,
+            ),
+          ]
+        : []),
     ];
   },
   act(w, action) {
@@ -106,8 +127,9 @@ export default test<Act, State, { inference: typeof inference }>({
       return;
     }
     const texts = action.repaired ? ['{"ok": 1}', '{"ok": true}'] : ['{"ok": true}'];
+    const input = action.long ? LONG_INPUT : INPUT;
     if (action.tier === HEAVY) {
-      const costs = texts.length * (INPUT * NANO.input + action.output * NANO.output);
+      const costs = texts.length * (input * NANO.input + action.output * NANO.output);
       state.heavy += action.sessions;
       state.dearest = Math.max(state.dearest, costs);
     }
@@ -128,7 +150,7 @@ export default test<Act, State, { inference: typeof inference }>({
             json: {
               content: [{ type: "text", text }],
               stop_reason: "end_turn",
-              usage: { input_tokens: INPUT, output_tokens: action.output },
+              usage: { input_tokens: input, output_tokens: action.output },
             },
           },
         })),
@@ -136,7 +158,7 @@ export default test<Act, State, { inference: typeof inference }>({
           request_id: id,
           tier: action.tier,
           instructions: "Answer with an object whose `ok` is true.",
-          input: { marker: id },
+          input: { marker: id, ...(action.long ? { situation: LONG } : {}) },
           output_schema: {
             type: "object",
             properties: { ok: { type: "boolean" } },

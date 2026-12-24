@@ -5,8 +5,9 @@
 // retention rule, here with `STAVKA_KEEP_BUILDS=2`.
 //
 // - keeps-what-the-rule-says: after an install or a prune the host holds the
-//   newest two builds, the installed one and the one a running check is mounted
-//   from, and nothing else.
+//   newest two builds, the installed one, the one that was being installed when
+//   the server crashed on it and the host went back, and the one a running check
+//   is mounted from, and nothing else.
 // - lists-newest-first: `GET /v1/builds` lists what is on the host by upload
 //   time, newest first, and marks the installed build and no other.
 // - runs-the-installed-build: `addons/` holds the installed build's files and
@@ -25,7 +26,7 @@ type Act =
   /** A build uploaded at this minute; one minute is one build. */
   | { readonly op: "upload"; readonly minute: number }
   /** The build at this place in the list, counted round. */
-  | { readonly op: "install"; readonly place: number }
+  | { readonly op: "install"; readonly place: number; readonly crashes: boolean }
   /** A check of the build at this place starts, or the one that runs ends. */
   | { readonly op: "check"; readonly place: number }
   | { readonly op: "prune" };
@@ -98,9 +99,11 @@ const agent = host<Agent, Act, number, Snap>({
       await until(() => trial.podman.runningChecks().length > 0);
       return reply.status;
     }
-    // Answers when the install has ended, pruning included.
+    // Answers when the install has ended, pruning included. Only one that waits
+    // sees the server crash.
+    trial.podman.games.set(String(build), action.crashes ? "crashes" : "connects");
     const reply = await trial.request("POST", "/v1/server/addon", {
-      body: { build, wait_seconds: 0 },
+      body: { build, wait_seconds: action.crashes ? 1 : 0 },
     });
     return reply.status;
   },
@@ -137,21 +140,33 @@ const agent = host<Agent, Act, number, Snap>({
 const newestFirst = (builds: ReadonlyArray<string>): ReadonlyArray<string> =>
   [...builds].sort((a, b) => uploadedAt(b) - uploadedAt(a));
 
-export default test<Act, { before: ReadonlyArray<string> | null }, { agent: typeof agent }>({
+interface State {
+  /** The builds the rule was applied to in this step, or `null` when it was not. */
+  before: ReadonlyArray<string> | null;
+  /** The build that was installed in this step, whether the host went back from it or not. */
+  asked: string | null;
+}
+
+export default test<Act, State, { agent: typeof agent }>({
   id: "host-agent-retention",
   maxSteps: 8,
   hosts: { agent },
-  // The builds the rule was applied to in this step, or `null` when it was not.
-  state: () => ({ before: null }),
+  state: () => ({ before: null, asked: null }),
   choices: (): Choice<Act>[] => [
     generated<Act>("upload", g.object({ op: "upload" as const, minute: g.int(0, 9) }) as never, 3),
-    generated<Act>("install", g.object({ op: "install" as const, place: g.int(0, 4) }) as never, 2),
+    generated<Act>(
+      "install",
+      g.object({ op: "install" as const, place: g.int(0, 4), crashes: g.bool() }) as never,
+      3,
+    ),
     generated<Act>("check", g.object({ op: "check" as const, place: g.int(0, 4) }) as never, 2),
     choice<Act>({ op: "prune" }),
   ],
   act(w, action) {
     const applies = action.op === "install" || action.op === "prune";
-    w.state.before = applies ? w.snapshots.agent.held : null;
+    const { held, listed } = w.snapshots.agent;
+    w.state.before = applies ? held : null;
+    w.state.asked = action.op === "install" ? (listed[action.place % listed.length] ?? null) : null;
     w.hosts.agent.send(action);
   },
   reply(_w, sent, raw) {
@@ -166,11 +181,12 @@ export default test<Act, { before: ReadonlyArray<string> | null }, { agent: type
     expect(addons, "runs-the-installed-build").toEqual(
       installed === null ? {} : { Stavka: installed },
     );
-    if (w.state.before === null) return;
-    const newest = newestFirst(w.state.before);
+    const { before, asked } = w.state;
+    if (before === null) return;
+    const newest = newestFirst(before);
     expect(held, "keeps-what-the-rule-says").toEqual(
       newest
-        .filter((build, place) => place < KEEP || build === installed || build === checked)
+        .filter((build, place) => place < KEEP || [installed, asked, checked].includes(build))
         .sort(),
     );
   },
