@@ -18,6 +18,9 @@ modded class StavkaGroups
   bool exactWaypoints;
   int spawnsMoved;
   int waypointsMoved;
+  // Set by runs that need a squad at once at a base the other side holds, to
+  // take it or to be seen there; the Commander's orders are refused there.
+  bool raiseAnywhere;
   // What OpenGround is being asked for: a squad's place, a waypoint's, or
   // neither (a caller of its own).
   protected bool m_bPlacingSquad;
@@ -28,6 +31,11 @@ modded class StavkaGroups
     m_bPlacingSquad = true;
     super.Spawn(command);
     m_bPlacingSquad = false;
+  }
+
+  override bool HeldAt(vector position)
+  {
+    return raiseAnywhere || super.HeldAt(position);
   }
 
   override void Assign(StavkaManagedGroup managed, StavkaCommand command, bool announce = true)

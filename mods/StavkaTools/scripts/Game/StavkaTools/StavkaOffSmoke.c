@@ -9,12 +9,16 @@
 // one after the other. Keys refused at the first connect stop the bridge at
 // once; a service that does not answer, or refuses the keys of a session it
 // had accepted, does not, and the session goes on when it answers again;
-// keys refused for ten minutes stop it. The result is
-// $profile:stavka-off-smoke-result.json.
+// keys refused for ten minutes stop it. Keys accepted before are waited out at
+// the connect of a later bridge too, others are not. A connect, a map and a
+// tick that arrive cut off are sent again as they were, three times at most.
+// Orders that come long after their tick, and a spawn at a base of the other
+// side, are refused. The result is $profile:stavka-off-smoke-result.json.
 //
 // `-stavkaSmoke 1 -stavkaSmokeHqOff 1` on the HQ world: one bridge in the US
 // commander seat under a grant. Refused keys lend the seat to the game as a
-// silent service does, and the same session takes it again. The result is
+// silent service does, and the same session takes it again; a selection that
+// comes long after its tick is refused. The result is
 // $profile:stavka-hq-off-smoke-result.json.
 class StavkaOffSmoke
 {
@@ -31,6 +35,9 @@ class StavkaOffSmoke
   float phaseAt;
   int ticksBefore;
   int connectsBefore;
+  int manpowerBefore;
+  string home;
+  string enemyBase;
 
   static bool Requested()
   {
@@ -73,12 +80,66 @@ class StavkaOffSmoke
     return config;
   }
 
-  // A new direct-squad bridge whose connect gets this answer.
-  void Begin(int connectStatus)
+  // A new direct-squad bridge whose connect gets this answer, with keys of its
+  // own when named, as in a match of its own.
+  void Begin(int connectStatus, string key = "", bool terrain = false)
   {
+    if (bridge) bridge.Stop();
+    StavkaConfig settings = Settings();
+    settings.apiKey = key;
+    settings.uploadTerrain = terrain;
     wire = new StavkaFixtureTransport();
     wire.connectStatus = connectStatus;
-    bridge = StavkaHqDualSmoke.Bridge(Settings(), wire);
+    bridge = StavkaHqDualSmoke.Bridge(settings, wire);
+  }
+
+  // The next `count` requests to this path arrive cut off.
+  void Cut(string path, int count)
+  {
+    wire.cutPath = path;
+    wire.cut = count;
+  }
+
+  // The start of the pending request moves a minute back, not the clock.
+  void Age()
+  {
+    bridge.pendingSince -= 60;
+  }
+
+  // The receipt of an order as `status:reason`.
+  string Answer(string id)
+  {
+    StavkaCommandReceipt receipt = bridge.registry.receipts.Get(id);
+    if (!receipt) return "none";
+    return receipt.status + ":" + receipt.reason;
+  }
+
+  // Whether a tick carried this answer to the Commander.
+  bool Told(string id, string reason)
+  {
+    return wire.Saw("/api/tick", StavkaCoreSmoke.Receipt(id, "failed", reason));
+  }
+
+  vector At(string base)
+  {
+    return bridge.registry.bases.Get(base).GetOwner().GetOrigin();
+  }
+
+  // The commander's headquarters, and a base the other side holds.
+  void FindBases()
+  {
+    foreach (string id, SCR_CampaignMilitaryBaseComponent base : bridge.registry.bases)
+    {
+      if (!base || !base.GetFaction()) continue;
+      bool own = base.GetFaction().GetFactionKey() == bridge.config.engineFaction;
+      if (own && base.IsHQ()) home = id;
+      else if (!own && enemyBase.IsEmpty()) enemyBase = id;
+    }
+  }
+
+  void Move(string id)
+  {
+    wire.queued.Insert(StavkaCoreSmoke.Order(id, "move_group", "\"group_id\":\"g-off-squad\",\"destination\":" + StavkaWire.Position(At(home) + Vector(90, 0, 60))));
   }
 
   void Check(bool condition, string label, string detail = "")
@@ -270,7 +331,137 @@ class StavkaOffSmoke
       Go(10, 10);
       return;
     }
-    Check(!bridge.active && !AiSeizes(), "keys refused for " + StavkaRuntime.KEYS_WAIT_MINUTES.ToString() + " minutes stop the bridge, and bases need a player again", Asked());
+    if (phase == 10)
+    {
+      Check(!bridge.active && !AiSeizes(), "keys refused for " + StavkaRuntime.KEYS_WAIT_MINUTES.ToString() + " minutes stop the bridge, and bases need a player again", Asked());
+      Begin(401);
+      Go(11, 10);
+      return;
+    }
+    if (phase == 11)
+    {
+      Check(bridge.active && !bridge.connected && bridge.keysRefused && wire.Count("/api/connect") >= 3, "a later match: keys the service accepted before are waited out at its connect too", Asked());
+      wire.connectStatus = 200;
+      Go(12, 12);
+      return;
+    }
+    if (phase == 12)
+    {
+      Check(bridge.active && bridge.connected && wire.Count("/api/tick") > 0, "when the service accepts them again that match goes on", Asked());
+      Begin(401, "off-smoke-other-key");
+      Go(13, 8);
+      return;
+    }
+    if (phase == 13)
+    {
+      Check(!bridge.active && wire.Count("/api/connect") == 1, "other keys, which the service never accepted, are final at once", Asked());
+      Begin(200);
+      Cut("/api/connect", 2);
+      Go(14, 12);
+      return;
+    }
+    if (phase == 14)
+    {
+      Check(bridge.active && bridge.connected && wire.Count("/api/connect") == 3 && wire.Count("/api/tick") > 0, "a connect that arrives cut off is sent again", Asked());
+      Begin(200);
+      Cut("/api/connect", 100);
+      Go(15, 20);
+      return;
+    }
+    if (phase == 15)
+    {
+      Check(!bridge.active && wire.Count("/api/connect") == 4, "one that arrives cut off every time stops the bridge after three more tries", Asked());
+      Begin(200, "", true);
+      Cut("/api/map", 1);
+      Go(16, 15);
+      return;
+    }
+    if (phase == 16)
+    {
+      Check(bridge.active && bridge.mapUploaded && wire.Count("/api/map") == 2 && wire.otherBodies.Count() == 3 && wire.otherBodies[1] == wire.otherBodies[2], "a map that arrives cut off is sent again as it was", wire.Count("/api/map").ToString() + " maps");
+      // A tick a script error left as no JSON.
+      wire.strict = true;
+      ticksBefore = bridge.tick;
+      bridge.pendingPath = "/api/tick";
+      bridge.pendingBody = "{\"protocol_version\":1,";
+      Go(17, 6);
+      return;
+    }
+    if (phase == 17)
+    {
+      Check(bridge.active && bridge.failures == 0 && bridge.tick > ticksBefore && wire.unreadable == 1, "a tick that was no JSON when it was sent is built again at once", wire.unreadable.ToString() + " refused");
+      wire.strict = false;
+      wire.lost = 1;
+      Go(18, 0.1);
+      return;
+    }
+    if (phase == 18)
+    {
+      if (wire.lost > 0) return;
+      ticksBefore = bridge.tick;
+      Cut("/api/tick", 1);
+      Go(19, 9);
+      return;
+    }
+    if (phase == 19)
+    {
+      Check(bridge.active && wire.cut == 0 && bridge.tick > ticksBefore && wire.SentAgain() == 3, "a tick whose answer was lost and whose repeat arrives cut off is sent a third time as it was, and the session goes on",
+        "sent " + wire.SentAgain().ToString() + " times, tick " + ticksBefore.ToString() + " then " + bridge.tick.ToString());
+      Cut("/api/tick", 4);
+      ticksBefore = bridge.tick;
+      Go(20, 36);
+      return;
+    }
+    if (phase == 20)
+    {
+      Check(bridge.active && bridge.failures == 0 && bridge.tick > ticksBefore && wire.SentAgain() == 4, "a tick that arrives cut off four times in a row is built again", "sent " + wire.SentAgain().ToString() + " times");
+      FindBases();
+      if (home.IsEmpty() || enemyBase.IsEmpty()) { Check(false, "the world has a headquarters and a base of the other side"); Finish(); return; }
+      // Manpower moves only with squads.
+      bridge.registry.income = false;
+      wire.queued.Insert(StavkaCoreSmoke.SpawnAt("off-squad", At(home) + Vector(90, 0, 0)));
+      Go(21, 1);
+      return;
+    }
+    if (phase == 21)
+    {
+      if (!Answer("off-squad").StartsWith("completed") && Now() - phaseAt < 45) return;
+      Check(Answer("off-squad").StartsWith("completed"), "a squad appears at a base of its side", Answer("off-squad"));
+      if (!bridge.registry.groups.Contains("g-off-squad")) { Finish(); return; }
+      manpowerBefore = bridge.config.manpower;
+      Move("off-late-move");
+      wire.queued.Insert(StavkaCoreSmoke.SpawnAt("off-late-spawn", At(home) + Vector(90, 0, 0)));
+      wire.lost = 1;
+      Go(22, 0.1);
+      return;
+    }
+    if (phase == 22)
+    {
+      if (wire.lost > 0) return;
+      Age();
+      Go(23, 5);
+      return;
+    }
+    if (phase == 23)
+    {
+      Check(Answer("off-late-move") == "failed:order_too_old" && Answer("off-late-spawn") == "failed:order_too_old" && StavkaCoreSmoke.Waypoints(bridge.registry.groups.Get("g-off-squad")) == 0
+        && bridge.registry.groups.Count() == 1 && bridge.config.manpower == manpowerBefore, "orders in an answer that comes a minute after their tick are not carried out and cost nothing",
+        Answer("off-late-move") + ", " + Answer("off-late-spawn") + ", " + bridge.registry.groups.Count().ToString() + " squads");
+      Check(Told("off-late-move", "order_too_old") && Told("off-late-spawn", "order_too_old"), "and the Commander is told so");
+      Move("off-move");
+      wire.lost = 1;
+      Go(24, 5);
+      return;
+    }
+    if (phase == 24)
+    {
+      Check(wire.lost == 0 && Answer("off-move").StartsWith("accepted") && StavkaCoreSmoke.Waypoints(bridge.registry.groups.Get("g-off-squad")) == 1, "one lost answer does not cost the order", Answer("off-move"));
+      wire.queued.Insert(StavkaCoreSmoke.SpawnAt("off-taken", At(enemyBase) + Vector(90, 0, 0)));
+      Go(25, 3);
+      return;
+    }
+    Check(Answer("off-taken") == "failed:spawn_not_at_held_objective" && bridge.registry.groups.Count() == 1 && bridge.config.manpower == manpowerBefore && Told("off-taken", "spawn_not_at_held_objective"),
+      "a squad is not raised at a base the other side holds, and it costs nothing", enemyBase + ": " + Answer("off-taken"));
     Finish();
   }
 
@@ -323,10 +514,50 @@ class StavkaOffSmoke
       Go(4, 0.5);
       return;
     }
-    // A lent seat is taken again at most once in StavkaHq.RETAKE_SECONDS.
-    if (!InControl() && Now() - phaseAt < StavkaHq.RETAKE_SECONDS + 15) return;
-    Check(InControl() && bridge.failures == 0 && wire.Count("/api/connect") == 1, "when the service accepts the key again the same session takes the seat again", Math.Round(Now() - phaseAt).ToString() + " s later, " + wire.Count("/api/connect").ToString() + " connect");
+    if (phase == 4)
+    {
+      // A lent seat is taken again at most once in StavkaHq.RETAKE_SECONDS.
+      if (!InControl() && Now() - phaseAt < StavkaHq.RETAKE_SECONDS + 15) return;
+      Check(InControl() && bridge.failures == 0 && wire.Count("/api/connect") == 1, "when the service accepts the key again the same session takes the seat again", Math.Round(Now() - phaseAt).ToString() + " s later, " + wire.Count("/api/connect").ToString() + " connect");
+      Go(5, 3);
+      return;
+    }
+    if (phase == 5)
+    {
+      if (!Choose("off-late")) return;
+      wire.lost = 1;
+      Go(6, 0.1);
+      return;
+    }
+    if (phase == 6)
+    {
+      if (wire.lost > 0) return;
+      Age();
+      Go(7, 5);
+      return;
+    }
+    if (phase == 7)
+    {
+      Check(Answer("off-late") == "failed:hq_revision_stale" && Told("off-late", "hq_revision_stale") && bridge.hq.made.IsEmpty() && InControl(), "a selection in an answer that comes a minute after its tick is not carried out, and the general may choose again", Answer("off-late"));
+      if (!Choose("off-again")) return;
+      Go(8, 3);
+      return;
+    }
+    Check(Answer("off-again").StartsWith("completed") && bridge.hq.made.Count() == 1, "the next selection is", Answer("off-again"));
     Finish();
+  }
+
+  // Queues a selection of the first option; false, and the run over, without one.
+  bool Choose(string id)
+  {
+    if (!bridge.hq.options.IsEmpty())
+    {
+      wire.Queue(id, bridge.hq.options[0].id, bridge.hq.revision);
+      return true;
+    }
+    Check(false, "the seat has an option to select");
+    Finish();
+    return false;
   }
 
   void Finish()

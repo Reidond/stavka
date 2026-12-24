@@ -437,4 +437,8 @@ ended the same way. `cannot_despawn_now`: a living player is near the squad a
 `despawn_group` names. The Commander leaves that squad alone for five minutes
 and tries another. `script_error`: an error in the addon's own script ended a
 squad command; the game's log has it. An error in `select_hq_task` is answered
-`hq_native_refused`.
+`hq_native_refused`. `order_too_old`: the reply that brought the order came more
+than 40 s after its tick was first sent, as after an outage, so the addon did
+not carry it out; a `select_hq_task` is then answered `hq_revision_stale`.
+`spawn_not_at_held_objective`: there is a base within 300 m of the place, and
+none of those is the faction's any more.

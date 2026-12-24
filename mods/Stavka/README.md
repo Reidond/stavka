@@ -201,6 +201,12 @@ gives its squad a first order under the spawn's own command id. The spawn's
 receipt answers for it; the squad reads `moving` or `defending` until that
 waypoint goes, or a move has run 900 s, and `idle` from then on.
 
+A squad appears at a base only while the base is the commander's faction's:
+within 300 m of campaign bases of which none is, a spawn fails with
+`spawn_not_at_held_objective` and costs nothing (`StavkaGroups.HeldAt`). The
+Commander checks the same (`SPAWN_AT_HELD_METERS`) against the last snapshot,
+and the base may have fallen since. Away from every base nothing is asked.
+
 An order to a squad that is still forming up fails with `group_initializing`,
 and its spawn goes on. A spawn that fails for any reason, also because its
 squad was destroyed or despawned meanwhile, returns its manpower.
@@ -232,6 +238,15 @@ acknowledged. The Commander numbers an epoch's orders upwards
 number: it neither runs nor answers it. An id of another form is never
 forgotten.
 
+An order that comes late is not carried out. After an outage the bridge sends
+the tick again that got no answer, and the Commander answers one it already has
+with the reply it gave then, orders included. When that tick was first sent more
+than 40 s ago (`StavkaRuntime.ORDERS_SECONDS`; one lost answer costs 27 s, two
+cost 56 s), its orders are answered `failed` with `order_too_old`, in HQ mode
+with `hq_revision_stale`, nothing is paid, and the log says `They answer a
+snapshot 95 s old and are refused`. The Commander decides again on the next
+snapshot.
+
 ## After a script error
 
 Enforce Script has no `try`. What the server of 1.9.0.42 did after an error, in
@@ -256,8 +271,10 @@ What the bridge does about it:
   options, on which the Commander's 400 stops the bridge. A tick that is cut off
   is not sent; it is built again under the same tick id after the usual
   back-off.
-- So is a tick the app could not read (400 `MALFORMED_BODY` or
-  `INVALID_MESSAGE`), as with an empty text in it. Three failures in a row lend
+- So is a tick that was no valid message when it was sent: the app answers 400
+  `INVALID_MESSAGE`, as with an empty text in it, or `MALFORMED_BODY` when it is
+  no JSON. One that is JSON was cut on its way and is first sent again as it was
+  ("When Stavka does not command" below). Three failures in a row lend
   the seat, as for a Commander that does not answer; the log then says `HQ: no
   valid tick after 3 attempts` in place of `HQ: Commander unreachable`.
 - An order without an answer is answered `failed` and is not carried out again:
@@ -389,10 +406,11 @@ and `Fail`).
 | A profile with `"enabled": false` | `Off: "enabled" is false in $profile:stavka.json, so this server plays the stock game.` | The same |
 | A profile that is not JSON | `Profile refused: $profile:stavka.json is not valid JSON; bridge disabled, so this server plays the stock game. Correct it and restart the server.` | At every match. Nothing starts |
 | A profile with a missing or wrong value | `Profile refused: session_id in $profile:stavka.json is missing or not acceptable; bridge disabled, so this server plays the stock game. Correct it and restart the server.` | The same. A start parameter is named as `the start parameter -stavkaHqSquads, or the key it replaces in $profile:stavka.json` |
-| Keys the service refuses at the first connect | `Bridge stopped after HTTP 401: the service refused api_key. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server. The service gives keys to its author's server only.` | Once; the bridge stops ("When the bridge stops" above). HTTP 403 names `access_client_id and access_client_secret` |
-| Keys the service refuses on a session it had accepted | `Waiting: the service refused api_key (HTTP 401) on a session it had accepted. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.` | Once for an outage. Then, if the keys are still refused after 10 minutes: `Bridge stopped after HTTP 401: the service refused api_key for 10 minutes. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server.` |
-| Any other HTTP 4xx but 408 and 429: a replayed epoch, a body the service refuses (but not a tick it could not read, below) | `Bridge stopped after HTTP 409: the service refused the request and would refuse it again. The game goes on without the AI commander. Restart the server to try again.` | Once; the bridge stops |
+| Keys the service has never accepted in this server process | `Bridge stopped after HTTP 401: the service refused api_key. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server. The service gives keys to its author's server only.` | Once; the bridge stops ("When the bridge stops" above). HTTP 403 names `access_client_id and access_client_secret` |
+| Keys the service refuses after it had accepted them | `Waiting: the service refused api_key (HTTP 401), which it had accepted before. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.` | Once for an outage. Then, if the keys are still refused after 10 minutes: `Bridge stopped after HTTP 401: the service refused api_key for 10 minutes. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server.` |
+| Any other HTTP 4xx but 408 and 429: a replayed epoch, a body the service refuses (but not one that was cut on its way, or a tick that was no valid message, below) | `Bridge stopped after HTTP 409: the service refused the request and would refuse it again. The game goes on without the AI commander. Restart the server to try again.` | Once; the bridge stops |
 | A service that does not answer: no reply within 25 s, HTTP 408, 429 or 5xx, a reply that is not understood, a server started with `-noBackend` | `Waiting: the service at https://stavka.sands.red does not answer (HTTP 503). The game goes on without new orders and the bridge keeps asking. $profile:stavka.json needs no change; check that this server reaches the internet and was not started with -noBackend.` Without an HTTP status it says `(no usable reply)` | Once for an outage, at its first failed request. Every failed request also says `Request failed; retry in 4 seconds.` |
+| A body that was lost or cut on its way: HTTP 400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY` | `Server received an empty or cut body; retrying retained payload.` | Each time, three times in a row at most. Then a connect or a map stops the bridge as above, and a cut tick is built again |
 | No valid tick to send, after a script error of the addon's own ("After a script error" above) | `No message to send: /api/tick tick 41 could not be built; the script error is above.` or, when the app could not read it, `Tick 41 was not a valid message and is built again; a script error may be above.` | Each time it happens. The tick is built again; the service is not to blame, so no `Waiting: ` line follows |
 
 An outage ends with the first answer the bridge can use. Until then the same
@@ -401,14 +419,21 @@ request, or the tick built again, is sent after 2, 4, 8, 16, 32 and then every
 lent to the game after three failed requests ("When the Commander does not
 answer" below).
 
-Refused keys are waited out on a session the service had accepted, and only
-there, because a refusal can be the service's own doing: on 2026-12-23 the
-game server's key was replaced, part of Cloudflare still held the old one a
-minute later, and one HTTP 401 on a tick ended the bridge for the rest of the
-server process, with twelve squads left standing. Such a session is kept and
-asked again like in any other outage, with the same request and no new connect,
-for `KEYS_WAIT_MINUTES`. At the first connect a refusal is final: a server whose
-keys were never accepted has nothing to wait for.
+Refused keys are waited out when the service had accepted the same keys earlier
+in this server process, and only then, because a refusal can be the service's
+own doing: on 2026-12-23 the game server's key was replaced, part of Cloudflare
+still held the old one a minute later, and one HTTP 401 on a tick ended the
+bridge for the rest of the server process, with twelve squads left standing. The
+same request is sent again like in any other outage, on a running session with
+no new connect, for `KEYS_WAIT_MINUTES`. That holds at the connect of a later
+match too: every match has a bridge of its own, and the process remembers the
+keys (`StavkaRuntime.s_sAcceptedKeys`). Keys it never accepted are final at
+once: such a server has nothing to wait for.
+
+A body that did not arrive whole is sent again as it was, and not built again,
+because the Commander may have that tick from an earlier try whose answer was
+lost. It takes a tick a second time only with the same content; another content
+is a 409, which stops the bridge.
 
 The host agent reads the bridge's state from these lines by how they begin
 (`host/agent/README.md`, "The bridge's state"): `Profile refused: ` and
@@ -503,7 +528,7 @@ reports a base one of its squads stands at; HQ mode has no such squads.
   | Reason | When |
   |---|---|
   | `hq_seat_held_by_player` | a player holds the commander role |
-  | `hq_revision_stale` | the revision is not the current one |
+  | `hq_revision_stale` | the revision is not the current one, or the order came too late (above) |
   | `hq_option_unavailable` | the option is not offered now, there is no live grant, or the seat was given back or is lent |
   | `hq_native_refused` | the game made no task, or a script error ended the order |
   | `hq_mode_legacy_disabled` | any other command |
@@ -532,11 +557,11 @@ grant. A new grant in the same match takes the seat again; so does a switch back
 to `llm` under a grant that still runs.
 
 **When the Commander does not answer.** After three failed requests in a row
-(`HQ_FAILURES`; a reply late by 25 s is one, and so is a 401 or 403 on a session
-the service had accepted), about six seconds of quick errors,
-the seat is lent to the game's AI commander in the same way, so the faction is
-not left waiting. The bridge does not stop: it sends the same request again
-after 8, 16, 32 and then every 60 s. Squads, construction and logistics pause as
+(`HQ_FAILURES`; a reply late by 25 s is one, and so is a 401 or 403 for keys the
+service had accepted), about six seconds of quick errors, the seat is lent to
+the game's AI commander in the same way, so the faction is not left waiting. The
+bridge does not stop: it sends the same request again after 8, 16, 32 and then
+every 60 s. Squads, construction and logistics pause as
 in any lapse of control. A leased squad stays with its truck or its build for up
 to 300 s (`StavkaHqSquads.LENT_SECONDS`) and goes on with it when the seat is
 back. The Commander keeps a silent session, its epoch and its grant, and answers

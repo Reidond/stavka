@@ -70,6 +70,7 @@ class StavkaCaptureTime
     config.manpower = 100;
     config.ConfigureTemplates();
     registry = new StavkaGroups(config);
+    registry.raiseAnywhere = true;
   }
 
   // The base and its neighbours are the other side's, with an antenna each or

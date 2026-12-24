@@ -63,7 +63,7 @@ class StavkaOneSideSmoke : StavkaHqSquadsSmoke
     foreach (string result : s_aResults) results.Insert(result);
     if (s_bFailed) failed = true;
     // The closed side's first bridge stops at its first connect.
-    if (wires.Get(closed)) wires.Get(closed).connectStatus = 401;
+    if (wires.Get(closed)) wires.Get(closed).connectStatus = 409;
   }
 
   // The first faction that is not as it must be when players may join `only`,

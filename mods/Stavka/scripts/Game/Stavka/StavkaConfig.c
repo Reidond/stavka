@@ -229,8 +229,8 @@ class StavkaConfig
   }
 
   // The line for an answer that ends the bridge: asking again would be
-  // refused again. `waitedMinutes` is how long a session the service had
-  // accepted went on asking first (KeysRefused). The host agent reads
+  // refused again. `waitedMinutes` is how long a bridge whose keys the service
+  // had accepted went on asking first (KeysRefused). The host agent reads
   // `Bridge stopped after HTTP <status>`.
   static string Stopped(int status, int waitedMinutes = 0)
   {
@@ -243,11 +243,11 @@ class StavkaConfig
     return line + ": the service refused " + keys + "." + after + check + " The service gives keys to its author's server only.";
   }
 
-  // The line for keys refused on a session the service had accepted, which
-  // is not final at once: a key that is being replaced is refused for a while.
+  // The line for refused keys that the service had accepted, which is not
+  // final at once: a key that is being replaced is refused for a while.
   static string KeysRefused(int status, int minutes)
   {
-    return "Waiting: the service refused " + RefusedKeys(status) + " (HTTP " + status.ToString() + ") on a session it had accepted. The game goes on without new orders and the bridge keeps asking for "
+    return "Waiting: the service refused " + RefusedKeys(status) + " (HTTP " + status.ToString() + "), which it had accepted before. The game goes on without new orders and the bridge keeps asking for "
       + minutes.ToString() + " minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in " + PROFILE_PATH + " and restart the server.";
   }
 

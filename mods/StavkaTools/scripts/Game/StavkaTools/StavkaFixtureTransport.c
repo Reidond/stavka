@@ -25,6 +25,17 @@ class StavkaFixtureTransport : StavkaRestTransport
   int foreign;
   protected int m_iRevision;
   protected string m_sOptions;
+  // How many of the next requests to `cutPath` arrive cut off: the app answers
+  // that they are no JSON.
+  int cut;
+  string cutPath = "/api/tick";
+  // How many of the next answers to a tick are lost although the Commander took
+  // the tick. It gives a tick it took the same reply again, orders included,
+  // and refuses the same tick with another content.
+  int lost;
+  protected int m_iTaken = -1;
+  protected string m_sTaken;
+  protected string m_sTakenReply;
   // What tick replies say: commander_status.mode ("rule" or "llm", a grant),
   // whether they ask for the outcome, for how native tasks ended, for the keys
   // a direct-squad session is asked for (`capturable`, `controllable`), and
@@ -71,6 +82,12 @@ class StavkaFixtureTransport : StavkaRestTransport
   override int Post(StavkaRuntime owner, int generation, StavkaConfig config, string path, string body)
   {
     Keep(path, body);
+    if (cut > 0 && path == cutPath)
+    {
+      cut--;
+      owner.Response(generation, 400, "{\"error\":{\"code\":\"MALFORMED_BODY\",\"message\":\"cut\"}}");
+      return SENT;
+    }
     if (path == "/api/connect")
     {
       owner.Response(generation, connectStatus, connectBody);
@@ -86,6 +103,13 @@ class StavkaFixtureTransport : StavkaRestTransport
       {
         string refusal = Refusal(config, body, read);
         if (!refusal.IsEmpty()) { owner.Response(generation, 400, "{\"error\":{\"code\":" + StavkaWire.Quote(refusal) + ",\"message\":\"refused\"}}"); return SENT; }
+      }
+      if (m_iTaken >= 0 && tickId == m_iTaken)
+      {
+        if (body != m_sTaken) owner.Response(generation, 409, "{\"error\":{\"code\":\"TICK_REPLAYED\",\"message\":\"refused\"}}");
+        else if (lost > 0) { lost--; owner.Response(generation, 0, ""); }
+        else owner.Response(generation, tickStatus, m_sTakenReply);
+        return SENT;
       }
       array<string> asked = {};
       if (reportOutcome) asked.Insert("\"report_outcome\":true");
@@ -103,6 +127,15 @@ class StavkaFixtureTransport : StavkaRestTransport
         + ",\"config_updates\":{" + updates + "},\"commander_status\":{\"mode\":" + StavkaWire.Quote(mode)
         + ",\"connected\":true,\"decision_pending\":false,\"active_groups\":0,\"doctrine\":\"balanced\"" + intent + "},\"commands\":" + StavkaSnapshot.Join(queued) + "}";
       queued.Clear();
+      if (lost > 0)
+      {
+        lost--;
+        m_iTaken = tickId;
+        m_sTaken = body;
+        m_sTakenReply = reply;
+        owner.Response(generation, 0, "");
+        return SENT;
+      }
       owner.Response(generation, tickStatus, reply);
       return SENT;
     }

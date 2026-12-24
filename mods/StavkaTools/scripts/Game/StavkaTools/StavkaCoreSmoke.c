@@ -78,7 +78,9 @@ class StavkaCoreSmoke
     wire = new StavkaFixtureTransport();
     bridge = new StavkaRuntime();
     bridge.transport = wire;
-    if (!bridge.Start(config)) bridge = null;
+    if (!bridge.Start(config)) { bridge = null; return; }
+    // Its squads appear at bases of the other side, to be there at once.
+    bridge.registry.raiseAnywhere = true;
   }
 
   void Check(bool condition, string label, string detail = "")

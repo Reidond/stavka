@@ -226,8 +226,12 @@ class StavkaWireSmoke
     Check(later && later.full && later.mode == "llm" && later.fullInterval < 0 && later.commands.Count() == 1 && later.commands[0].valid && later.commands[0].id == "c1-1"
       && later.commands[0].groupId == "g-1" && later.commands[0].position == Vector(1, 2, 3), "a tick reply in another order, with keys the bridge does not know at every level, is read");
     Check(!StavkaWire.DecodeTick(Reply("{}", Status(), "[]"), 8) && !StavkaWire.DecodeTick("", 7) && !StavkaWire.DecodeTick("<html></html>", 7), "a reply to another tick, no body and a page are not taken");
-    Check(StavkaWire.RetryEmptyBody(400, "{\"error\":{\"code\":\"EMPTY_REQUEST_BODY\",\"message\":\"the request has no body\"}}", 0)
-      && !StavkaWire.RetryEmptyBody(400, "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"EMPTY_REQUEST_BODY\"}}", 0), "only the Commander's word for an empty body is retried");
+    Check(StavkaWire.RetryBody(400, "{\"error\":{\"code\":\"EMPTY_REQUEST_BODY\",\"message\":\"the request has no body\"}}", "{}", 0)
+      && !StavkaWire.RetryBody(400, "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"EMPTY_REQUEST_BODY\"}}", "{}", 0), "only the app's word for an empty body is retried");
+    string cut = "{\"error\":{\"code\":\"MALFORMED_BODY\",\"message\":\"The request body is not strict UTF-8 JSON\"}}";
+    Check(StavkaWire.RetryBody(400, cut, Reply("{}", Status(), "[]"), 2) && !StavkaWire.RetryBody(400, cut, Reply("{}", Status(), "[]"), 3), "a body that is JSON and arrives cut is sent again, three times at most");
+    Check(!StavkaWire.RetryBody(400, cut, "{\"protocol_version\":1,", 0) && !StavkaWire.RetryBody(400, cut, "", 0) && !StavkaWire.RetryBody(400, "{\"error\":{\"code\":\"INVALID_MESSAGE\",\"message\":\"cut\"}}", "{}", 0),
+      "a body that was no JSON when it was sent, or is no message, is not sent again as it was");
   }
 
   // Every order the protocol has, with every optional key and without, with
