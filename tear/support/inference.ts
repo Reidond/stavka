@@ -526,7 +526,10 @@ export const inferenceHost = (
     async close(trial) {
       await trial.stack.clearScript();
       // A call whose caller has gone is counted when it ends: not in the next trial.
-      await seenCalls(trial, null, 0, (calls) => calls.every(({ closed }) => closed !== null));
+      // Of one that no script answered, such as a probe while the stack starts, no end is known.
+      await seenCalls(trial, null, 0, (calls) =>
+        calls.every(({ entry, closed }) => entry === null || closed !== null),
+      );
     },
   });
 
