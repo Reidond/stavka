@@ -2,14 +2,16 @@
 // strength"): with a known enemy within 300 m of the headquarters and nobody
 // on it, the only squad leaves its attack and defends it, unless it is in
 // contact with another enemy or farther away than 1,000 m; then it goes on
-// attacking. The one that threatens home keeps nobody away from it.
+// attacking. The one that threatens home keeps nobody away from it. An enemy
+// in the headquarters that no squad sees makes it `contested`, which is the
+// same call (issue 426).
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, OBJECTIVES, type Vector3 } from "../support/wire.ts";
-import { contact, full } from "./field.ts";
+import { contact } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
-import { attacks, baseOf, defends, standing } from "./standing.ts";
+import { attacks, baseOf, defends, report, standing } from "./standing.ts";
 
 const [HQ] = OBJECTIVES;
 
@@ -18,8 +20,8 @@ interface Act {
   readonly squad: "beside" | "near" | "far";
   /** An enemy 200 m from the squad, on the side away from every base. */
   readonly fights: boolean;
-  /** An enemy 100 m from the headquarters, on the side of the squad. */
-  readonly threat: boolean;
+  /** An enemy a squad sees 100 m from the headquarters, on the side of the squad, or one in it nobody sees. */
+  readonly threat: "none" | "seen" | "unseen";
 }
 
 interface State {
@@ -44,13 +46,14 @@ export default test<Act, State, { stavka: typeof stack }>({
   hosts: { stavka: stack },
   state: () => ({
     game: newGame(),
-    now: { squad: "near", fights: false, threat: false },
+    now: { squad: "near", fights: false, threat: "none" },
     attacking: false,
   }),
   choices(w): Choice<Act>[] {
     const order = orderOf(w.snapshots.stavka.detail as Detail | null);
     // Only an attack under way is called off.
-    const threats = order !== undefined && attacks(order) ? [true] : [false];
+    const threats =
+      order !== undefined && attacks(order) ? (["seen", "unseen"] as const) : (["none"] as const);
     return (["beside", "near", "far"] as const).flatMap((squad) =>
       [false, true].flatMap((fights) =>
         threats.map((threat) => choice<Act>({ squad, fights, threat })),
@@ -65,11 +68,15 @@ export default test<Act, State, { stavka: typeof stack }>({
     const at = METRES[action.squad];
     const contacts = [
       ...(action.fights ? [contact("e-far", SQUAD, east(at + 200))] : []),
-      ...(action.threat ? [contact("e-home", SQUAD, east(100))] : []),
+      ...(action.threat === "seen" ? [contact("e-home", SQUAD, east(100))] : []),
     ];
     const squad = { ...group(SQUAD), position: east(at), status: "moving" as const };
     const resources = { manpower: 0 };
-    w.hosts.stavka.send(full(state.game, { groups: [squad], contacts, resources }));
+    const bases =
+      action.threat === "unseen"
+        ? { [HQ.id]: { status: "contested", capturable: undefined } as const }
+        : {};
+    w.hosts.stavka.send(report(state.game, { groups: [squad], contacts, resources }, bases));
   },
   reply(w, sent, reply) {
     const answer = reply as { status: number; body: unknown };
@@ -82,9 +89,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     const free = now.squad !== "far" && !now.fights;
     const home = defends(order) && baseOf(order) === HQ.id;
     assert(
-      now.threat && free ? home : attacks(order),
+      now.threat !== "none" && free ? home : attacks(order),
       "a-squad-is-called-home-when-it-can-come",
-      `the squad is ${METRES[now.squad]} m away, ${now.fights ? "in contact with another enemy" : "free"}, and home is ${now.threat ? "" : "not "}threatened; its order is ${order.order.command.type} at ${String(baseOf(order))}`,
+      `the squad is ${METRES[now.squad]} m away, ${now.fights ? "in contact with another enemy" : "free"}, and the enemy at home is ${now.threat}; its order is ${order.order.command.type} at ${String(baseOf(order))}`,
     );
   },
 });

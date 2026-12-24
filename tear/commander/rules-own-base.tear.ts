@@ -1,12 +1,12 @@
 // Pass 1. A base of the side's own with an enemy in it reads `contested`, "and
 // is still held: it is the contested base that does not say `capturable`"
 // (`PRODUCT.md` section 5.3). On Arland a patrol walked through the side's own
-// headquarters for 73 seconds, and the rules sent a squad to "take" it. Each
-// report is of squads the Commander never saw, so none has an order, or of those
-// that hold the headquarters while a player takes the airport. In some the side
-// can pay for one more, which appears where no enemy is. `rules-choice` has the
-// contested base of another owner, which is a target.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+// headquarters for 73 seconds, and the rules sent a squad to "take" it (issue
+// 426). Each report is of squads the Commander never saw, so none has an order,
+// or of those that hold the headquarters while a player takes the airport. In
+// some the side can pay for one more, which appears where no enemy is.
+// `rules-choice` has the contested base of another owner, which is a target.
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, OBJECTIVES, type Receipt } from "../support/wire.ts";
@@ -15,7 +15,6 @@ import { acknowledged, type Game, newGame } from "./game.ts";
 import { attacks, type Base, baseOf, type Bases, defends, report, standing } from "./standing.ts";
 
 const [HQ, AIRPORT, FARM] = OBJECTIVES;
-const ISSUE = "https://github.com/Reidond/stavka/issues/426";
 
 /** The addon says `capturable` only of a base the side does not hold; the farm always carries it. */
 const HELD = { status: "friendly", capture_progress: 1 } as const;
@@ -133,9 +132,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     const guarded = orders.filter(defends).map(baseOf);
     const ours: Base[] = [HQ.id, ...(now.airport === "ours" ? [AIRPORT.id] : [])];
     const says = `${now.squads} ${now.stay ? "squads that were at the headquarters" : "new squads"}, airport ${now.airport}, an enemy ${now.seen ? "seen" : "not seen"} at ${now.patrol ?? "no base"}: ${attacked.join(", ") || "none"} attacked, ${guarded.join(", ") || "none"} held`;
-    if (attacked.some((id) => id !== null && id === now.patrol)) {
-      knownBug("the-rules-take-their-own-contested-base", { issue: ISSUE });
-    }
     assert(
       attacked.every((id) => id !== null && !ours.includes(id)),
       "no-base-of-its-own-is-attacked",
