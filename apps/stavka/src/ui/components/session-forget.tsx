@@ -48,18 +48,15 @@ export function ForgetSession(props: { readonly summary: SessionSummary }) {
         onOpenChange={setOpen}
         title={dialog.title}
         description={dialog.description}
-        actions={
-          <>
-            <Button onClick={() => setOpen(false)}>Cancel</Button>
-            <Button
-              variant="danger-solid"
-              loading={forget.pending}
-              disabled={forget.pending}
-              onClick={() => void forget.run(null)}
-            >
-              {dialog.action}
-            </Button>
-          </>
+        pending={forget.pending}
+        action={
+          <Button
+            variant="danger-solid"
+            loading={forget.pending}
+            onClick={() => void forget.run(null)}
+          >
+            {dialog.action}
+          </Button>
         }
       >
         {forget.error === undefined ? null : (

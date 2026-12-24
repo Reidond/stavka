@@ -371,22 +371,20 @@ export function SessionControls(props: {
         onOpenChange={setOpen}
         title={granting.title}
         description={granting.lead}
-        actions={
-          <>
-            <Button onClick={() => setOpen(false)}>Cancel</Button>
-            <Button
-              variant="primary"
-              loading={grant.pending}
-              disabled={parsedBudget === undefined || parsedMinutes === undefined || grant.pending}
-              onClick={() => {
-                if (parsedBudget !== undefined && parsedMinutes !== undefined) {
-                  void grant.run({ budget: parsedBudget, minutes: parsedMinutes });
-                }
-              }}
-            >
-              {grantActionLabel(asked, later)}
-            </Button>
-          </>
+        pending={grant.pending}
+        action={
+          <Button
+            variant="primary"
+            loading={grant.pending}
+            disabled={parsedBudget === undefined || parsedMinutes === undefined}
+            onClick={() => {
+              if (parsedBudget !== undefined && parsedMinutes !== undefined) {
+                void grant.run({ budget: parsedBudget, minutes: parsedMinutes });
+              }
+            }}
+          >
+            {grantActionLabel(asked, later)}
+          </Button>
         }
       >
         <Segmented label="Covers" value={reach} options={GRANT_REACH} onChange={setReach} />
@@ -485,18 +483,11 @@ export function EndMission(props: {
           asked,
           now,
         )}
-        actions={
-          <>
-            <Button onClick={() => setOpen(false)}>Cancel</Button>
-            <Button
-              variant="danger-solid"
-              loading={end.pending}
-              disabled={end.pending}
-              onClick={() => void end.run(null)}
-            >
-              End mission and write the debrief
-            </Button>
-          </>
+        pending={end.pending}
+        action={
+          <Button variant="danger-solid" loading={end.pending} onClick={() => void end.run(null)}>
+            End mission and write the debrief
+          </Button>
         }
       >
         <Banner

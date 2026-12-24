@@ -33,6 +33,11 @@ mission restarts while the dialog is open the Commander refuses them (`STALE_EPO
 mission is not touched. A revoke and a mode switch name no epoch. `Switch to AI` waits for a grant that still has time and budget. An ended
 squad session has no actions; an ended native seat keeps its grant for the debrief.
 
+The dialogs of `Grant AI`, `End mission`, `Forget session` and `Stop all AI` stay open until their
+write has an answer, and say it when it failed. While the write is under way neither `Cancel` nor
+Escape nor a press outside closes them (`Modal` in `src/ui/kit/overlay.tsx`): that would not call the
+write back. It ends after 30 s at the latest, by the time limit of every write.
+
 The grant dialog asks what the grant covers: `This mission only`, chosen each time it opens, or
 `Later missions too`, with one budget and one expiry for all of them. Under the grant the page says
 which it is, the missions covered so far with the requests of each, and, when the grant did not reach

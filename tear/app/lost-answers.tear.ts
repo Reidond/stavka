@@ -12,6 +12,10 @@
 //   longer blocks its controls.
 // - lost-is-not-failed: the page then says that the change may still have been
 //   made, and nowhere that it was not.
+// - a-write-keeps-its-dialog: the dialog that sent a write is still there when
+//   the owner tried to leave it while the write was under way: the write goes
+//   on, and its failure is said nowhere else.
+// - then-it-closes: once the write was given up, the dialog closes as ever.
 // - alerts-hold-still: over a wait with the link cut the page's alerts change
 //   only as the failure itself does, not every second.
 // - cut-is-told: the View cell then says DISCONNECTED, does not call the last
@@ -21,11 +25,15 @@ import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, ownerTabHost, type Snap } from "../support/owner-tab.ts";
 
-type Write = "revoke" | "renew";
+type Write = "revoke" | "renew" | "end" | "forget" | "stop";
+
+/** How the owner tries to leave a dialog. */
+type Leave = "Cancel" | "Escape";
 
 type Act =
   | { readonly op: "start" }
-  | { readonly op: "write"; readonly write: Write }
+  /** `leave`: and tries to leave its dialog at once. */
+  | { readonly op: "write"; readonly write: Write; readonly leave?: Leave }
   /** From now on writes get no answer: they hang, or their connection breaks. */
   | { readonly op: "lose-writes"; readonly how: "hold" | "refuse" }
   | { readonly op: "cut" }
@@ -63,7 +71,16 @@ const mostOf = (text: string | undefined): number | null => {
 const BUTTONS: Readonly<Record<Write, readonly [open: string, confirm: string]>> = {
   revoke: ["Revoke AI", "Revoke AI"],
   renew: ["Renew grant", "Grant"],
+  end: ["End mission", "End mission and write the debrief"],
+  forget: ["Forget session", "Forget session"],
+  stop: ["Stop all AI", "Stop all AI"],
 };
+
+/** The dialog of a revoke closes before it is sent: the page says what came of it. */
+const inDialog = (write: Write): boolean => write !== "revoke";
+
+/** What a dialog calls its write when the Commander refused it. */
+const NOT_DONE = /was not (saved|made|done|ended|forgotten|stopped)/;
 
 /** The page must have given up on the write: soon when its connection broke, else after the limit. */
 const givenUp = ({ link, lost }: State): boolean =>
@@ -93,9 +110,19 @@ export default test<Act, State, { page: typeof page }>({
         choice<Act>({ op: "cut" }),
       ];
     }
+    // The top bar offers "Stop all AI" once it has read of the grant.
+    const offered = (write: Write): boolean => snap.look.controls.includes(BUTTONS[write][0]);
     return [
-      choice<Act>({ op: "write", write: "revoke" }),
-      choice<Act>({ op: "write", write: "renew" }),
+      ...(offered("revoke") ? [choice<Act>({ op: "write", write: "revoke" }, 2)] : []),
+      ...(["renew", "end", "stop", "forget"] as const)
+        .filter((write) => write === "forget" || offered(write))
+        .flatMap((write) =>
+          link === "refuse"
+            ? [choice<Act>({ op: "write", write })]
+            : (["Cancel", "Escape"] as const).map((leave) =>
+                choice<Act>({ op: "write", write, leave }),
+              ),
+        ),
     ];
   },
   act(w, action) {
@@ -115,15 +142,28 @@ export default test<Act, State, { page: typeof page }>({
         state.link = "cut";
         return send({ as: "fault", requests: "all", link: "refuse" });
       case "heal":
-        // The dialog of a renewal stays open over its failure.
-        if (state.lost?.write === "renew") send({ as: "press", name: "Cancel" });
+        // Its dialog stays open over its failure.
+        if (state.lost !== null && inDialog(state.lost.write)) {
+          send({ as: "press", name: "Cancel" });
+        }
         state.link = "up";
         state.lost = null;
         return send({ as: "fault", requests: "all", link: "up" });
-      case "write":
+      case "write": {
+        const [open, confirm] = BUTTONS[action.write];
+        // A session can be forgotten once its game is not connected.
+        const { summary } = w.snapshots.page as Snap;
+        if (action.write === "forget" && summary?.mission_ended === false) {
+          send({ as: "mission-ends" });
+        }
+        // After a write that was given up its dialog is still open, and sends it again.
+        if (state.lost === null || !inDialog(action.write)) send({ as: "press", name: open });
+        send({ as: "press", name: confirm });
         state.lost = { write: action.write, ms: 0 };
-        for (const name of BUTTONS[action.write]) send({ as: "press", name });
+        if (action.leave === "Cancel") send({ as: "press", name: "Cancel" });
+        if (action.leave === "Escape") send({ as: "keys", to: [confirm], keys: ["Escape"] });
         return;
+      }
       case "wait":
         if (state.lost !== null) {
           state.lost = { write: state.lost.write, ms: state.lost.ms + WAIT_MS };
@@ -152,6 +192,16 @@ export default test<Act, State, { page: typeof page }>({
         `every request was refused for ${state.waitedCut / 1000} s, and the page says "${view}"`,
       );
     }
+    if (state.lost !== null && inDialog(state.lost.write)) {
+      assert(
+        look.dialog !== null,
+        "a-write-keeps-its-dialog",
+        `the owner tried to leave the dialog of a ${state.lost.write} without an answer, and it closed; the page says: ${look.text}`,
+      );
+    }
+    if (state.link === "up") {
+      assert(look.dialog === null, "then-it-closes", `still open: ${look.dialog?.text}`);
+    }
     if (state.lost !== null && givenUp(state)) {
       const { write, ms } = state.lost;
       assert(
@@ -161,9 +211,9 @@ export default test<Act, State, { page: typeof page }>({
       );
       const said = look.dialog?.text ?? look.text;
       assert(
-        said.includes("may still have been made") && !/was not (saved|made|done)/.test(said),
+        said.includes("may still have been made") && !NOT_DONE.test(said),
         "lost-is-not-failed",
-        `after a ${write} without an answer the page says "${/[^.]*(was not (saved|made|done)|did not complete|No answer).*/.exec(said)?.[0].slice(0, 300) ?? "nothing"}"`,
+        `after a ${write} without an answer the page says "${/[^.]*(was not (saved|ended|forgotten|stopped)|did not complete|No answer).*/.exec(said)?.[0].slice(0, 300) ?? "nothing"}"`,
       );
     }
   },

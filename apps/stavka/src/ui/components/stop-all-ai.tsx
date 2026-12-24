@@ -92,23 +92,20 @@ export function StopAllAi(props: { readonly sessions: Polled<SessionList>; reado
         onOpenChange={setOpen}
         title={result === null ? STOP_ALL_AI.title : STOP_ALL_AI.action}
         description={result === null ? <Lines lines={STOP_ALL_AI.description} /> : STOPPED_NEXT}
-        actions={
-          <>
-            {again ? (
-              <Button onClick={() => setOpen(false)}>{result === null ? "Cancel" : "Close"}</Button>
-            ) : null}
-            {/* One button throughout, so that the keyboard's focus stays on it. */}
-            <Button
-              variant={again ? "danger-solid" : "default"}
-              loading={stop.pending}
-              onClick={() => {
-                if (again) void stop.run(null);
-                else setOpen(false);
-              }}
-            >
-              {!again ? "Close" : result === null ? STOP_ALL_AI.action : "Try again"}
-            </Button>
-          </>
+        pending={stop.pending}
+        leave={!again ? null : result === null ? "Cancel" : "Close"}
+        action={
+          // One button throughout, so that the keyboard's focus stays on it.
+          <Button
+            variant={again ? "danger-solid" : "default"}
+            loading={stop.pending}
+            onClick={() => {
+              if (again) void stop.run(null);
+              else setOpen(false);
+            }}
+          >
+            {!again ? "Close" : result === null ? STOP_ALL_AI.action : "Try again"}
+          </Button>
         }
       >
         {stop.error === undefined ? null : (
