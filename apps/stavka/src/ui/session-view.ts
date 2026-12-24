@@ -1398,6 +1398,14 @@ export const debriefWriterText = (
 };
 
 /**
+ * Before the offer to rewrite a debrief that a model wrote. The Commander
+ * offers it (`rewritable`) for one kind only: an interim text of a match that
+ * is over and went on after it was written.
+ */
+export const REWRITE_INTERIM_TEXT =
+  "The match went on after this interim debrief was written; a rewrite is of the whole match.";
+
+/**
  * What the owner authorizes by having the model write or rewrite a debrief. A
  * call that a limit answered (the tier's spend cap, the provider's rate or
  * usage limit) or that the Commander lost in a restart leaves the offer

@@ -50,6 +50,7 @@ import {
   playerHold,
   playersText,
   revokeDialog,
+  REWRITE_INTERIM_TEXT,
   REWRITE_TEXT,
   rewriteAtCapText,
   rulesDialog,
@@ -821,8 +822,8 @@ const debriefText = (debrief: Debrief, match?: number): string => {
   const { status, markdown, mission_epoch: epoch = match } = debrief;
   const atCap = rewriteAtCapText(debrief, serverNow());
   const rewrite = (word: "write" | "rewrite"): string | null =>
-    debrief.model === null && debrief.rewritable === true
-      ? `The model can ${word} it once: \`stavka session rewrite${epoch === undefined ? "" : ` --epoch ${epoch}`}\`. ${REWRITE_TEXT}${atCap === null ? "" : ` ${atCap}`}`
+    debrief.rewritable === true
+      ? `${debrief.model === null ? "" : `${REWRITE_INTERIM_TEXT} `}The model can ${word} it once: \`stavka session rewrite${epoch === undefined ? "" : ` --epoch ${epoch}`}\`. ${REWRITE_TEXT}${atCap === null ? "" : ` ${atCap}`}`
       : null;
   if ((status === "ready" || status === "failed") && markdown !== null) {
     const cause = debriefCauseText(debrief, match !== undefined);

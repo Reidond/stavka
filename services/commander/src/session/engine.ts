@@ -945,6 +945,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           alarm_at_ms: null,
         };
         state.tactical = { ...state.tactical, untriaged: [] };
+        holdEnd(state);
       }
       return yield* startDebrief(state, "mission_ended");
     });
@@ -959,6 +960,22 @@ export const makeSessionEngine = Effect.gen(function* () {
   /** Lines of a log in the contract's terms. */
   const shownNotes = (notes: Meta["notes"]): ReadonlyArray<SessionNote> =>
     notes.map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }));
+
+  /**
+   * Holds the world and the clock as they are when the mission first ends in
+   * this epoch. Ticks that come afterwards still move the owner's map, not
+   * what a debrief of this match is written from.
+   */
+  const holdEnd = (state: State): void => {
+    if (state.tactical.at_end !== undefined) return;
+    state.tactical = {
+      ...state.tactical,
+      at_end: {
+        world: { ...state.world, contacts: [] },
+        last_tick_at_ms: state.meta.last_tick_at_ms,
+      },
+    };
+  };
 
   /** The running match, as it is kept when the next one begins. */
   const matchOf = (state: State, unanswered: ReadonlyArray<string> = []): MatchOnRecord => {
@@ -980,7 +997,10 @@ export const makeSessionEngine = Effect.gen(function* () {
         doctrine: meta.doctrine,
         ...(isHq(meta) ? { hq_mode: true } : {}),
         next_decision: meta.next_decision,
-        world: { ...world, contacts: [] },
+        // The game may have gone on after the end: the debrief is of the end.
+        ...(tactical.at_end === undefined
+          ? { world: { ...world, contacts: [] } }
+          : tactical.at_end),
         ends_reported: tactical.ended_tasks !== undefined,
         unanswered,
       },
@@ -3609,6 +3629,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       note(state, `disconnected: ${body.reason}`);
       // The schema admits an outcome only on a `mission_ended` disconnect.
       if (ended) {
+        holdEnd(state);
         adoptOutcome(state, body.outcome, "disconnect");
         yield* closeOrders(state);
       }
@@ -4041,17 +4062,29 @@ export const makeSessionEngine = Effect.gen(function* () {
    * Why the owner cannot have a model write this debrief: only once, where no
    * model's words are, of a match that is over and still on record.
    */
+  /**
+   * An interim debrief of a match that is over and went on after that text
+   * was started: it is not of the whole match, whoever wrote it.
+   */
+  const outlived = ({ meta }: State, doc: DebriefDoc, match: KeptMatch): boolean =>
+    INTERIM_DEBRIEF.has(doc.cause) &&
+    doc.mission_epoch !== meta.mission_epoch &&
+    (match.last_tick_at_ms ?? 0) > doc.started_at_ms;
+
   const notRewritable = (
-    { meta }: State,
+    state: State,
     doc: DebriefDoc | null,
     match: KeptMatch | null,
   ): string | null => {
+    const { meta } = state;
     if (match === null) return "no match of this mission epoch is on record";
     if (doc === null && match.mission_epoch === meta.mission_epoch) {
       return "this mission epoch has no debrief yet";
     }
     if (doc?.status === "writing") return "the debrief is being written";
-    if (doc !== null && doc.model !== null) return "the debrief was written by a model";
+    if (doc !== null && doc.model !== null && !outlived(state, doc, match)) {
+      return "the debrief was written by a model";
+    }
     if (doc?.mission_epoch === meta.mission_epoch && INTERIM_DEBRIEF.has(doc.cause)) {
       return "the debrief is interim; ending the mission writes the final one";
     }
@@ -4176,7 +4209,10 @@ export const makeSessionEngine = Effect.gen(function* () {
         rewrite: true,
       };
       const writing: DebriefDoc = {
-        ...(doc ?? { mission_epoch: epoch, model: null, written_at_ms: null }),
+        ...(doc ?? { mission_epoch: epoch, written_at_ms: null }),
+        // A model's words are only in an interim text the match outlived, and
+        // the log of the whole match takes their place below.
+        model: null,
         status: "writing",
         // An interim text ends where the game went away; the match may have gone on.
         markdown:
@@ -4214,6 +4250,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           alarm_at_ms: null,
         };
         state.tactical = { ...state.tactical, untriaged: [] };
+        holdEnd(state);
         note(
           state,
           `mission ended by ${request.ended_by}: nothing more is decided in epoch ${epoch}`,

@@ -90,14 +90,14 @@ export const refusal = () =>
 export const outage = () =>
   reply.json(500, { success: false, errors: [{ code: 7000, message: "Internal error" }] });
 
-const providerError = (type: string, message: string) => ({ type: "error", error: { type, message } });
+const providerError = (type: string, message: string) => ({
+  type: "error",
+  error: { type, message },
+});
 
 /** The provider's own limits: too many requests, and an account with no balance left. */
 export const rateLimit = () =>
-  reply.json(
-    429,
-    providerError("rate_limit_error", "This request would exceed your rate limit."),
-  );
+  reply.json(429, providerError("rate_limit_error", "This request would exceed your rate limit."));
 export const noBalance = () =>
   reply.json(
     402,

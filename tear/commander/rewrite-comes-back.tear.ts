@@ -41,7 +41,13 @@ const ANSWERS = {
 type How = keyof typeof ANSWERS;
 
 const LIMITS: ReadonlySet<How> = new Set<How>(["rate", "balance"]);
-const WEIGHT: Readonly<Record<How, number>> = { debrief: 1, prose: 1, outage: 1, rate: 2, balance: 2 };
+const WEIGHT: Readonly<Record<How, number>> = {
+  debrief: 1,
+  prose: 1,
+  outage: 1,
+  rate: 2,
+  balance: 2,
+};
 
 type Act =
   | { readonly op: "tick" | "end" | "rewrite" | "evict" | "later" | "load" }
