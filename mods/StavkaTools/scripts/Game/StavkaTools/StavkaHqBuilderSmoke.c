@@ -4,7 +4,7 @@
 //   [-stavkaSmokeMinutes N]   (default 40; the wall on world time)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent), best with
 // `-stavkaReportStart US_5370_11064,USSR_2740_4040`. No network, credentials,
-// model or players; about twenty minutes, most of it one real build.
+// model or players; about seven minutes, most of it one real build.
 //
 // The seat is a real bridge (StavkaRuntime); only its transport is the acceptance
 // fixture. It selects one Establish option, and a truck, its crew and the build are

@@ -647,7 +647,7 @@ second under a limit of 4), so none stays that way.
 ## The squad that built a base
 
 `-stavkaSmoke 1 -stavkaSmokeHqBuilder 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqBuilderSmoke.c` on Conflict HQ Commander, about twenty minutes, with no
+`StavkaHqBuilderSmoke.c` on Conflict HQ Commander, about seven minutes, with no
 player; start it with `-stavkaReportStart US_5370_11064,USSR_2740_4040`. The fixture
 selects one Establish option, and the seat builds that base for real. A base that is
 no control point has a Seize task meanwhile. It checks that:
