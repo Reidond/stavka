@@ -138,7 +138,13 @@ export default test<Act, State, { stavka: typeof stack }>({
         method: "PUT",
         path: "{session}/grant",
         faction,
-        body: { mission_epoch: EPOCH, request_budget: 2, expires_in_ms: 600_000 },
+        // An ended mission alone is granted nothing (`grant-evening`).
+        body: {
+          mission_epoch: EPOCH,
+          request_budget: 2,
+          expires_in_ms: 600_000,
+          later_missions: true,
+        },
       });
       return;
     }

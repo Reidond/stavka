@@ -134,7 +134,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (detail === null || state.game.acked === null) return;
     const { open, taken } = choicesShown(detail);
     for (const { call, shown } of seatCalls(w.calls)) {
-      if (sequence(call.id) <= state.epochAt) continue;
+      // One from before the owner switched the general off is void, and the next does not wait for it.
+      if (sequence(call.id) <= Math.max(state.offAt, state.epochAt)) continue;
       assert(
         open.length === 0,
         "one-choice-at-a-time",
