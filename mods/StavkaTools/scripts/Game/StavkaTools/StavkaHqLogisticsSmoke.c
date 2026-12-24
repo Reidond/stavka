@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|near|watched|looked]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -103,6 +103,28 @@
 //   dead     FORCED: the whole crew is killed at the wheel. The next delivery
 //            must get the same truck, with the dead still in its seats, and a
 //            new crew must drive it. The run ends there.
+//   near     FORCED: before Stavka has control a soldier who counts as a
+//            living player (StavkaHqStandIn.c) stands 5 m from the engineer
+//            truck. That must hold nothing back; his getting in, his sitting
+//            in it and supplies leaving its box with him beside it must, the
+//            last for a minute. He stays beside it, and the delivery must
+//            take that truck all the same. The run ends there.
+//   watched  FORCED: the same soldier is put round the truck and the product
+//            asked each time whether it would turn the truck or change its
+//            place: not with him 60 m off and the truck in clear view before
+//            him (he faces it from eight sides), nor with him 20 m off; but
+//            with something between, with his back to it, from 150 m, and at
+//            60 m once a drive from there has failed. Then he stands 60 m off
+//            with his back to it, and nothing may be held back for a player
+//            until the truck has driven off. The run ends there.
+//   looked   FORCED: the same table, but then he goes on looking at the truck
+//            from 60 m. It may be neither turned nor put elsewhere, and the
+//            first delivery takes it as it stands. If that one ends stuck
+//            within 20 m, the truck must change places before the next
+//            delivery though he still looks, and that delivery, its turn not
+//            held back either, must drive it off. A first delivery that gets
+//            away leaves the case unproven.
+//            The run ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -143,6 +165,7 @@ class StavkaHqLogisticsSmoke
   string squadId;
   ref array<IEntity> starters = {};
   ref StavkaHqBerthCheck berths = new StavkaHqBerthCheck();
+  ref StavkaHqStandIn standIn;
   // Activity seen while moving, until it is seen on the wire.
   string movingJson;
   float movingAt;
@@ -253,7 +276,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "near" || named == "watched" || named == "looked")) caseName = named;
     if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
@@ -368,6 +391,7 @@ class StavkaHqLogisticsSmoke
       else if (caseName == "income" || caseName == "gift") LoadStep(now);
       else if (caseName == "broken") BrokenStep(now);
       else if (caseName == "dead") DeadStep(now);
+      else if (caseName == "looked") LookedStep(now);
       else ReleaseStep(now);
       return;
     }
@@ -381,9 +405,28 @@ class StavkaHqLogisticsSmoke
       Holds(StavkaHqConstructionChecks.NotAsked(other), other + ": a faction that never negotiated hq_construction is not asked");
       Starters();
       berths.Remember(starters);
-      wire.mode = "llm";
-      wire.reportOutcome = true;
-      Enter("control", now);
+      if (caseName == "near" || caseName == "watched" || caseName == "looked")
+      {
+        Vehicle engineer = StavkaHqLogistics.StavkaTruck(engine);
+        if (!CaseCheck(engineer != null, "the faction has a free engineer truck before the case begins")) { Finish("case " + caseName + ": no truck"); return; }
+        caseTruck = engineer;
+        lookedFrom = engineer.GetOrigin();
+        standIn = new StavkaHqStandIn(this, engineer);
+        Enter("standin", now);
+        return;
+      }
+      Grant(now);
+      return;
+    }
+
+    if (phase == "standin")
+    {
+      if (!standIn.Step(now))
+      {
+        Late(now, STANDIN_SECONDS, "case " + caseName + ": the stand-in's table is through");
+        return;
+      }
+      Grant(now);
       return;
     }
 
@@ -450,6 +493,13 @@ class StavkaHqLogisticsSmoke
       FinishBuilding(now);
       return;
     }
+    // looked: the delivery that took the truck as it stood has ended.
+    if (caseName == "looked" && build.done && !build.truck && (phase == "lease" || phase == "moving"))
+    {
+      caseTriggered = true;
+      caseAt = now;
+      return;
+    }
     if (build.done && phase != "built")
     {
       Check(false, engine + ": " + taskId + " stays open until it is built", "finished in phase " + phase + ": " + build.doneWhy + " (" + build.doneDetail + "), blocked " + build.blocked);
@@ -505,6 +555,7 @@ class StavkaHqLogisticsSmoke
       if (caseName == "far" && FarStep(build, now)) return;
       if (caseName == "broken" && BrokenTrigger(now)) return;
       if (caseName == "dead" && DeadTrigger(now)) return;
+      if ((caseName == "near" || caseName == "watched") && StandInEnd(now)) return;
       if (!build.truck)
       {
         Late(now, MOVING_SECONDS, engine + ": the truck reaches the site and construction takes it");
@@ -519,6 +570,13 @@ class StavkaHqLogisticsSmoke
       }
       if (!wireChecked && !movingJson.IsEmpty()) Check(false, engine + ": the moving activity reached the wire", movingJson);
       Check(starters.Contains(build.truck), engine + ": the truck construction took is a starting vehicle the game gave this HQ");
+      if (caseName == "looked")
+      {
+        CaseCheck(StavkaHqLogistics.s_StavkaHeld > 0 && berths.Changes() == 0, "while he looks at it the truck is neither turned nor put elsewhere", StavkaHqLogistics.s_StavkaHeld.ToString() + " times held back: " + StavkaHqLogistics.s_StavkaHeldFor);
+        Unproven("case looked: after a failed drive the truck changes places though a player looks at it", "the truck drove out of its place as it stood");
+        Finish("case looked: no failed drive");
+        return;
+      }
       if (round == 1)
       {
         firstTruck = build.truck;
@@ -639,6 +697,16 @@ class StavkaHqLogisticsSmoke
   static const float STAYS_SECONDS = 90;
   // far: from the squad's place far away until it drives.
   static const float FAR_SECONDS = 900;
+
+  // near and watched: the stand-in's table before control.
+  static const float STANDIN_SECONDS = 150;
+
+  void Grant(float now)
+  {
+    wire.mode = "llm";
+    wire.reportOutcome = true;
+    Enter("control", now);
+  }
 
   bool CaseCheck(bool condition, string label, string detail = "")
   {
@@ -1173,6 +1241,134 @@ class StavkaHqLogisticsSmoke
     Gearbox(1);
     brokenRepaired = true;
     caseAt = now;
+  }
+
+  // near: the delivery has the truck he stands beside. watched: the truck has
+  // driven off, and nothing was held back for him. The run ends there.
+  bool StandInEnd(float now)
+  {
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    if (!StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held) || !vehicle) return false;
+    if (caseName == "near")
+    {
+      float beside = standIn.Metres();
+      CaseCheck(vehicle == caseTruck && beside >= 0 && beside <= StavkaHqLogistics.PLAYER_METRES, "the delivery takes the truck he still stands beside", Math.Round(beside).ToString() + " m from it, stage " + stage);
+    }
+    else
+    {
+      if (!caseTruck || vector.DistanceXZ(caseTruck.GetOrigin(), lookedFrom) <= DROVE_METRES) return false;
+      CaseCheck(vehicle == caseTruck && StavkaHqLogistics.s_StavkaHeld == 0, "with a living player 60 m off who looks away, the truck drives off and nothing was held back for a player", StavkaHqLogistics.s_StavkaHeld.ToString() + " times: " + StavkaHqLogistics.s_StavkaHeldFor + "; changes of place " + berths.Changes().ToString());
+    }
+    caseClosed = true;
+    Finish("case " + caseName);
+    return true;
+  }
+
+  // looked: where the truck stood before control and where it changed to, what
+  // the stand-in held back a second ago, and the delivery after the change.
+  static const float DROVE_METRES = 50;
+  vector lookedFrom;
+  vector lookedTo;
+  int lookedEnds;
+  float lookedChangedAt = -1;
+  string lookedSaid;
+  string lookedSecond;
+  int lookedHeld;
+
+  void LookedStep(float now)
+  {
+    if (!caseTruck || !bridge || !bridge.hq) { caseClosed = true; CaseCheck(false, "the truck and the seat stay"); Finish("case looked"); return; }
+    string label = "after a failed drive the truck changes places though a player looks at it";
+    if (lookedEnds == 0)
+    {
+      lookedEnds = 1;
+      caseEndedAt = now;
+      StavkaHqBuild ended = StavkaHqConstructionChecks.Build(engine, taskId);
+      string how = "gone";
+      if (ended) how = ended.doneWhy + " (" + ended.doneDetail + ")";
+      float off = vector.DistanceXZ(caseTruck.GetOrigin(), lookedFrom);
+      Print("[StavkaHqLogisticsSmoke] case looked: " + taskId + " ended " + how + " with the truck " + off.ToString() + " m from its place.", LogLevel.NORMAL);
+      CaseCheck(StavkaHqLogistics.s_StavkaHeld > 0 && berths.Changes() == 0, "while he looks at it the truck is neither turned nor put elsewhere", StavkaHqLogistics.s_StavkaHeld.ToString() + " times held back: " + StavkaHqLogistics.s_StavkaHeldFor);
+      if (off > StavkaHqLogistics.STUCK_METRES || !StavkaHqLogistics.StavkaFailed(caseTruck))
+      {
+        caseClosed = true;
+        Unproven("case looked: " + label, "the first delivery ended " + how + ", not stuck within " + StavkaHqLogistics.STUCK_METRES.ToString() + " m of the truck's place");
+        Finish("case looked: no failed drive");
+      }
+      return;
+    }
+    if (lookedChangedAt < 0 && berths.Changes() > 0)
+    {
+      lookedChangedAt = now;
+      lookedTo = caseTruck.GetOrigin();
+      string after = Math.Round(now - caseEndedAt).ToString() + " s after that delivery ended, to " + lookedTo.ToString();
+      if (lookedSaid == StavkaHqStandIn.LOOK_SAID) CaseCheck(lookedSecond == "", label + ", before the next delivery", after);
+      else Unproven("case looked: " + label, "a second before it he held nothing back: \"" + lookedSaid + "\"");
+    }
+    if (lookedChangedAt < 0) lookedSaid = StavkaHqLogistics.StavkaSeen(caseTruck, false);
+    StavkaHqBuild open = Open();
+    if (!open)
+    {
+      if (lookedSecond != "")
+      {
+        caseClosed = true;
+        StavkaHqBuild second = StavkaHqConstructionChecks.Build(engine, lookedSecond);
+        string ended2 = "gone";
+        if (second) ended2 = second.doneWhy + " (" + second.doneDetail + ")";
+        CaseCheck(false, "the next delivery drives the truck off", lookedSecond + " ended " + ended2);
+        Finish("case looked");
+        return;
+      }
+      StavkaHqOption option = Establish(bridge.hq);
+      if (option && caseNext != option.id)
+      {
+        caseNext = option.id;
+        wire.Queue("hq-logistics-smoke-" + engine + "-looked", option.id, bridge.hq.revision);
+        return;
+      }
+      if (caseNext == "" && now - caseEndedAt > QUIET_SECONDS + OFFERED_SECONDS)
+      {
+        caseClosed = true;
+        CaseCheck(false, "another Establish is offered after the failed drive", Math.Round(now - caseEndedAt).ToString() + " s");
+        Finish("case looked");
+      }
+      return;
+    }
+    if (lookedSecond == "")
+    {
+      lookedSecond = open.taskId;
+      taskId = open.taskId;
+      caseAt = now;
+      lookedHeld = StavkaHqLogistics.s_StavkaHeld;
+      if (lookedChangedAt < 0)
+      {
+        caseClosed = true;
+        CaseCheck(false, label + ", before the next delivery", "he holds back: \"" + lookedSaid + "\", after it failed: \"" + StavkaHqLogistics.StavkaSeen(caseTruck, true) + "\"");
+        Finish("case looked");
+      }
+      return;
+    }
+    float away = vector.DistanceXZ(caseTruck.GetOrigin(), lookedTo);
+    if (away > DROVE_METRES)
+    {
+      caseClosed = true;
+      CaseCheck(true, "the next delivery drives the truck off", Math.Round(away).ToString() + " m from the place it changed to, " + Math.Round(now - caseAt).ToString() + " s into " + lookedSecond);
+      int held = StavkaHqLogistics.s_StavkaHeld - lookedHeld;
+      CaseCheck(held == 0, "nor is its turn at the new place held back for his look", held.ToString() + " times: " + StavkaHqLogistics.s_StavkaHeldFor);
+      Finish("case looked");
+      return;
+    }
+    if (now - caseAt > MOVING_SECONDS)
+    {
+      caseClosed = true;
+      CaseCheck(false, "the next delivery drives the truck off", Math.Round(away).ToString() + " m after " + Math.Round(now - caseAt).ToString() + " s");
+      Finish("case looked");
+    }
   }
 
   // One charge of the catalog price, the one it had when the case began.
@@ -1804,7 +2000,10 @@ class StavkaHqLogisticsSmoke
       if (caseName == "release" && planned.Contains("full release")) continue;
       Unproven(planned, "not run in this pass");
     }
-    if (caseName != "" && !caseTriggered && !CaseUnprovenListed()) Unproven("case " + caseName + ": not triggered", "the run ended before the case's trigger held: " + why);
+    // near and watched have the stand-in's table and their own end (StandInEnd).
+    bool table = standIn && caseName != "looked";
+    if (table && !caseClosed) Unproven("case " + caseName + ": the delivery takes the truck and it drives off", "the run ended first: " + why);
+    if (caseName != "" && !caseTriggered && !table && !CaseUnprovenListed()) Unproven("case " + caseName + ": not triggered", "the run ended before the case's trigger held: " + why);
     if (round == 2 && !reloadChecked && !taskId.IsEmpty()) Reload(true);
     BoardIdleObserve();
     if (idleSeen == 0) Unproven("a recovery boarding try after a stock STUCK ending early on idle evidence", "not observed in this run");
