@@ -2,11 +2,14 @@
 // log, ids and names the game sent, what a model answered. A terminal obeys
 // the control characters in such text (an escape sequence retitles the window,
 // clears the screen, writes the clipboard, or rewrites lines already shown), so
-// none may reach it (`apps/cli/README.md`, "Output and exit codes").
+// none may reach it (`apps/cli/README.md`, "Output and exit codes"). Nor may a
+// character that turns the direction of the text after it: the line would read
+// in another order than it has. A name in a right-to-left script needs none.
 //
 // - no-control-characters: nothing `stavka` prints holds a control character
-//   other than the line feed and the tab, as text or with `--json`.
-// - text-still-shown: the words around a control character are printed.
+//   other than the line feed and the tab, nor one that turns the direction, as
+//   text or with `--json`.
+// - text-still-shown: the words around such a character are printed, in any script.
 // - json-as-answered: with `--json` the text parses back to exactly what the
 //   origin answered.
 import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
@@ -23,6 +26,13 @@ const BEL = "\u0007";
 /** The 8-bit control sequence introducer, and the delete character: both pass the game's text rules. */
 const CSI = "\u009b";
 const DEL = "\u007f";
+/** The right-to-left override, the isolate and their ends. */
+const RLO = "\u202e";
+const PDF = "\u202c";
+const RLI = "\u2067";
+const PDI = "\u2069";
+/** "South", in Hebrew letters: from right to left by themselves. */
+const SOUTH = "\u05d3\u05e8\u05d5\u05dd";
 
 interface Case {
   readonly args: ReadonlyArray<string>;
@@ -46,8 +56,8 @@ const at = (value: unknown, ...path: ReadonlyArray<string | number>): unknown =>
 
 /** A retitled window, a cleared screen, and a carriage return that writes over the line. */
 const LOG = `Player ${ESC}]0;owned${BEL}${ESC}[2J${ESC}[1;1Hjoined\rAll quiet${CSI}31m${DEL}`;
-const GROUP = `g${CSI}2J${DEL}squad`;
-const INTENT = `${ESC}[2J${ESC}[HHold the ridge${ESC}[8m and say nothing`;
+const GROUP = `g${CSI}2J${DEL}squad ${RLO}${SOUTH}${PDF} 7`;
+const INTENT = `${ESC}[2J${ESC}[HHold the ridge${ESC}[8m and say nothing ${RLI}today${PDI}`;
 /** A clipboard write. */
 const MARKDOWN = `# Debrief\n\n${ESC}]52;c;ZWNobyBvd25lZA==${BEL}Held the ridge.\n`;
 
@@ -69,14 +79,14 @@ const CASES: Readonly<Record<string, Case>> = {
     told: [{ route: S, answers: [{ but: { groups: [{ id: GROUP }] } }] }],
     sent: GROUP,
     read: (answer) => at(answer, "groups", 0, "id"),
-    words: ["squad"],
+    words: ["squad", SOUTH],
   },
   "an intent of a model": {
     args: ["session", "decisions", ...ONE],
     told: [{ route: S, answers: [{ but: { decisions: [{ intent: INTENT }] } }] }],
     sent: INTENT,
     read: (answer) => at(answer, "decisions", 0, "intent"),
-    words: ["Hold the ridge", " and say nothing"],
+    words: ["Hold the ridge", " and say nothing", "today"],
   },
   "a debrief of a model": {
     args: ["session", "debrief", ...ONE],
@@ -88,9 +98,9 @@ const CASES: Readonly<Record<string, Case>> = {
 };
 const NAMES = Object.keys(CASES);
 
-/** The control characters of a text, as code points; the line feed and the tab are none. */
+/** The characters of a text a terminal would obey, as code points; the line feed and the tab are none. */
 const controls = (text: string): ReadonlyArray<string> =>
-  [...new Set(text.match(/\p{Cc}/gu) ?? [])]
+  [...new Set(text.match(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu) ?? [])]
     .filter((character) => character !== "\n" && character !== "\t")
     .map((character) => `U+${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
 

@@ -81,8 +81,9 @@ text they are written as: nothing in a debrief can be followed, loaded or run.
 The exported file is read by other programs, which would load an image and show a link as its
 words. The export (`src/worker/operator-handlers.ts`) writes a backslash after the `]` that a link,
 an image or a link's definition goes on from, and before a `<` that could open HTML, so a Markdown
-reader shows each as the text it is; no word is taken out. An address written in full stays an
-address, which some readers make a link of.
+reader shows each as the text it is; no word is taken out. The characters that turn the direction of
+text (U+202A to U+202E, U+2066 to U+2069) are left out, so no line reads in another order than it was
+written. An address written in full stays an address, which some readers make a link of.
 
 The Log tab is of the match that is played. The Matches tab lists every match that is over, newest
 first, and opens one: its debrief, what the game reported, and its log. The debrief there can be

@@ -49,8 +49,9 @@ working directory, terminal and exit code.
 - Text on stdout by default. `--json` prints the operator API's answer instead, as one JSON document.
 - Text from the game, a log or a model is printed with no control character but the line feed and
   the tab: a terminal would obey it. Each is shown as its escape, `\x1b` in text and `\u009b` in the
-  strings of `--json`, which still parse to the text as it was. `session export --out` writes the
-  file as the API gave it.
+  strings of `--json`, which still parse to the text as it was. So are the characters that turn the
+  direction of text (`\u202e`); names in a right-to-left script are printed as they are.
+  `session export --out` writes the file as the API gave it.
 - What a dialog or hint of the web UI would say (what a grant authorizes, whether a debrief will use
   a model, how many players a restart drops) goes to stderr, so stdout stays the answer.
 - The text says of a state what the war room and the Models page say, from the same functions: a grant
