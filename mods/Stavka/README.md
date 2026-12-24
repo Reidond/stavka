@@ -71,6 +71,26 @@ field. `player_count.friendly` counts the players of the commander's faction in
 the game (`StavkaSnapshot.PlayersOf`), also one who is dead or choosing where to
 spawn.
 
+A base built in the match is no objective while the faction's map does not draw
+it. The game marks every base that comes after the world's own as built
+(`SCR_CampaignMilitaryBaseManager.OnBaseInitialized`), and its map leaves such a
+base out for a faction that does not hold it and whose radio does not reach it
+(`SCR_MapCampaignUI.IterateBaseInit`,
+`SCR_CampaignMilitaryBaseMapDescriptorComponent.MapSetup`).
+`StavkaGroups.OffMap` asks the same each time the bases are read, in both modes,
+also where one of the commander's squads stands in the base. A base the faction
+built is an objective at once. One another side built becomes an objective when
+the faction's radio reaches it or the faction takes it, and when the map takes it
+away again the next delta names it in `objectives_removed`. The game cancels a
+Seize task on a base the radio no longer reaches, so no live task points at it;
+the report of how that task ended (`hq.ended_tasks`) still names the base, as the
+task a player had named it. The log says both changes:
+
+```text
+[Stavka] Base base-0x0x4000000000002e44: built in the match and out of USSR's radio; not on its map, so no objective.
+[Stavka] Base base-0x0x4000000000002e44: on USSR's map now; an objective.
+```
+
 The radio network follows captured bases (`StavkaGroups.EnsureAntenna`). A base
 is in a faction's network when a chain of radios with the faction's encryption
 key reaches it from the headquarters, each link within the sending base's range
@@ -507,7 +527,9 @@ A player commander's tasks come through
 A base outside the faction's radio range, other than a headquarters, reads as
 `neutral`, with no progress, as the faction's map draws it
 (`SCR_CampaignMapUIBase`), as in the direct-squad bridge. That bridge also
-reports a base one of its squads stands at; HQ mode has no such squads.
+reports a base one of its squads stands at; HQ mode has no such squads. A base
+another side built in the match, out of the faction's radio, is no objective at
+all, in either mode ("A base built in the match" above).
 
 **Wire.** The Commander owns the wire; this is the addon's side.
 

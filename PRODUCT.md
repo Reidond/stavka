@@ -850,7 +850,10 @@ Ground-truth enemy positions and the number of enemy players never leave the
 addon. A base outside the faction's radio range, other than a headquarters,
 reads as neutral, as the faction's own map draws it, unless a squad the
 Commander orders directly stands there. A held base that goes out of sight this
-way is not taken for lost. In a squad session the general, the sergeants and the
+way is not taken for lost. A base another side built in the match is not told
+at all while the faction's radio does not reach it, as the faction's map does
+not draw it; it is told from the moment the map draws it, and no longer when
+the map takes it away again. In a squad session the general, the sergeants and the
 debrief are told `unknown` for such a base, and `neutral` only for one that
 nobody holds. The general is given the number of players on its own side only.
 

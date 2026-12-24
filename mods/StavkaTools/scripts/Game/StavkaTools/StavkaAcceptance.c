@@ -69,6 +69,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqAfterEndSmoke m_StavkaHqAfterEndSmoke;
   protected ref StavkaHqAwakeSmoke m_StavkaHqAwakeSmoke;
   protected ref StavkaPatrolsSmoke m_StavkaPatrolsSmoke;
+  protected ref StavkaHiddenBaseSmoke m_StavkaHiddenBaseSmoke;
   protected ref StavkaEye m_StavkaEye;
   protected ref StavkaHqFactsSmoke m_StavkaHqFactsSmoke;
   protected ref StavkaReporter m_StavkaReporter;
@@ -160,6 +161,10 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokePatrols hold|roam|off`: the game's ambient
     // patrols beside both seats (StavkaPatrolsSmoke.c).
     if (StavkaSmokeRequested() && StavkaPatrolsSmoke.Requested()) { m_StavkaPatrolsSmoke = new StavkaPatrolsSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHiddenBase 1`: which built bases the
+    // Commander is told of (StavkaHiddenBaseSmoke.c); with
+    // `-stavkaSmokeHiddenBaseSquads 1` where the bridge orders squads.
+    if (StavkaSmokeRequested() && StavkaHiddenBaseSmoke.Requested()) { m_StavkaHiddenBaseSmoke = new StavkaHiddenBaseSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqOff 1`: what refused keys and a silent
     // service do to the seat (StavkaOffSmoke.c).
     if (StavkaSmokeRequested() && StavkaOffSmoke.SeatRequested()) { m_StavkaOffSmoke = new StavkaOffSmoke(true); m_StavkaSmokeChecked = true; return; }
@@ -224,6 +229,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqAfterEndSmoke) m_StavkaHqAfterEndSmoke.Update(timeSlice);
     if (m_StavkaHqAwakeSmoke) m_StavkaHqAwakeSmoke.Update(timeSlice);
     if (m_StavkaPatrolsSmoke) m_StavkaPatrolsSmoke.Update(timeSlice);
+    if (m_StavkaHiddenBaseSmoke) m_StavkaHiddenBaseSmoke.Update(timeSlice);
     if (m_StavkaEye) m_StavkaEye.Update();
     if (m_StavkaHqFactsSmoke) m_StavkaHqFactsSmoke.Update(timeSlice);
     if (m_StavkaWireSmoke) m_StavkaWireSmoke.Update(timeSlice);
