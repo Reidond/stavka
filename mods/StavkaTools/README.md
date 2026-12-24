@@ -879,7 +879,9 @@ eight minutes). With `broken` the truck's gearbox is destroyed: after two
 stuck deliveries nothing may be offered until it stands repaired somewhere else
 (about half an hour; give it `-stavkaSmokeMinutes 45`). With `dead` the crew is
 killed at the wheel, and the next delivery must drive on with the same truck
-(about ten minutes).
+(about ten minutes). With `reboard` the crew is put out of the truck before the
+load at the headquarters and again after it: each time it must board again and
+the truck drive on (about five minutes).
 
 ## Seize tasks a player commander leaves
 

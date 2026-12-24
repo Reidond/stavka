@@ -1308,6 +1308,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
       }
       delivery.loadBase = null;
       delivery.retries = 0;
+      // The leg to the load is over: a crew that left the truck on it, and
+      // what the truck jammed at, do not count against the leg to the site.
+      delivery.reboards = 0;
+      delivery.jam.Forget();
       // The load is over: the reason ends with it (progressAt untouched).
       if (delivery.why == "loading") delivery.why = "-";
       DriveToPark(delivery);
@@ -2637,6 +2641,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       {
         delivery.gateWaited += TICK_SECONDS;
         delivery.jam.Restart(delivery.truck.GetOrigin(), now);
+        delivery.jam.Waited(TICK_SECONDS);
         delivery.noDriver = 0;
         if (delivery.windowAt >= 0) delivery.windowAt += TICK_SECONDS;
         return;

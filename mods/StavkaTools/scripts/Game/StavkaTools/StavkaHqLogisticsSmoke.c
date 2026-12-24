@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|reboard]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -103,6 +103,11 @@
 //   dead     FORCED: the whole crew is killed at the wheel. The next delivery
 //            must get the same truck, with the dead still in its seats, and a
 //            new crew must drive it. The run ends there.
+//   reboard  FORCED: the first delivery has to load at the headquarters, and
+//            the crew is put out of the truck, as the game does it after a
+//            failed drive (StavkaHqReboard.c), once on the leg to the load and
+//            once more on the leg to the site. Each time it must board again
+//            and the truck drive on. The run ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -253,7 +258,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "reboard")) caseName = named;
     if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
@@ -368,6 +373,7 @@ class StavkaHqLogisticsSmoke
       else if (caseName == "income" || caseName == "gift") LoadStep(now);
       else if (caseName == "broken") BrokenStep(now);
       else if (caseName == "dead") DeadStep(now);
+      else if (caseName == "reboard") ReboardStep(now);
       else ReleaseStep(now);
       return;
     }
@@ -505,6 +511,7 @@ class StavkaHqLogisticsSmoke
       if (caseName == "far" && FarStep(build, now)) return;
       if (caseName == "broken" && BrokenTrigger(now)) return;
       if (caseName == "dead" && DeadTrigger(now)) return;
+      if (caseName == "reboard" && ReboardTrigger(now)) return;
       if (!build.truck)
       {
         Late(now, MOVING_SECONDS, engine + ": the truck reaches the site and construction takes it");
@@ -1175,6 +1182,66 @@ class StavkaHqLogisticsSmoke
     caseAt = now;
   }
 
+  // reboard: how often the crew was put out, and where the truck stood the
+  // second time.
+  static const float REBOARD_SECONDS = 300;
+  int reboardOuts;
+  vector reboardFrom;
+
+  bool ReboardTrigger(float now)
+  {
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    if (!StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held) || !vehicle || !group || !crewed || stage != "to_load") return false;
+    caseTriggered = true;
+    caseAt = now;
+    reboardOuts = 1;
+    StavkaHqReboard.PutOut(group, vehicle);
+    Print("[StavkaHqLogisticsSmoke] case reboard: FORCED: the crew is put out of the truck at " + vehicle.GetOrigin().ToString() + " on the leg to the load.", LogLevel.WARNING);
+    return true;
+  }
+
+  void ReboardStep(float now)
+  {
+    StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
+    if (!build || !bridge || !bridge.hq) { CaseCheck(false, "construction keeps the build " + taskId); caseClosed = true; Finish("case reboard: build gone"); return; }
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held);
+    bool late = now - caseAt > REBOARD_SECONDS;
+    string detail = "stage " + stage + ", " + build.doneWhy + " (" + build.doneDetail + "), boardings again on this leg: " + StavkaHqLogistics.StavkaReboards(engine, taskId).ToString();
+    if (reboardOuts == 1)
+    {
+      bool loaded = vehicle && group && crewed && stage == "to_site";
+      if (!loaded && !build.done && !late) return;
+      if (!CaseCheck(loaded, "the crew put out on the leg to the load boards again, and the truck loads and starts for the site", detail))
+      {
+        caseClosed = true;
+        Finish("case reboard");
+        return;
+      }
+      reboardOuts = 2;
+      reboardFrom = vehicle.GetOrigin();
+      caseAt = now;
+      StavkaHqReboard.PutOut(group, vehicle);
+      Print("[StavkaHqLogisticsSmoke] case reboard: FORCED: the crew is put out of the truck at " + reboardFrom.ToString() + " on the leg to the site.", LogLevel.WARNING);
+      return;
+    }
+    bool drives = vehicle && crewed && stage == "to_site" && vector.DistanceXZ(reboardFrom, vehicle.GetOrigin()) >= 20;
+    if (!drives && !build.done && !late) return;
+    caseClosed = true;
+    CaseCheck(drives, "put out once more on the leg to the site, it boards again and the truck drives on", detail);
+    Finish("case reboard");
+  }
+
   // One charge of the catalog price, the one it had when the case began.
   void CaseCharge(StavkaHqBuild build)
   {
@@ -1681,7 +1748,7 @@ class StavkaHqLogisticsSmoke
     {
       if (!base || !base.IsHQ() || !base.GetFaction() || base.GetFaction().GetFactionKey() != engine) continue;
       base.StavkaStartingVehicles(starters);
-      if (!StavkaHqLogistics.s_StavkaBrings.IsEmpty()) StavkaHqLogistics.StavkaShorten(base);
+      if (caseName == "income" || caseName == "gift" || caseName == "reboard") StavkaHqLogistics.StavkaShorten(base, caseName);
     }
     foreach (IEntity vehicle : starters)
     {

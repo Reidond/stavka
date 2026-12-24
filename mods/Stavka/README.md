@@ -1781,7 +1781,7 @@ new order in the middle of it leaves the soldier behind, so the truck counts as
 neither jammed nor stalled in that time, for at most 120 s a gate: the game
 prefers a soldier on foot, who may come from 400 m away. If he dies, the game
 sends another. If the 120 s run out, the rule for a jammed truck applies again,
-up to its end `stuck`. Logged: `the truck waits at <pos> for a soldier to open a
+up to its end `stuck`; the wait is none of that rule's 10 minutes. Logged: `the truck waits at <pos> for a soldier to open a
 gate, <n> m from the goal`.
 
 A parked truck needs about 10 s to start: the driver plans its way, releases
@@ -1913,7 +1913,8 @@ always does.
 Every new drive order (after boarding, a load, a replan, a stall's new move or
 a repark) needs a squad member at the wheel and the real group leader in this
 truck; otherwise one bounded boarding picks the leg again, and a second lapse
-is `stuck`. On the way the same two are checked every second. The truck's own
+on the same leg is `stuck`: once the truck has loaded, the leg to the site has
+its own boarding, and its own six tries and 10 minutes for a jam. On the way the same two are checked every second. The truck's own
 move waypoints complete on the leader (`EAIWaypointCompletionType.Leader`):
 the stock `AIWaypoint_Move.et` completes on any member, so a member on foot
 (the engineer trucks seat three, the squad has four) could end the truck's
