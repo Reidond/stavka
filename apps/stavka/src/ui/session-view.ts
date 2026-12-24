@@ -610,7 +610,10 @@ export const hqControl = (
   };
 };
 
-/** A tick the app could not read is the one refusal the addon does not stop on: it builds the tick again. */
+/**
+ * A tick the app could not read does not stop the addon: it builds the tick again. Nor does a
+ * refused map, but the next tick, a few seconds later, clears that refusal.
+ */
 const isBuiltAgain = (refusal: Refusal): boolean => refusal.undecoded && refusal.call === "tick";
 
 /** Who commands a game that was refused: nobody, its addon has stopped. */

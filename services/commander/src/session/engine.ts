@@ -3625,7 +3625,7 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /**
    * One call of the game. The addon stops its bridge for good on a refusal from
-   * here, so the owner has to learn of it: it is kept in a transaction of its
+   * here, but of the map, so the owner has to learn of it: it is kept in a transaction of its
    * own, since the refused operation leaves nothing behind, and in the same turn
    * of the lock, so that a call accepted later is not shown as refused.
    */

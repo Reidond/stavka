@@ -406,11 +406,13 @@ and `Fail`).
 | A profile with `"enabled": false` | `Off: "enabled" is false in $profile:stavka.json, so this server plays the stock game.` | The same |
 | A profile that is not JSON | `Profile refused: $profile:stavka.json is not valid JSON; bridge disabled, so this server plays the stock game. Correct it and restart the server.` | At every match. Nothing starts |
 | A profile with a missing or wrong value | `Profile refused: session_id in $profile:stavka.json is missing or not acceptable; bridge disabled, so this server plays the stock game. Correct it and restart the server.` | The same. A start parameter is named as `the start parameter -stavkaHqSquads, or the key it replaces in $profile:stavka.json` |
+| A profile with keys the addon does not know, most likely misspelt | `Unknown keys in $profile:stavka.json, which do nothing: "hq_squad". Check their spelling and restart the server.` | Once in a server process. The bridge starts, unless something else in the profile stops it |
 | Keys the service has never accepted in this server process | `Bridge stopped after HTTP 401: the service refused api_key. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server. The service gives keys to its author's server only.` | Once; the bridge stops ("When the bridge stops" above). HTTP 403 names `access_client_id and access_client_secret` |
-| Keys the service refuses after it had accepted them | `Waiting: the service refused api_key (HTTP 401), which it had accepted before. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.` | Once for an outage. Then, if the keys are still refused after 10 minutes: `Bridge stopped after HTTP 401: the service refused api_key for 10 minutes. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server.` |
-| Any other HTTP 4xx but 408 and 429: a replayed epoch, a body the service refuses (but not one that was cut on its way, or a tick that was no valid message, below) | `Bridge stopped after HTTP 409: the service refused the request and would refuse it again. The game goes on without the AI commander. Restart the server to try again.` | Once; the bridge stops |
+| Keys the service refuses after it had accepted them | `Waiting: the service refused api_key (HTTP 401), which it had accepted before. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.` | Once for an outage. Then, if the keys were refused for 10 minutes with no other failure between: `Bridge stopped after HTTP 401: the service refused api_key for 10 minutes. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server.` |
+| Any other HTTP 4xx but 408 and 429: a replayed epoch, a body the service refuses (but not one that was cut on its way, a tick that was no valid message, or the terrain map, below) | `Bridge stopped after HTTP 409: the service refused the request and would refuse it again. The game goes on without the AI commander. Restart the server to try again.` | Once; the bridge stops. The line before it has the service's own word for why: `Request rejected: path=/api/connect tick=0 chars=231 status=409 code=STALE_EPOCH` |
 | A service that does not answer: no reply within 25 s, HTTP 408, 429 or 5xx, a reply that is not understood, a server started with `-noBackend` | `Waiting: the service at https://stavka.sands.red does not answer (HTTP 503). The game goes on without new orders and the bridge keeps asking. $profile:stavka.json needs no change; check that this server reaches the internet and was not started with -noBackend.` Without an HTTP status it says `(no usable reply)` | Once for an outage, at its first failed request. Every failed request also says `Request failed; retry in 4 seconds.` |
-| A body that was lost or cut on its way: HTTP 400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY` | `Server received an empty or cut body; retrying retained payload.` | Each time, three times at most, but a tick the Commander may have for as long as it takes (below). Then a connect or a map stops the bridge as above, and a cut tick is built again |
+| A body that was lost or cut on its way: HTTP 400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY` | `Server received an empty or cut body; retrying retained payload.` | Each time, three times at most, but a tick the Commander may have for as long as it takes (below). Then a connect stops the bridge as above, and a cut tick is built again |
+| A terrain map that does not get through | `The match goes on without the terrain map: 3 tries to send it failed.` or `… the service refused it (HTTP 413).` or `… it could not be read from the world.` | Once. After each failed try the ticks go on, and the next try comes 30 s later. The profile's `"upload_terrain": false` sends none |
 | No valid tick to send, after a script error of the addon's own ("After a script error" above) | `No message to send: /api/tick tick 41 could not be built; the script error is above.` or, when the app could not read it, `Tick 41 was not a valid message and is built again; a script error may be above.` | Each time it happens. The tick is built again; the service is not to blame, so no `Waiting: ` line follows |
 
 An outage ends with the first answer the bridge can use. Until then the same
@@ -431,12 +433,18 @@ keys (`StavkaRuntime.s_sAcceptedKeys`). Keys it never accepted are final at
 once: such a server has nothing to wait for. So are, in every later match, keys
 it refused for the whole of that wait, until it accepts them once more.
 
-A body that did not arrive whole is sent again as it was, and not built again,
-because the Commander may have that tick from an earlier try whose answer was
-lost. It takes a tick a second time only with the same content; another content
-is a 409, which stops the bridge. So a tick that arrives cut four times is built
-again only when each of its tries ended so, and the Commander cannot have it;
-once one ended without a usable answer, the same body is sent until it arrives.
+Only the Commander's own squad rules read the terrain map, to give no order to a
+place outside it or in the water. Without one they stay within 500 m of what the
+ticks have shown (`checkPosition` in `services/commander/src/session/world.ts`).
+A commander seat does not use it.
+
+A connect or a tick that did not arrive whole is sent again as it was, and not
+built again, because the Commander may have that tick from an earlier try whose
+answer was lost. It takes a tick a second time only with the same content;
+another content is a 409, which stops the bridge. So a tick that arrives cut
+four times is built again only when each of its tries ended so, and the
+Commander cannot have it; once one ended without a usable answer, the same body
+is sent until it arrives.
 
 The host agent reads the bridge's state from these lines by how they begin
 (`host/agent/README.md`, "The bridge's state"): `Profile refused: ` and

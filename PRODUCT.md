@@ -999,25 +999,27 @@ places. A body over a limit is refused whole (400, or 413 for its size).
 
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
-the operator fixes configuration, with three exceptions. A request whose body
-was lost or cut on its way (400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY`) is
-resent as it was up to three times, and a tick the Commander may already have,
-because an earlier try got no usable answer, for as long as it takes: it is
-taken again only with the same content. A 401 or 403 for keys the service had
-accepted earlier in the same server process, in this match or one before, is
-retried in the same way for ten minutes before it stops the bridge (a key that
-is being replaced is refused for a while); a later match then does not wait for
-the same keys again. A tick that never reached the Commander is built again
-under the same tick id, with the same back-off: one that was no valid message
-when the addon sent it (400 `INVALID_MESSAGE`, or `MALFORMED_BODY` for a text
-that is no JSON), and one that arrived cut at each of four tries. Each case is
-one line in the server log (`mods/Stavka/README.md`, "When Stavka does not
-command"). A session whose call was refused with a 400 or a 409 says so to the
-owner, with the Commander's message, whether the addon has stopped or builds the
-tick again, and what to do, until the game is accepted again. A late call of an
-earlier game is refused without a word while the next one is connected. In a
-native-seat epoch three failed requests in a row lend the seat to the game's AI
-commander until the Commander answers.
+the operator fixes configuration, with four exceptions. The terrain map is not
+worth a match: each failed try gives way to the ticks, and after a 4xx or the
+third try the match goes on without it. A request whose body was lost or cut on
+its way (400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY`) is resent as it was up to
+three times, and a tick the Commander may already have, because an earlier try
+got no usable answer, for as long as it takes: it is taken again only with the
+same content. A 401 or 403 for keys the service had accepted earlier in the same
+server process, in this match or one before, is retried in the same way until it
+was the only answer for ten minutes, which stops the bridge (a key that is being
+replaced is refused for a while); a later match then does not wait for the same
+keys again. A tick that never reached the Commander is built again under the
+same tick id, with the same back-off: one that was no valid message when the
+addon sent it (400 `INVALID_MESSAGE`, or `MALFORMED_BODY` for a text that is no
+JSON), and one that arrived cut at each of four tries. Each case is one line in
+the server log (`mods/Stavka/README.md`, "When Stavka does not command"). A
+session whose call was refused with a 400 or a 409 says so to the owner, with
+the Commander's message, whether the addon has stopped or builds the tick again,
+and what to do, until the game is accepted again. A late call of an earlier game
+is refused without a word while the next one is connected. In a native-seat
+epoch three failed requests in a row lend the seat to the game's AI commander
+until the Commander answers.
 
 ## 8. Addon
 

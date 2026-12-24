@@ -152,7 +152,8 @@ export type GameCall = typeof GameCall.Type;
 
 /**
  * A game call that was refused. The addon stops its bridge on it for good, but
- * for a tick that is `undecoded`: that one it builds again. `message` is the
+ * for a tick that is `undecoded`: that one it builds again; and for the map: it
+ * goes on without one. `message` is the
  * Commander's own; nothing of the refused body is in it but the numbers the
  * Commander compared.
  */

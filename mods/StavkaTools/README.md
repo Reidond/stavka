@@ -105,25 +105,25 @@ antenna is deleted. No client is connected, so an enemy player's absence from
 
 ## A service that refuses or does not answer
 
-`-stavkaSmoke 1 -stavkaSmokeOff 1` runs `StavkaOffSmoke.c`, about five
-minutes on Conflict Arland. It first reads what the log would say of a profile
-that is not there, is turned off, is not JSON, lacks a key or has a wrong value
-(`StavkaConfig.Off`, from a file of its own), and that no line holds a value of
-the profile. Then direct-squad bridges, one after the other, talk to
-`StavkaFixtureTransport.c`. An HTTP 401 and a 403 at the first connect each stop
-a bridge after one request, and bases need a player again. A third bridge gets
-no status at all three times and connects once the fixture answers; then a 503
-and a 401 at its ticks leave it running, with AI squads alone still able to take
-a base, and it goes on with the same session and no new connect. Last, a 403 at
-a tick is waited out too, the run moves the start of that wait ten minutes back
-(not the clock), and the next 403 stops the bridge.
+`-stavkaSmoke 1 -stavkaSmokeOff 1` runs `StavkaOffSmoke.c`, about seven minutes
+on Conflict Arland. It first reads what the log would say of a profile that is
+not there, is turned off, is not JSON, lacks a key, has a wrong value or has
+misspelt keys (`StavkaConfig.Off`, from a file of its own), and that no line
+holds a value of the profile. Then direct-squad bridges, one after the other,
+talk to `StavkaFixtureTransport.c`. An HTTP 401 and a 403 at the first connect
+each stop a bridge after one request, and bases need a player again. A third
+bridge gets no status at all three times and connects once the fixture answers;
+then a 503 and a 401 at its ticks leave it running, with AI squads alone still
+able to take a base, and it goes on with the same session and no new connect.
+Last, a 403 at a tick is waited out too, the run moves the start of that wait
+ten minutes back (not the clock), and the next 403 stops the bridge.
 
 Later bridges stand for later matches of the same server process. A 401 at the
 connect of the next one is final, since the keys were just refused for the whole
 wait. Once a connect is accepted, a 401 at the next bridge's connect is waited
 out, and one for other keys stops the bridge at once. A connect that arrives cut
 off twice (400 `MALFORMED_BODY`) is sent again and accepted; one that always
-does stops the bridge after four requests; a map is sent again as it was. A tick
+does stops the bridge after four requests; a map comes again 30 s later. A tick
 that was no JSON when it was sent is built again at once, and so is one that
 arrives cut four times. One whose answer was lost and whose next four tries
 arrive cut is sent a sixth time byte for byte, which the fixture, like the
@@ -132,6 +132,12 @@ a minute after its tick (the run moves that tick's start) fail as
 `order_too_old` and cost nothing, a move whose reply comes 27 s after it, as
 after one lost answer, runs, and a spawn at a base of the other side fails as
 `spawn_not_at_held_objective`.
+
+Then what is not worth a match. A map refused with a 413 is not sent again, one
+answered 503 every time is sent three times, and the ticks go on around both. A
+401, ten minutes of 503 (the run moves the start of the wait) and another 401
+are not a key refused for ten minutes. And a bridge whose first tick after the
+match's end gets a 409 still disconnects with the result.
 
 `-stavkaSmoke 1 -stavkaSmokeHqOff 1` is the same file on the HQ world, about two
 minutes: one bridge in the US commander seat under a grant. Three ticks answered
