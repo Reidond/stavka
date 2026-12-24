@@ -129,10 +129,12 @@ class StavkaWire
       && context.ReadValue("tick_rate_hint", interval) && IsFinite(interval) && interval > 0;
   }
 
-  // The `error.code` of a refusal, or empty.
+  // The `error.code` of a refusal, or empty. Only of a text that begins as the
+  // service writes one: to read a member of an `error` that is no object, as
+  // others answer, crashes the game (1.9.0.42).
   static string ErrorCode(string body)
   {
-    if (body.IsEmpty() || body.Length() > 4096) return "";
+    if (!body.StartsWith("{\"error\":{") || body.Length() > 4096) return "";
     JsonLoadContext context = new JsonLoadContext();
     string code;
     if (!context.LoadFromString(body) || !context.StartObject("error") || !context.ReadValue("code", code)) return "";

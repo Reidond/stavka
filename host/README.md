@@ -1097,12 +1097,13 @@ document says `"ok": true`.
 - Accepts a reply only if the addon would: the `@stavka/protocol` schemas, and
   the tick id echoed. The first reply it would not accept ends the run.
 - Follows the addon on retries (5xx, 408, 429, a timeout and an empty-body 400
-  are retried with the identical body and its 2, 4, 8 … s backoff; any other
-  4xx stops, also the 401 or 403 that the addon waits out for 10 minutes once
-  its keys were accepted, and the `MALFORMED_BODY` after which it sends the same
-  body again), on the full snapshot interval a reply sets, and on
-  `request_full_snapshot`: where the capture holds a delta, it sends a full
-  snapshot folded from the bodies so far (`"body": "synthesized_full"`).
+  are retried with the identical body and its 2, 4, 8 … s backoff; any other 4xx
+  stops, also the 401 or 403 that the addon waits out for 10 minutes once its
+  keys were accepted, the `MALFORMED_BODY` after which it sends the same body
+  again, and one for the map, without which it goes on), on the full snapshot
+  interval a reply sets, and on `request_full_snapshot`: where the capture holds
+  a delta, it sends a full snapshot folded from the bodies so far (`"body":
+  "synthesized_full"`).
 - Always sends the disconnect last, also after a failure or Ctrl-C.
 
 It does not execute commands. Orders in replies are listed under `commands`

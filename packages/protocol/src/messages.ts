@@ -253,9 +253,9 @@ export type TickResponse = typeof TickResponse.Type;
 export const EMPTY_REQUEST_BODY = "EMPTY_REQUEST_BODY" as const;
 
 /**
- * Error body for non-2xx replies. The addon reads only `error.code`, and only
- * to recognise `EMPTY_REQUEST_BODY` on a 400 in a body of at most 4096
- * characters, which it retries up to three times.
+ * Error body for non-2xx replies. The addon reads only `error.code`, and only of
+ * a body of at most 4096 characters that begins `{"error":{`: it logs it, and on
+ * a 400 it recognises the codes that do not stop its bridge.
  */
 export const ErrorEnvelope = Schema.Struct({
   error: Schema.Struct({ code: Text, message: Schema.String }),

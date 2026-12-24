@@ -22,6 +22,7 @@ export const RawGameBody = Schema.Uint8Array.pipe(
  * identical body; any other 4xx stops the bridge until the operator fixes
  * configuration, except a 400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY`, retried
  * up to three times (a tick the Commander may already have, until it arrives),
+ * the terrain map, without which the match goes on after a 4xx or three tries,
  * a 401 or 403 for keys accepted before in the same server process, retried for
  * ten minutes first, and any other tick that is still refused as
  * `MALFORMED_BODY`, or as `INVALID_MESSAGE`: the addon builds that tick again.

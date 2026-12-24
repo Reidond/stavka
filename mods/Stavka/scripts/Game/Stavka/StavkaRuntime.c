@@ -104,7 +104,14 @@ class StavkaRuntime
   bool connected;
   bool busy;
   bool forceFull = true;
+  // The terrain map holds the snapshots back for one try at a time, and after
+  // the last the match goes on without it: only the squad rules read it, and
+  // they have limits for a match that has none.
+  static const int MAP_TRIES = 3;
+  static const float MAP_AGAIN_SECONDS = 30;
   bool mapUploaded;
+  int mapTries;
+  float mapAt;
   string pendingBody;
   string pendingPath;
   // World seconds when the pending request was first sent.
@@ -134,13 +141,15 @@ class StavkaRuntime
 
   // This process has said why it starts no bridge. A static outlives its world.
   protected static bool s_bSaidOff;
+  // And which keys of the profile the addon does not know.
+  protected static bool s_bSaidUnknown;
   // The keys the service last accepted from this process, in this match or an
   // earlier one; empty again once it refused them for KEYS_WAIT_MINUTES. Never
   // printed.
   protected static string s_sAcceptedKeys;
   // How long a bridge goes on asking while keys the service had accepted are
-  // refused (401, 403), before it stops for good; whether this outage has had
-  // such an answer, and when the first came.
+  // refused (401, 403), before it stops for good; whether the last request
+  // ended so, and when the first of those in a row did.
   static const int KEYS_WAIT_MINUTES = 10;
   bool keysRefused;
   float keysRefusedAt;
@@ -153,7 +162,13 @@ class StavkaRuntime
   {
     if (!Replication.IsServer()) return;
     StavkaConfig loaded = new StavkaConfig();
-    if (!loaded.Load())
+    bool ready = loaded.Load();
+    if (!s_bSaidUnknown && !loaded.unknownKeys.IsEmpty())
+    {
+      s_bSaidUnknown = true;
+      Print("[Stavka] " + loaded.Unknown(), LogLevel.WARNING);
+    }
+    if (!ready)
     {
       // Names the file, the refused field or the start parameter only; a
       // profile value is never printed. A refusal is said for every world,
@@ -283,16 +298,11 @@ class StavkaRuntime
     if (pendingBody.IsEmpty())
     {
       if (!connected) { pendingPath = "/api/connect"; pendingBody = config.ConnectJson(); }
-      else if (!mapUploaded && config.uploadTerrain)
+      else if (!mapUploaded && config.uploadTerrain && now >= mapAt)
       {
         pendingPath = "/api/map";
         pendingBody = StavkaTerrain.Upload(config);
-        if (pendingBody.IsEmpty())
-        {
-          active = false;
-          Print(Tag() + "Terrain extraction failed; bridge stopped. Check world bounds and resolution.", LogLevel.ERROR);
-          return;
-        }
+        if (pendingBody.IsEmpty()) { DropMap("it could not be read from the world"); return; }
       }
       else
       {
@@ -338,7 +348,11 @@ class StavkaRuntime
     if (!active || !busy || requestGeneration != generation) return;
     if (status < 200 || status >= 300)
     {
-      Print(Tag() + "Request rejected: path=" + pendingPath + " tick=" + tick.ToString() + " chars=" + pendingBody.Length().ToString() + " status=" + status.ToString(), LogLevel.WARNING);
+      string rejected = "Request rejected: path=" + pendingPath + " tick=" + tick.ToString() + " chars=" + pendingBody.Length().ToString() + " status=" + status.ToString();
+      // The service's own word for why, and never another text of an answer.
+      string code = StavkaWire.ErrorCode(body);
+      if (StavkaConfig.StartText(code)) rejected += " code=" + code;
+      Print(Tag() + rejected, LogLevel.WARNING);
       bool ticks = pendingPath == "/api/tick";
       int before = bodyFailures;
       // The Commander refuses a tick it has when it comes with other content,
@@ -349,8 +363,6 @@ class StavkaRuntime
         bodyFailures++;
         // The app got none of this body, or a part of it.
         Print(Tag() + "Server received an empty or cut body; retrying retained payload.", LogLevel.WARNING);
-        // The app looks at the keys first, so it accepts them.
-        keysRefused = false;
         Fail(0);
         return;
       }
@@ -361,8 +373,6 @@ class StavkaRuntime
         // never saw this tick, so the next try builds the same tick again.
         Print(Tag() + "Tick " + tick.ToString() + " was not a valid message and is built again; a script error may be above.", LogLevel.ERROR);
         pendingBody = "";
-        // The app looks at the keys first, so it accepts them.
-        keysRefused = false;
         Fail(0, true);
         return;
       }
@@ -512,6 +522,12 @@ class StavkaRuntime
     if (pendingPath == "/api/tick" && !grantEnded && hq && hq.yielded && !hq.released && !hq.granted) nextRequest = registry.Now() + Math.Max(config.interval, HQ_GRANT_WAIT_SECONDS);
   }
 
+  void DropMap(string why)
+  {
+    config.uploadTerrain = false;
+    Print(Tag() + "The match goes on without the terrain map: " + why + ".", LogLevel.WARNING);
+  }
+
   // `ours`: the addon had no valid message, which the caller has said; the
   // service is not to blame for it.
   void Fail(int status, bool ours = false)
@@ -524,8 +540,9 @@ class StavkaRuntime
     // Auth, stale epoch and semantic errors require operator correction. Never
     // silently invent a new epoch, reset tick ids or replay under a new identity.
     // An outage begins with the first request that fails after an answer, which
-    // set `failures` to 0.
-    if (failures == 0) keysRefused = false;
+    // set `failures` to 0. Only refused keys with nothing else between them
+    // count as refused all that time.
+    if (failures == 0 || (status != 401 && status != 403)) keysRefused = false;
     // Keys the service had accepted, in this match or an earlier one of this
     // process, are not final at once when it refuses them: while a key is
     // replaced, part of the service still refuses the new one for about a
@@ -540,7 +557,16 @@ class StavkaRuntime
       Print(Tag() + StavkaConfig.KeysRefused(status, KEYS_WAIT_MINUTES), LogLevel.WARNING);
     }
     bool waited = keys && registry.Now() - keysRefusedAt >= KEYS_WAIT_MINUTES * 60;
-    if (status >= 400 && status < 500 && status != 408 && status != 429 && (!keys || waited))
+    bool refused = status >= 400 && status < 500 && status != 408 && status != 429;
+    if (pendingPath == "/api/map")
+    {
+      pendingBody = "";
+      mapAt = registry.Now() + MAP_AGAIN_SECONDS;
+      mapTries++;
+      if (refused && !keys) DropMap("the service refused it (HTTP " + status.ToString() + ")");
+      else if (mapTries >= MAP_TRIES) DropMap(mapTries.ToString() + " tries to send it failed");
+    }
+    else if (refused && (!keys || waited))
     {
       active = false;
       if (waited)
@@ -549,10 +575,12 @@ class StavkaRuntime
         Print(Tag() + StavkaConfig.Stopped(status, KEYS_WAIT_MINUTES), LogLevel.ERROR);
       }
       else Print(Tag() + StavkaConfig.Stopped(status), LogLevel.ERROR);
+      // Nothing else would tell the Commander that the match is over.
+      if (ended) Stop();
       return;
     }
     // Once for an outage, not for every retry.
-    if (failures == 0 && !keys && !ours) Print(Tag() + config.Waiting(status), LogLevel.WARNING);
+    if (failures == 0 && !refused && !ours) Print(Tag() + config.Waiting(status), LogLevel.WARNING);
     failures++;
     float delay = Math.Min(60, Math.Pow(2, Math.Min(failures, 6)));
     nextRequest = registry.Now() + delay;
@@ -606,7 +634,7 @@ class StavkaRuntime
       // The other side goes by its own key where this one has the name it is
       // usually known by: the Commander reads that name as this side winning.
       if (name.IsEmpty() || (key != settings.engineFaction && name == settings.faction)) name = key;
-      if (!StavkaConfig.StartText(name) || names.Count() >= 8) { summary = "winner " + key + " not reportable"; return ""; }
+      if (!StavkaWire.IsText(name) || names.Count() >= 8) { summary = "winner " + key + " not reportable"; return ""; }
       if (names.Contains(name)) continue;
       names.Insert(name);
       winners.Insert(StavkaWire.Quote(name));

@@ -13,6 +13,7 @@ class StavkaFixtureTransport : StavkaRestTransport
   string connectBody = VALID_CONNECT;
   static const int HISTORY = 64;
   int tickStatus = 200;
+  int mapStatus = 200;
   // Milliseconds the next tick is asked for in.
   int tickRateHint = 250;
   // The errors run: answer a tick as the deployment does when it is no JSON or
@@ -145,7 +146,8 @@ class StavkaFixtureTransport : StavkaRestTransport
       owner.Response(generation, tickStatus, reply);
       return SENT;
     }
-    owner.Response(generation, 200, "{\"protocol_version\":1,\"accepted\":true}");
+    if (mapStatus == 200) owner.Response(generation, 200, "{\"protocol_version\":1,\"accepted\":true}");
+    else owner.Response(generation, mapStatus, "{\"error\":{\"code\":\"MAP_REFUSED\",\"message\":\"refused\"}}");
     return SENT;
   }
 

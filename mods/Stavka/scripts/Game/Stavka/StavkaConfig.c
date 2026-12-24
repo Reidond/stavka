@@ -65,6 +65,13 @@ class StavkaConfig
   string rejected;
   // There is no profile file at all.
   bool missing;
+  // The profile's keys that LoadFrom does not read, which do nothing.
+  ref array<string> unknownKeys = {};
+  static const ref array<string> KEYS = {
+    "enabled", "session_id", "mission_id", "mission_epoch", "api_key", "access_client_id", "access_client_secret", "origin",
+    "map_name", "engine_faction", "faction", "doctrine", "max_groups", "manpower", "adopt_existing_groups", "upload_terrain",
+    "opposition", "hq_mode", "hq_squads", "hq_construction", "hq_dual", "player_faction", "map_resolution_meters"
+  };
   static const string NOT_JSON = "the file (not JSON)";
 
   // The worlds this process has started a bridge from the profile in. A static
@@ -218,6 +225,15 @@ class StavkaConfig
     return "Profile refused: " + what + "; bridge disabled, so " + stock + ". Correct it and restart the server.";
   }
 
+  // What the owner reads about keys that do nothing, most likely misspelt:
+  // their names, never a value.
+  string Unknown()
+  {
+    string names;
+    foreach (string key : unknownKeys) names += " " + StavkaWire.Quote(StavkaWire.Cut(key));
+    return "Unknown keys in " + PROFILE_PATH + ", which do nothing:" + names + ". Check their spelling and restart the server.";
+  }
+
   // The profile keys an HTTP status refuses: 401 is the service's own check of
   // api_key, 403 is Cloudflare Access's check of the two access keys
   // (apps/stavka/src/worker/game-handlers.ts). Empty for any other status.
@@ -272,6 +288,11 @@ class StavkaConfig
     if (!context.LoadFromFile(path)) return Refuse(NOT_JSON);
     if (!context.ReadValue("enabled", enabled)) return Refuse("enabled");
     if (!enabled) return false;
+    string key;
+    for (int at = 0; context.ReadMapKey(at, key); at++)
+    {
+      if (!KEYS.Contains(key)) unknownKeys.Insert(key);
+    }
     if (!StavkaWire.ReadText(context, "session_id", sessionId)) return Refuse("session_id");
     if (!StavkaWire.ReadText(context, "mission_id", missionId)) return Refuse("mission_id");
     if (!context.ReadValue("mission_epoch", epoch) || epoch < 0) return Refuse("mission_epoch");
