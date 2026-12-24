@@ -20,11 +20,14 @@
 //   who joined is under fire past his time: he stays in the squad. Without the
 //   fire he has a minute, and leaves it.
 // - held: a player is in the other squad, in the worn one, or leads one of its
-//   soldiers, or the other squad has a waypoint of somebody else's: refused.
-//   Without all that they join.
+//   soldiers, the other squad has a waypoint of somebody else's, or is on its
+//   way to a post: refused. Without all that they join.
+// - hired: later, a player far away has a soldier of the new squad and nobody is
+//   near the others: they are removed, and he keeps his soldier.
 // - sea: later, a worn squad in deep water and another on the shore: refused.
-// - team: later, two and a whole squad of four: refused. Two of the four are
-//   lost: they join, and four is still the squad's full strength.
+// - team: later, two and a whole squad of four that holds the place it was
+//   raised at: refused. Two of the four are lost: they join, and four is still
+//   the squad's full strength.
 //
 // Then StavkaFootWay alone: over open ground, through deep water and up a
 // terrace. Last the bridge stops with a soldier in no squad: he goes when no
@@ -74,6 +77,9 @@ class StavkaJoinSmoke
   vector shore;
   vector sea;
   ref array<string> waited = {};
+  SCR_AIGroup employer;
+  IEntity hired;
+  ref array<IEntity> unhired = {};
   int longestFrame;
 
   static bool Requested()
@@ -224,6 +230,9 @@ class StavkaJoinSmoke
     if (phase == 13) { Ways(); return; }
     if (phase == 14) { Freed(now); return; }
     if (phase == 15) { Over(now); return; }
+    if (phase == 16) { Hire(); return; }
+    if (phase == 17) { Hired(); return; }
+    if (phase == 18) { KeepsHired(); return; }
   }
 
   void Begin()
@@ -393,8 +402,13 @@ class StavkaJoinSmoke
     Check(Retire("join-held-ordered", "held", near) == "failed cannot_despawn_now", "a worn squad does not join one with somebody else's order", Answer("join-held-ordered"));
     Squad("held-other").entity.RemoveWaypoint(foreign);
     SCR_EntityHelper.DeleteEntityAndChildren(foreign);
-    string between = Between(Squad("held"), Squad("held-other"));
-    Check(Retire("join-held", "held", near) == "completed", "without a player and that order the same squad joins it", Answer("join-held") + ", " + between);
+    registry.Execute(Hold("hold-held-far", "held-other", Worn(0)));
+    string way = Squad("held-other").state.status + ", " + Math.Round(vector.DistanceXZ(Squad("held-other").state.position, Worn(0))).ToString() + " m from its post";
+    Check(Retire("join-held-marching", "held", near) == "failed cannot_despawn_now" && Squad("held"), "a worn squad does not join one on its way to a post", Answer("join-held-marching") + ", the other " + way);
+    registry.Execute(Hold("hold-held-back", "held-other", Other(3)));
+    string between;
+    if (Squad("held")) between = Between(Squad("held"), Squad("held-other"));
+    Check(Retire("join-held", "held", near) == "completed", "without a player and that order, and with the other at its post, the same squad joins it", Answer("join-held") + ", " + between);
 
     Check(Retire("join-full", "full", Leader("full-other")) == "failed cannot_despawn_now" && Squad("full"), "three and four are more than a squad: the worn one stays", Answer("join-full"));
     Leave(Squad("full"), 2);
@@ -485,6 +499,19 @@ class StavkaJoinSmoke
     command.templateName = "infantry_squad";
     command.position = place;
     command.hasPosition = true;
+    command.valid = true;
+    return command;
+  }
+
+  static StavkaCommand Hold(string id, string squad, vector place)
+  {
+    StavkaCommand command = new StavkaCommand();
+    command.id = id;
+    command.kind = "defend_group";
+    command.groupId = "g-" + squad;
+    command.position = place;
+    command.hasPosition = true;
+    command.radius = 25;
     command.valid = true;
     return command;
   }
@@ -658,6 +685,50 @@ class StavkaJoinSmoke
     }
     Check(!stuck && bridge.registry.strays.IsEmpty(), "he goes when no player is near");
     Check(longestFrame <= 30, "choosing the squad to join takes no long frame", longestFrame.ToString() + " ms at most");
+    Go(16, 0.1);
+  }
+
+  // A player recruits a soldier of the squad that came at the cap and goes far
+  // away with him.
+  void Hire()
+  {
+    StavkaManagedGroup squad = Squad("cap-new");
+    if (squad) employer = StavkaCoreSmoke.Players(squad.entity.GetFaction());
+    if (!employer) { Unproven("a squad is removed with a player far away who has a soldier of it", "no squad or no group of players here"); Go(10, 0.1); return; }
+    hired = StavkaCoreSmoke.Hire(bridge.registry, employer, squad);
+    foreach (IEntity member : squad.members)
+    {
+      if (member != hired) unhired.Insert(member);
+    }
+    vector away;
+    foreach (vector spot : spots)
+    {
+      if (vector.DistanceXZ(spot, squad.state.position) > vector.DistanceXZ(away, squad.state.position) || away == vector.Zero) away = spot;
+    }
+    Put(hired, away);
+    Go(17, 1.5);
+  }
+
+  void Hired()
+  {
+    float nearest = 100000;
+    foreach (IEntity soldier : unhired) nearest = Math.Min(nearest, vector.Distance(soldier.GetOrigin(), hired.GetOrigin()));
+    // The player stands where his soldier does.
+    string answer = Retire("remove-hired", "cap-new", hired);
+    StavkaGroups.s_StavkaPretendBody = null;
+    Check(nearest > StavkaGroups.DESPAWN_SIGHT && answer == "completed" && !Squad("cap-new"), "a squad is removed though a player far away has a soldier of it", answer + ", " + unhired.Count().ToString() + " soldiers, the nearest " + Math.Round(nearest).ToString() + " m from him");
+    Go(18, 1);
+  }
+
+  void KeepsHired()
+  {
+    int left;
+    foreach (IEntity soldier : unhired)
+    {
+      if (soldier) left++;
+    }
+    Check(left == 0 && hired && StavkaGroups.Alive(hired) && StavkaGroups.PlayerGroupOf(hired) == employer, "and he keeps his soldier", left.ToString() + " of the others left");
+    StavkaCoreSmoke.Dismiss(employer);
     Go(10, 0.1);
   }
 
@@ -700,6 +771,7 @@ class StavkaJoinSmoke
     registry.Execute(Spawn("team", Worn(pairs.Count())));
     StavkaCommand four = Spawn("team-other", Other(pairs.Count()));
     four.templateName = "four";
+    four.behavior = "defend";
     registry.Execute(four);
     waited = {"team", "team-other"};
     if (FindShore())

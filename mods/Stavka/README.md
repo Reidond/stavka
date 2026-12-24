@@ -221,8 +221,9 @@ first is there, and one that never gets any is not.
 
 Nobody sees a squad vanish. While a living player of either side is within
 300 m of one of its soldiers (`StavkaGroups.PlayerSees`), a `despawn_group`
-does not remove a squad. Its soldiers join another one (`StavkaGroups.Host`,
-`Join`): the nearest squad of the commander's own that
+does not remove a squad. A soldier a player has recruited does not count: he
+stays with that player when the others go. The squad's soldiers join another
+one (`StavkaGroups.Host`, `Join`): the nearest squad of the commander's own that
 
 - stands at its post or has no order, and does not move or attack;
 - has room for all of them, up to its own full strength (six soldiers, four on

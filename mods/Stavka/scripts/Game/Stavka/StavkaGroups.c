@@ -498,7 +498,7 @@ class StavkaGroups
     if (command.kind == "despawn_group")
     {
       if (!managed.spawnedByStavka) { Result(command.id, "failed", "mission_group_cannot_be_deleted"); return; }
-      if (PlayerSees(managed.members))
+      if (PlayerSees(managed.members, managed.recruited))
       {
         StavkaManagedGroup host = Host(managed);
         if (!host) { Result(command.id, "failed", "cannot_despawn_now"); return; }
@@ -1270,8 +1270,8 @@ class StavkaGroups
   }
 
   // Whether a living player is near enough to one of the soldiers to see them
-  // vanish.
-  bool PlayerSees(notnull array<IEntity> soldiers)
+  // vanish. Those in `staying` do not vanish: the ones a player recruited.
+  bool PlayerSees(notnull array<IEntity> soldiers, array<IEntity> staying = null)
   {
     array<IEntity> bodies = {};
     PlayerBodies(bodies);
@@ -1280,7 +1280,8 @@ class StavkaGroups
       if (!Alive(body)) continue;
       foreach (IEntity soldier : soldiers)
       {
-        if (soldier && Alive(soldier) && vector.Distance(body.GetOrigin(), soldier.GetOrigin()) <= DESPAWN_SIGHT) return true;
+        if (!soldier || !Alive(soldier) || (staying && staying.Contains(soldier))) continue;
+        if (vector.Distance(body.GetOrigin(), soldier.GetOrigin()) <= DESPAWN_SIGHT) return true;
       }
     }
     return false;
@@ -1337,6 +1338,8 @@ class StavkaGroups
       {
         if (managed == worn || refused.Contains(managed) || !Whole(managed)) continue;
         if (managed.state.status == "moving" || managed.state.status == "engaged" || soldiers + Living(managed) > managed.state.maximum) continue;
+        // On its way to the post it is to hold.
+        if (managed.waypoint && !managed.arrived) continue;
         float farthest;
         foreach (IEntity member : worn.members)
         {

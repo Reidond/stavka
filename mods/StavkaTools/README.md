@@ -131,10 +131,12 @@ four stand 90 m apart, on open dry ground. The run checks:
 - With as many squads as the commander may have, a spawn is refused; a worn
   squad joins and the same spawn forms up.
 - No join, and the order fails, while a player leads either squad or has
-  recruited a soldier of it, while the other has a waypoint of somebody else's,
-  with a soldier in a car, and of three soldiers with four. Each time the same
-  squad joins once that is over. Nor does a squad in deep water join one on the
-  shore.
+  recruited a soldier of it, while the other has a waypoint of somebody else's
+  or is on its way to a post, with a soldier in a car, and of three soldiers
+  with four. Each time the same squad joins once that is over. Nor does a squad
+  in deep water join one on the shore.
+- With the player far away and a recruited soldier beside him, the rest of that
+  soldier's squad is removed and he stays.
 - One joiner is held where he is: after three minutes he leaves the squad, with
   no loss reported, stands there while the player is near and goes afterwards.
 - One is unconscious for that long and one is held where he is under fire: both
