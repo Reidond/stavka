@@ -6,6 +6,7 @@ import {
   canBeTaken,
   captureRunning,
   type CurrentOrder,
+  heldObjectives,
   isFresh,
   REISSUE_AFTER_MS,
   stillMakesSense,
@@ -219,8 +220,9 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
  * never gets a soldier back, so a cap reached by weak ones is a force that can
  * attack nothing. It is the weakest at or below half strength that this
  * Commander raised, at a held objective or standing still, with no known enemy
- * near. Whether a player would see it vanish only the game knows: it answers
- * `cannot_despawn_now`, and another is tried. `mayGo` leaves out more.
+ * near and not at a held one that reads `contested`. Whether a player would see
+ * it vanish only the game knows: it answers `cannot_despawn_now`, and another is
+ * tried. `mayGo` leaves out more.
  */
 export const spentSquad = (
   input: SpentInput,
@@ -236,16 +238,17 @@ export const spentSquad = (
   }
   const candidates = controllable.filter((group) => {
     const memory = input.groups[group.id];
+    const posts = held.filter(
+      (objective) => distance(objective.position, group.position) <= DEFENDED_RADIUS_METERS,
+    );
     return (
       isWeak(group) &&
       mayGo(group) &&
       memory?.spawned === true &&
       !lately(memory.despawn_refused_at_ms) &&
       enemiesNear(world.contacts, group.position, input.threatRangeMeters) === 0 &&
-      (nowMs - (memory.stood?.since_ms ?? nowMs) >= STANDSTILL_MS ||
-        held.some(
-          (objective) => distance(objective.position, group.position) <= DEFENDED_RADIUS_METERS,
-        ))
+      posts.every((objective) => objective.status !== "contested") &&
+      (posts.length > 0 || nowMs - (memory.stood?.since_ms ?? nowMs) >= STANDSTILL_MS)
     );
   });
   return sorted(candidates, (left, right) => left.strength.current - right.strength.current)[0];
@@ -289,18 +292,22 @@ export const retirement = ({ id, strength }: GroupState): OrderDraft => ({
  * garrison larger than the doctrine's share gives its newest defenders back
  * to the attack, but never one too weak for it, a held objective that is
  * threatened with nobody on it and nobody free calls the nearest attacker
- * home, an assault that is lost, or a squad too weak for it, withdraws, and a
- * spent squad is retired.
+ * home, or takes a squad from a post that has another, an assault that is
+ * lost, or a squad too weak for it, withdraws, and a spent squad is retired.
  * None repeats an order or trades two groups' places.
  */
 export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   const { world, nowMs } = input;
   const controllable = controllableGroups(input);
   const objectives = sorted(world.objectives, byId);
-  const held = objectives.filter((objective) => objective.status === "friendly");
+  const held = heldObjectives(objectives);
+  const heldIds = new Set(held.map((objective) => objective.id));
+  // A held base that reads `contested` has an enemy in it, seen by a squad or
+  // not: it is defended, and no squad is raised or retired there.
+  const uncontested = held.filter((objective) => objective.status === "friendly");
   // What is not held, and of that what can be taken now: an objective out of
   // radio range of the faction's network is nobody's target until it is in it.
-  const notHeld = objectives.filter((objective) => objective.status !== "friendly");
+  const notHeld = objectives.filter((objective) => !heldIds.has(objective.id));
   const targets = notHeld.filter(canBeTaken);
   const defenders = (objective: ObjectiveState) => defendersOf(objective, world, input.defended);
   /** Not an objective the group could not get to lately. */
@@ -414,7 +421,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
     resources.manpower - SPAWN_COST >= input.reserveManpower &&
     resources.reinforcement_cooldown_seconds === 0;
   const full = resources !== null && world.groups.length >= resources.max_active_units;
-  const quiet = held.filter((objective) => !enemyWithin(objective.position));
+  const quiet = uncontested.filter((objective) => !enemyWithin(objective.position));
   const spent = affordable && full && quiet.length > 0 ? spentSquad(input, held) : undefined;
 
   const tasks = new Map<string, Task>();
@@ -442,14 +449,15 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
 
   // 1. A threatened objective with nobody on it gets the nearest free group.
   //    With none free, a held one calls the nearest attacker home that is
-  //    within reach and not fighting elsewhere.
+  //    within reach and not fighting elsewhere, or else takes a squad from a
+  //    quiet post that has another.
   for (const objective of threatened) {
     if ((load.get(objective.id) ?? 0) > 0) continue;
     let group = closest(
       objective.position,
       (candidate) => isFree(candidate) && reachable(candidate, objective),
     );
-    if (group === undefined && objective.status === "friendly") {
+    if (group === undefined && heldIds.has(objective.id)) {
       group = closest(objective.position, (candidate) => {
         const order = kept.get(candidate.id);
         return (
@@ -457,6 +465,16 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
           order.type === "attack_group" &&
           distance(candidate.position, objective.position) <= RECALL_RANGE_METERS &&
           !fightingElsewhere(candidate, objective) &&
+          reachable(candidate, objective)
+        );
+      });
+      group ??= closest(objective.position, (candidate) => {
+        const post = kept.get(candidate.id);
+        return (
+          post?.type === "defend_group" &&
+          post.objective_id !== null &&
+          !threatenedIds.has(post.objective_id) &&
+          (load.get(post.objective_id) ?? 0) > 1 &&
           reachable(candidate, objective)
         );
       });
@@ -617,7 +635,9 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   if (template !== undefined && quiet.length > 0) {
     if (affordable && !full) {
       const dangers: ReadonlyArray<Vector3> = [
-        ...notHeld.map((objective) => objective.position),
+        ...objectives
+          .filter((objective) => !uncontested.includes(objective))
+          .map((objective) => objective.position),
         ...world.contacts.map((contact) => contact.last_known_position),
       ];
       const safety = (objective: ObjectiveState): number =>

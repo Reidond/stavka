@@ -529,8 +529,9 @@ minutes, one more than the addon's own deadline, or an order that names no
 objective, such as a sergeant's, older than five minutes). It gives up a kept
 order in four cases only: a garrison above the doctrine's share returns its newest
 defenders to the attack, a held objective threatened with nobody on it and
-nobody free calls the nearest attacker home, an assault that is lost or a
-squad too weak for it withdraws, and a spent squad is retired (below). A squad
+nobody free calls the nearest attacker home or, with none it can call, takes a
+squad from a quiet base that has another, an assault that is lost or a squad too
+weak for it withdraws, and a spent squad is retired (below). A squad
 at or below half strength is not returned to the attack: it stays as the
 garrison, and a sound one goes. *Away decision, 2026-12-23.* Before it, the weak
 squads of a beaten attack came home and the sound ones there never left. The
@@ -564,9 +565,10 @@ that pulls back would find every defended base empty. The rule commander:
 - withdraws the whole assault when its squads are outnumbered by the known
   defenders while no capture is running;
 - calls an attacker home to a threatened held objective (a known enemy within
-  300 m) only when that attacker is not itself in contact and is no farther
-  than 1,000 m;
-- raises no squad where a known enemy is within 300 m of where it would appear.
+  300 m, or it reads `contested`) only when that attacker is not itself in
+  contact and is no farther than 1,000 m;
+- raises no squad where a known enemy is within 300 m of where it would appear,
+  and none at a base that reads `contested`.
 
 *Away decision, 2026-12-11.* Before it, the rule commander sent squads of one
 soldier out of six against a defended base, and called a squad in contact back
@@ -575,15 +577,23 @@ across the map for an enemy 600 m from a headquarters. *Away decision,
 went one at a time against bases whose defenders they had not seen yet, and each
 was worn down alone. To undo it, set `UNSEEN_DEFENDERS` to 0.
 
+A base of the side's own that reads `contested` (the planner's checks above) is
+held and threatened for the rules too, whether or not a squad sees the enemy in
+it: it is garrisoned and defended, never attacked. *Away decision, 2026-12-24.*
+Before it, the rules sent a squad to take their own headquarters while an enemy
+patrol walked through it (issue 426). An addon that never sends `capturable`
+does not say whose a contested base is, and there the rules still defend it and
+attack it.
+
 **A spent squad makes room for a new one.** A squad never gets a soldier back,
 and the cap counts squads, not soldiers. With the cap reached, manpower for a
 squad and a quiet base for it to appear at, the rule commander sends the weakest
 squad at or below half strength away (`despawn_group`), and the reinforcement
 follows. Only a squad that this Commander raised, that is at a held objective or
-has stood still for two minutes, with no known enemy within 300 m. One at a
-time: the next goes once a new squad has appeared, or after five minutes
-(`RETIRE_AGAIN_MS`). A squad the game would not remove keeps its post for as
-long, and another is tried.
+has stood still for two minutes, with no known enemy within 300 m, and none at a
+base of the side's own that reads `contested`. One at a time: the next goes once
+a new squad has appeared, or after five minutes (`RETIRE_AGAIN_MS`). A squad the
+game would not remove keeps its post for as long, and another is tried.
 
 No squad vanishes before the eyes of a player near it. A squad a player holds is
 never ordered at all, a despawn included. The wire does not say where players
