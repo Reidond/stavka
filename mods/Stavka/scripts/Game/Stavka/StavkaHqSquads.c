@@ -210,6 +210,9 @@ class StavkaHqSquads
   static const int TRUCK_PRICE = 200;
   // What a build takes from its truck.
   static const int BUILD_SUPPLIES = 500;
+  // A free squad farther from the truck than this is its crew only when no new
+  // one can be had. In recorded matches each was driving within 160 s.
+  static const float CREW_WALK = 600;
   // A squad holds a base at least this long after it was taken: the game
   // sends the defenders that are left to take it back.
   static const float HOLD_SECONDS = 300;
@@ -1006,7 +1009,8 @@ class StavkaHqSquads
   }
 
   // The squad that leaves the base it holds for this task, or null: the one
-  // nearest to it, off a quiet base it has held long enough.
+  // nearest to it, off a quiet base it has held long enough and does not fight
+  // for. Never a control point for a base that is none: only they win.
   StavkaHqSquad Spare(StavkaHqTask task, float now)
   {
     StavkaHqSquad best;
@@ -1014,7 +1018,8 @@ class StavkaHqSquads
     foreach (StavkaHqSquad squad : squads)
     {
       if (squad.phase != "holding" || !squad.taskId.IsEmpty() || squad.alive == 0) continue;
-      if (now - squad.heldSince < HOLD_SECONDS || !Quiet(squad.target)) continue;
+      if (now - squad.heldSince < HOLD_SECONDS || !Quiet(squad.target) || Excused(squad)) continue;
+      if (squad.target.IsControlPoint() && !task.base.IsControlPoint()) continue;
       if (task.id == squad.bannedTask && now < squad.bannedUntil) continue;
       float distance = vector.DistanceXZ(Position(squad), task.base.GetOwner().GetOrigin());
       if (distance < bestDistance) { bestDistance = distance; best = squad; }
@@ -1024,7 +1029,9 @@ class StavkaHqSquads
 
   // A squad that holds a base goes on when the base is lost. It leaves a base
   // the faction holds only for a task that no squad is on, none waits for and
-  // recruitment did not serve within UNMANNED_SECONDS; one squad a tick.
+  // recruitment did not serve within UNMANNED_SECONDS; one squad a tick. Not for
+  // a task that rests: the squads recruited for it died there, and the garrisons
+  // would follow one by one.
   void Release(float now)
   {
     foreach (StavkaHqSquad squad : squads)
@@ -1036,7 +1043,7 @@ class StavkaHqSquads
     StavkaHqSquad spare;
     foreach (string taskId, StavkaHqTask task : tasks)
     {
-      if (!task.live || task.verdict != "can_capture" || SquadsOn(taskId) > 0) { task.unmannedSince = -1; continue; }
+      if (!task.live || task.verdict != "can_capture" || SquadsOn(taskId) > 0 || now < task.restUntil) { task.unmannedSince = -1; continue; }
       if (task.unmannedSince < 0) task.unmannedSince = now;
       if (Waiting(taskId, now) > 0 || now - task.unmannedSince < UNMANNED_SECONDS) continue;
       if (unmanned && (unmanned.base.IsControlPoint() || !task.base.IsControlPoint())) continue;
@@ -1057,7 +1064,7 @@ class StavkaHqSquads
   {
     foreach (StavkaHqSquad squad : squads)
     {
-      if (squad.phase != "moving" || squad.target.IsControlPoint()) continue;
+      if (squad.phase != "moving" || squad.target.IsControlPoint() || Excused(squad)) continue;
       StavkaHqTask point = tasks.Get(NeediestTask(squad, now));
       if (!point || !point.base.IsControlPoint()) continue;
       float left = vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin());
@@ -1573,8 +1580,8 @@ class StavkaHqSquads
   }
 
   // What the faction's next build takes from this HQ: what its truck lacks of
-  // the price, and a crew (`price`) unless one is on lease or a free squad can
-  // be it. 0 while construction is off, has no site or has no truck.
+  // the price, and a crew (`price`) unless one is on lease or a free squad near
+  // can be it. 0 while construction is off, has no site or has no truck.
   int BuildNeeds(SCR_CampaignMilitaryBaseComponent home, int price)
   {
     StavkaHq hq = StavkaHq.ForFaction(faction);
@@ -1588,7 +1595,8 @@ class StavkaHqSquads
     foreach (IEntity vehicle : vehicles) aboard = Math.Max(aboard, StavkaHqConstruction.Supplies(vehicle));
     if (aboard < 0) return 0;
     int needs = Math.Max(0, BUILD_SUPPLIES - aboard);
-    bool crewed = IdleNear(home.GetOwner().GetOrigin()) != null;
+    StavkaHqSquad idle = IdleNear(home.GetOwner().GetOrigin());
+    bool crewed = idle && vector.DistanceXZ(Position(idle), home.GetOwner().GetOrigin()) <= CREW_WALK;
     foreach (StavkaHqSquad squad : squads) if (squad.phase == "leased") crewed = true;
     if (!crewed) needs += price;
     return needs;
@@ -1616,8 +1624,9 @@ class StavkaHqSquads
   // (Aside), while the game lets the faction's players respawn there
   // (SCR_CampaignMilitaryBaseComponent.HandleSpawnPointFaction: the base is in
   // radio contact with the HQ and nobody is capturing it).
-  // `bootstrap` says that it is the HQ.
-  SCR_CampaignMilitaryBaseComponent Source(vector target, bool crew, SCR_EntityCatalogEntry entry, int cost, out string reason, out bool bootstrap, out vector at, out bool shortOfSupplies)
+  // `bootstrap` says that it is the HQ. Without `place` it looks for no place to
+  // stand: a search through the world, too much to ask every second.
+  SCR_CampaignMilitaryBaseComponent Source(vector target, bool crew, SCR_EntityCatalogEntry entry, int cost, out string reason, out bool bootstrap, out vector at, out bool shortOfSupplies, bool place = true)
   {
     shortOfSupplies = false;
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
@@ -1677,6 +1686,7 @@ class StavkaHqSquads
     if (crew && !bestSlot && bestDistance > homeDistance) { reason += "; " + BaseLabel(best) + " is too far for a crew"; return null; }
     reason = "";
     bootstrap = best.IsHQ();
+    if (!place) return best;
     if (bestSlot) at = OpenGround(bestSlot.GetOwner().GetOrigin(), SPAWN_SEARCH, SPAWN_CLEAR);
     else at = Aside(best.GetSpawnPoint(), target);
     return best;
@@ -1792,7 +1802,7 @@ class StavkaHqSquads
   // `kind` say why not.
   // `kind` is "capacity" (the engine's AI budget), "supplies" (the payer
   // cannot pay the price) or "" for any other refusal.
-  bool Recruitable(vector near, bool crew, out string why, out string kind, out SCR_EntityCatalogEntry entry, out int cost, out SCR_CampaignMilitaryBaseComponent source, out bool bootstrap, out vector at, out SCR_ResourceConsumer consumer)
+  bool Recruitable(vector near, bool crew, out string why, out string kind, out SCR_EntityCatalogEntry entry, out int cost, out SCR_CampaignMilitaryBaseComponent source, out bool bootstrap, out vector at, out SCR_ResourceConsumer consumer, bool place = true)
   {
     kind = "";
     if (recruitHalted) { why = "recruitment is stopped this epoch after a charge fault"; return false; }
@@ -1816,7 +1826,7 @@ class StavkaHqSquads
     }
     string reason;
     bool shortOfSupplies;
-    source = Source(near, crew, entry, cost, reason, bootstrap, at, shortOfSupplies);
+    source = Source(near, crew, entry, cost, reason, bootstrap, at, shortOfSupplies, place);
     if (!source) { why = reason; if (shortOfSupplies) kind = "supplies"; return false; }
     SCR_ResourceComponent resources = source.GetResourceComponent();
     if (resources) consumer = resources.GetConsumer(EResourceGeneratorID.DEFAULT, EResourceType.SUPPLIES);
@@ -1933,7 +1943,7 @@ class StavkaHqSquads
   // The idle squad nearest `near` that may be leased, or null. Membership
   // and player precedence are read again now, not from the last tick, so a
   // squad a player took since is never lent. Never the squad `avoid`, nor one
-  // that stays free for a control point (Await).
+  // that stays free for a control point (Await) or fights.
   StavkaHqSquad IdleNear(vector near, string avoid = "")
   {
     StavkaHqSquad best;
@@ -1942,11 +1952,36 @@ class StavkaHqSquads
     {
       if (squad.phase != "idle" || !squad.group || !squad.lessee.IsEmpty() || squad.id == avoid) continue;
       Track(squad);
-      if (squad.alive <= 0 || !PlayerHold(squad).IsEmpty() || OutsideOrder(squad) || Awaits(squad)) continue;
+      if (squad.alive <= 0 || !PlayerHold(squad).IsEmpty() || OutsideOrder(squad) || Awaits(squad) || Excused(squad)) continue;
       float distance = vector.DistanceXZ(Position(squad), near);
       if (distance < bestDistance) { bestDistance = distance; best = squad; }
     }
     return best;
+  }
+
+  // The idle squad that works near `near`, or null: rather than wait for one
+  // that has far to walk, farther than from the HQ, the faction recruits, while
+  // the HQ can pay that beside what the build takes.
+  StavkaHqSquad IdleCrew(vector near, string avoid = "")
+  {
+    StavkaHqSquad idle = IdleNear(near, avoid);
+    if (!idle) return null;
+    float walk = vector.DistanceXZ(Position(idle), near);
+    if (walk <= CREW_WALK || Now() < Math.Max(nextRecruit, nextCrew)) return idle;
+    SCR_CampaignMilitaryBaseComponent home;
+    if (OwnFaction()) home = OwnFaction().GetMainBase();
+    if (!home || vector.DistanceXZ(home.GetOwner().GetOrigin(), near) >= walk) return idle;
+    string why;
+    string kind;
+    SCR_EntityCatalogEntry entry;
+    int cost;
+    SCR_CampaignMilitaryBaseComponent source;
+    bool bootstrap;
+    vector at;
+    SCR_ResourceConsumer consumer;
+    if (!Recruitable(near, true, why, kind, entry, cost, source, bootstrap, at, consumer, false)) return idle;
+    if (home.GetSupplies() - SupplyReserve(home) < BuildNeeds(home, cost)) return idle;
+    return null;
   }
 
   // Whether a worker can be had near `near` now, with nothing spent: an idle
@@ -1958,7 +1993,7 @@ class StavkaHqSquads
     price = 0;
     why = LeaseGate();
     if (!why.IsEmpty()) return false;
-    if (IdleNear(near)) return true;
+    if (IdleCrew(near)) return true;
     float next = Math.Max(nextRecruit, nextCrew);
     if (Now() < next) { why = "the next recruitment is in " + Math.Ceil(next - Now()).ToString() + " s"; return false; }
     string kind;
@@ -1966,7 +2001,7 @@ class StavkaHqSquads
     bool bootstrap;
     vector at;
     SCR_ResourceConsumer consumer;
-    if (!Recruitable(near, true, why, kind, entry, price, payer, bootstrap, at, consumer)) { price = 0; payer = null; return false; }
+    if (!Recruitable(near, true, why, kind, entry, price, payer, bootstrap, at, consumer, false)) { price = 0; payer = null; return false; }
     return true;
   }
 
@@ -1992,7 +2027,7 @@ class StavkaHqSquads
     }
     if (!why.IsEmpty()) { Log("no lease for " + lessee + ": " + why + "."); return ""; }
     float now = Now();
-    StavkaHqSquad squad = IdleNear(near, avoid);
+    StavkaHqSquad squad = IdleCrew(near, avoid);
     if (!squad)
     {
       float next = Math.Max(nextRecruit, nextCrew);
@@ -2236,6 +2271,9 @@ class StavkaHqSquads
       if (squad.waypoint) cleared++;
       ClearOwn(squad);
       if (squad.phase == "leased") EndLease(squad, "released");
+      if (squad.phase == "player" || squad.phase == "lost" || squad.phase == "outside") continue;
+      squad.phase = "suspended";
+      if (why != StavkaRuntime.MISSION_ENDED) Dismount(squad);
     }
     StayAwake(false);
     Capacity();

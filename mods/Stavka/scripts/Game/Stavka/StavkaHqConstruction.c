@@ -1000,12 +1000,12 @@ class StavkaHqConstruction
     Refresh(registry);
     foreach (StavkaHqSite site : sites)
     {
-      string why = "no_truck_source";
-      bool ready = s_Source && s_Source.Ready(faction, site.position, supplies, why);
-      if (ready && LeftToPlayers())
+      string why = "left_to_players";
+      bool ready = !LeftToPlayers();
+      if (ready)
       {
-        ready = false;
-        why = "left_to_players";
+        why = "no_truck_source";
+        ready = s_Source && s_Source.Ready(faction, site.position, supplies, why);
       }
       if (!ready)
       {

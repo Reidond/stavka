@@ -919,7 +919,9 @@ change, the task's completion and the victory.
 - A squad holds a base for at least 300 s, because the game sends the defenders
   that are left to take it back. It goes on when the base is lost. It leaves a
   base the faction still has, and nobody is taking, only for a task that no
-  squad has been on for 60 s while none waits.
+  squad has been on for 60 s while none waits. It stays while it fights, and while
+  no squads are recruited for that task because four were already, and it never
+  leaves a control point for a base that is none.
 
 **Rules it keeps.**
 
@@ -977,9 +979,9 @@ change, the task's completion and the victory.
   So an HQ keeps 170, since the game gives it no barracks and no depot, and
   a control point with both 585. A squad for a Seize task also leaves the HQ
   what the next build takes from it: a crew (300), and what the engineer truck
-  lacks of the 500 a build costs. With a crew on lease, or a free squad to be
-  one, only what the truck lacks; without construction, a site or a truck
-  nothing. A build's own crew does not have to leave that. An HQ starts with
+  lacks of the 500 a build costs. With a crew on lease, or a free squad within
+  600 m to be one, only what the truck lacks; without construction, a site or a
+  truck nothing. A build's own crew does not have to leave that. An HQ starts with
   1000 and a truck with 800: one squad, the crew of the first build and what a
   player needs. After that build the truck has 300, and the HQ keeps 670.
   With an empty truck it would keep 970, and an HQ that holds 1000 could never
@@ -1109,11 +1111,12 @@ change, the task's completion and the victory.
   - A revoke or release stops the executor.
   - In both cases the squads stay in the world as ordinary AI of their
     faction, and nothing is refunded.
-  - **The last order.** When a player takes the role, the grant ends or the
-    seat has been lent for 300 s, a squad that sits in a vehicle, such as the
-    crew of the engineer truck, is told once to get out: the side may have no
-    other truck that can place an HQ. Nothing follows that order. A squad a
-    player has or ordered does not get it, nor one in a vehicle a player is in.
+  - **The last order.** When a player takes the role, the grant ends, the bridge
+    stops during the match or the seat has been lent for 300 s, a squad that sits
+    in a vehicle, such as the crew of the engineer truck, is told once to get out:
+    the side may have no other truck that can place an HQ. Nothing follows that
+    order. A squad a player has or ordered does not get it, nor one in a vehicle a
+    player is in.
   - **When Stavka has the seat again,** a squad that held a base holds it again
     if it is still its side's, and one on its way goes on if its task still
     lives. The others wait for a task. A squad a player ordered meanwhile stays
@@ -1145,8 +1148,10 @@ stopped one, with its counters.
   It needs Stavka in control and a live (`CREATED`/`ASSIGNED`)
   `SCR_EstablishBaseTaskEntity` that Stavka selected for this faction
   (`StavkaHq.GetOnProvidedTaskMade()` with kind `establish`). It takes the idle
-  squad nearest `near`, or recruits one for that task through the same gates,
-  price and debit. There is one lease per Establish task.
+  squad nearest `near` that does not fight, or recruits one for that task through
+  the same gates, price and debit. It recruits as well when that squad is more than
+  600 m away and farther than the HQ, and the HQ can pay a new one beside what the
+  build takes. There is one lease per Establish task.
 - `LeasedGroup(squadId)` is the group for the lessee to order, and
   `Lessee(squadId)` is who holds it. Stavka gives a leased squad no order,
   counts it for no Seize task, and still watches it for player precedence.

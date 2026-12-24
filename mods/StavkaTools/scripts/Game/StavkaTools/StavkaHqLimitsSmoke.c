@@ -58,7 +58,7 @@ class StavkaHqLimitsSmoke
   float startedAt = -1;
   float lastStep;
   // settle | control | sites | supplies | recruited | hung | empty | store |
-  // full | half | seat | arrive | taken | hold | lost | losses | rested
+  // full | half | seat | arrive | taken | rest | hold | lost | losses | rested
   string phase = "settle";
   float phaseAt;
   ref array<SCR_CampaignMilitaryBaseComponent> targets = {};
@@ -148,7 +148,8 @@ class StavkaHqLimitsSmoke
     return vector.DistanceXZ(a.GetOwner().GetOrigin(), b.GetOwner().GetOrigin());
   }
 
-  // The three bases nearest the HQ, not next to it, that AI alone can take.
+  // The three bases nearest the HQ, not next to it, that AI alone can take. No
+  // control points: a squad leaves one only for another.
   void Pick()
   {
     array<SCR_CampaignMilitaryBaseComponent> bases = {};
@@ -162,7 +163,7 @@ class StavkaHqLimitsSmoke
       SCR_CampaignMilitaryBaseComponent best;
       foreach (SCR_CampaignMilitaryBaseComponent base : bases)
       {
-        if (base.IsHQ() || StavkaHqSquads.OwnerOf(base) == engine || StavkaHqSquads.CaptureVerdict(base) != "can_capture" || targets.Contains(base)) continue;
+        if (base.IsHQ() || base.IsControlPoint() || StavkaHqSquads.OwnerOf(base) == engine || StavkaHqSquads.CaptureVerdict(base) != "can_capture" || targets.Contains(base)) continue;
         if (Distance(base, home) < FAR_ENOUGH) continue;
         if (!best || Distance(base, home) < Distance(best, home)) best = base;
       }
@@ -536,6 +537,20 @@ class StavkaHqLimitsSmoke
       // task, 120 s short of the time it holds a base at least.
       foreach (StavkaHqSquad other : executor.squads) if (other != holder) Delete(other);
       if (holder.phase != "holding") Put(now);
+      // Long enough at the base now; but the tasks rest, as after four squads each.
+      holder.heldSince = now - 400;
+      foreach (string restingId, StavkaHqTask resting : executor.tasks) resting.restUntil = now + 900;
+      Asked(now);
+      Enter("rest", now);
+      return;
+    }
+    if (phase == "rest")
+    {
+      home.SetSupplies(0);
+      if (waited < 90 && holder.phase == "holding") return;
+      Check(holder.phase == "holding" && holder.target == taken && holder.taskId.IsEmpty(), "a garrison is not sent to a task that rests because four squads were recruited for it", "after " + Math.Round(waited).ToString() + " s:" + Squads());
+      foreach (string openId, StavkaHqTask open : executor.tasks) open.restUntil = 0;
+      Put(now);
       holder.heldSince = now - 180;
       stayed = true;
       Enter("hold", now);
@@ -615,6 +630,47 @@ class StavkaHqLimitsSmoke
     home.SetSupplies(SHORT);
     Again();
     Enter("empty", now);
+  }
+
+  // What the seat's own code answers about this squad, asked within one tick and
+  // everything put back: whether it leaves its base for a task, or is a crew.
+  void Asked(float now)
+  {
+    StavkaHqTask lesser;
+    foreach (string taskId, StavkaHqTask task : executor.tasks) if (task.live && !task.base.IsControlPoint()) lesser = task;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    SCR_GameModeCampaign.GetInstance().GetBaseManager().GetBases(bases);
+    SCR_CampaignMilitaryBaseComponent point;
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases) if (base.IsControlPoint() && base != taken) point = base;
+    if (lesser && point)
+    {
+      Check(executor.Spare(lesser, now) == holder, "a squad that has held its base long enough may leave it for a task", Squads());
+      StavkaHqSquads.s_StavkaFights = holder.id;
+      Check(!executor.Spare(lesser, now), "not while it fights (SIMULATED)");
+      StavkaHqSquads.s_StavkaFights = "";
+      holder.target = point;
+      Check(!executor.Spare(lesser, now), "nor from a control point for a base that is none", StavkaHqSquads.BaseLabel(point) + " for " + StavkaHqSquads.BaseLabel(lesser.base));
+      holder.target = taken;
+    }
+    else Unproven("a garrison stays at a control point and in a fight", "no such task or no control point");
+    holder.phase = "idle";
+    vector near = home.GetOwner().GetOrigin();
+    string far = Math.Round(vector.DistanceXZ(executor.Position(holder), near)).ToString() + " m from the HQ";
+    string why;
+    SCR_CampaignMilitaryBaseComponent payer;
+    int price;
+    Again();
+    Fill(TRUCK_FULL);
+    home.SetSupplies(0);
+    Check(executor.WorkerAvailable(near, why, payer, price) && !payer, "a free squad far away is a build's crew when the HQ cannot pay another", far + "; " + why);
+    home.SetSupplies(home.GetSuppliesMax());
+    Check(executor.WorkerAvailable(near, why, payer, price) && payer == home && price == CREW, "when it can, a new one is recruited there", far + "; price " + price.ToString() + "; " + why);
+    Check(executor.IdleNear(near) == holder, "the seat knows it as free");
+    StavkaHqSquads.s_StavkaFights = holder.id;
+    Check(!executor.IdleNear(near), "not while it fights (SIMULATED), for a crew");
+    StavkaHqSquads.s_StavkaFights = "";
+    home.SetSupplies(0);
+    holder.phase = "holding";
   }
 
   // Put the squad at the base it held, with no task, as a capture leaves it.

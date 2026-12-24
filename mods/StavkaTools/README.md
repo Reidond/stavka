@@ -550,6 +550,10 @@ the game's owner change. It checks that:
 - one squad stays at a base the side took, the one that stood there; it does not
   leave in the first five minutes, leaves later for a task no other squad can be
   had for, and does not go on holding a base the side lost;
+- that squad is not sent to a task that rests because four squads were recruited
+  for it, and does not leave a control point for a base that is none, nor a fight;
+- a free squad far from the truck is a build's crew only while the HQ cannot pay
+  another, and one that fights is none;
 - squads that die at one task are replaced twice, the other task gets its squads
   too, and after the wait the first gets squads again.
 
@@ -873,7 +877,8 @@ eight minutes). With `broken` the truck's gearbox is destroyed: after two
 stuck deliveries nothing may be offered until it stands repaired somewhere else
 (about half an hour; give it `-stavkaSmokeMinutes 45`). With `dead` the crew is
 killed at the wheel, and the next delivery must drive on with the same truck
-(about ten minutes).
+(about ten minutes). With `refused` the Commander refuses the bridge while the
+crew drives: the bridge stops, and the crew must leave the truck.
 
 ## Seize tasks a player commander leaves
 

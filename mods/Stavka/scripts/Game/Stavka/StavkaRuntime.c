@@ -85,6 +85,8 @@ class StavkaRuntime
   int endTick = -1;
   float endDeadline;
   static const float END_SECONDS = 30;
+  // Why the seat goes back when the mission is over, and not only the bridge.
+  static const string MISSION_ENDED = "mission ended";
   // How long the seat waits for a first grant before the game's AI commander
   // acts in it: time for players to join before the Commander is granted.
   static const float HQ_GRANT_WINDOW_SECONDS = 300;
@@ -553,7 +555,7 @@ class StavkaRuntime
     string outcome = Outcome(endData, config, summary);
     if (!summary.IsEmpty()) Print(Tag() + "Mission ended: " + summary + ".", LogLevel.NORMAL);
     else Print(Tag() + "Mission ended without native end data.", LogLevel.NORMAL);
-    Leave("mission ended");
+    Leave(MISSION_ENDED);
     if (hq) hq.granted = false;
     if (!active || !connected || !reportOutcome || outcome.IsEmpty() || ended)
     {
@@ -579,7 +581,7 @@ class StavkaRuntime
   void Stop()
   {
     active = false;
-    Leave("mission ended");
+    Leave(MISSION_ENDED);
     generation++;
     transport.Abandon();
     if (!connected) return;

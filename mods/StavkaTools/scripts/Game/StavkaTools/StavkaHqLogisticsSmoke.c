@@ -103,6 +103,9 @@
 //   dead     FORCED: the whole crew is killed at the wheel. The next delivery
 //            must get the same truck, with the dead still in its seats, and a
 //            new crew must drive it. The run ends there.
+//   refused  FORCED: the Commander refuses a tick while the crew drives. The
+//            bridge stops for good and the crew must leave the truck to the
+//            side. The run ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -253,7 +256,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "refused")) caseName = named;
     if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
@@ -368,6 +371,7 @@ class StavkaHqLogisticsSmoke
       else if (caseName == "income" || caseName == "gift") LoadStep(now);
       else if (caseName == "broken") BrokenStep(now);
       else if (caseName == "dead") DeadStep(now);
+      else if (caseName == "refused") RefusedStep(now);
       else ReleaseStep(now);
       return;
     }
@@ -505,6 +509,7 @@ class StavkaHqLogisticsSmoke
       if (caseName == "far" && FarStep(build, now)) return;
       if (caseName == "broken" && BrokenTrigger(now)) return;
       if (caseName == "dead" && DeadTrigger(now)) return;
+      if (caseName == "refused" && RefusedTrigger(now)) return;
       if (!build.truck)
       {
         Late(now, MOVING_SECONDS, engine + ": the truck reaches the site and construction takes it");
@@ -633,6 +638,8 @@ class StavkaHqLogisticsSmoke
   static const float ACK_SECONDS = 5;
   // How long the released world is watched before the case's verdict.
   static const float RELEASE_WATCH_SECONDS = 30;
+  // The crew of a refused bridge has left its truck by then: first it stops.
+  static const float REFUSED_CASE_SECONDS = 60;
   // Until the release event, after the mission's end.
   static const float RELEASE_EVENT_SECONDS = 10;
   // stays: from the first get-out that hangs until the crew walks.
@@ -1014,6 +1021,34 @@ class StavkaHqLogisticsSmoke
   {
     SCR_GarbageSystem garbage = SCR_GarbageSystem.GetByEntityWorld(truck);
     return garbage && garbage.IsInserted(truck);
+  }
+
+  bool RefusedTrigger(float now)
+  {
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    if (!StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held) || !vehicle || !crewed || Speed(vehicle) < 3) return false;
+    caseTriggered = true;
+    caseAt = now;
+    caseTruck = vehicle;
+    caseGroup = group;
+    wire.tickStatus = 400;
+    Print("[StavkaHqLogisticsSmoke] FORCED: the Commander refuses the bridge while the crew drives.", LogLevel.NORMAL);
+    return true;
+  }
+
+  void RefusedStep(float now)
+  {
+    bool riding = caseGroup && StavkaHqSquads.Riding(caseGroup) != null;
+    if ((riding || releasedAt < 0) && now - caseAt < REFUSED_CASE_SECONDS) return;
+    caseClosed = true;
+    CaseCheck(releasedAt >= 0 && !bridge.active, "the bridge stops and gives the seat back", releasedWhy);
+    CaseCheck(!riding && caseGroup && caseGroup.GetAgentsCount() > 0, "the crew leaves the truck to the side", "after " + Math.Round(now - caseAt).ToString() + " s, riding " + riding.ToString() + "; the truck does " + Math.Round(Speed(caseTruck)).ToString() + " m/s");
+    Finish("case refused");
   }
 
   bool DeadTrigger(float now)
