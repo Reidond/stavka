@@ -798,7 +798,11 @@ simulated (`SetFactionCommander` with an id no player has), offline:
 
 `-stavkaSmokeHqHandbackCase drive` takes the role only while the truck is on
 its way, `layout` only with a paid layout partly built; without it both run in
-one match. `charge` takes it after the game charged the layout and before Stavka
+one match. `hangs` is the drive case, FORCED: the first get-out of one soldier
+of the crew never ends (`StavkaHqStays.c`, the game's idle tree in place of its
+own), as now and then happens by itself. One order leaves him in the truck;
+the run passes only if the same order is given again and he is out (three
+minutes). `charge` takes it after the game charged the layout and before Stavka
 read that charge: the fixture looks every frame and holds construction's tick
 back until the takeover has landed (the gap is a second at most otherwise). The
 charge must be read, nothing may be marked invalid, and the same layout must be

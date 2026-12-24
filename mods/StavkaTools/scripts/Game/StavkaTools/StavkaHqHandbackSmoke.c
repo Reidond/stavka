@@ -2,7 +2,7 @@
 // enabled only by the authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqHandback 1
 //   [-stavkaSmokeHqFaction US|USSR]            (default US)
-//   [-stavkaSmokeHqHandbackCase drive|layout|charge|boarded|unread|abandoned]
+//   [-stavkaSmokeHqHandbackCase drive|hangs|layout|charge|boarded|unread|abandoned]
 //                                              (default: drive and layout, in this order)
 //   [-stavkaSmokeHqHandbackBy outage|visit]    (default: a player takes the role)
 //   [-stavkaSmokeHqHandbackLent N]             (outage: seconds lent, default 25)
@@ -96,6 +96,10 @@ class StavkaHqHandbackSmoke
   bool wantLayout = true;
   bool wantCharge;
   bool abandoned;
+  // hangs: the drive case, FORCED: the first soldier of the crew told to get
+  // out gets a get-out that never ends (StavkaHqStays.c), once. One order
+  // leaves him in the truck; the same order given again gets him out.
+  bool hangs;
   // boarded | unread: the truck is taken in the gap instead of the role.
   string gapCase;
   // abandoned: the player's layout, and whether the role was taken again.
@@ -162,8 +166,9 @@ class StavkaHqHandbackSmoke
       if (named == "boarded" || named == "unread") gapCase = named;
       wantCharge = named == "charge" || !gapCase.IsEmpty();
       abandoned = named == "abandoned";
+      hangs = named == "hangs";
       wantDrive = named != "layout" && !wantCharge;
-      wantLayout = named != "drive" && !wantCharge && !abandoned;
+      wantLayout = named != "drive" && !wantCharge && !abandoned && !hangs;
     }
     string by;
     if (System.GetCLIParam("stavkaSmokeHqHandbackBy", by)) visit = by == "visit";
@@ -415,6 +420,14 @@ class StavkaHqHandbackSmoke
     riders = null;
     onFootAt = -1;
     if (Leased()) { crew = Leased().id; riders = Leased().group; }
+    if (hangs && which == "drive" && riders)
+    {
+      SCR_AIGetOutVehicle.s_StavkaCrew = riders;
+      SCR_AIGetOutVehicle.s_StavkaStays = null;
+      SCR_AIGetOutVehicle.s_StavkaHangs = 1;
+      SCR_AIGetOutVehicle.s_StavkaLabel = "[StavkaHqHandbackSmoke] drive";
+      Log("drive: FORCED: the first get-out of one soldier of " + crew + " will never end.");
+    }
     if (outage)
     {
       lentAt = now;
@@ -483,7 +496,14 @@ class StavkaHqHandbackSmoke
     if (which == "drive" && ends)
     {
       if (riding && now - phaseAt < hold + LEFT_SECONDS) return;
-      Check(!riding && told >= 1 && told <= StavkaHqSquads.GET_OUT_TRIES, "drive: the crew leaves the truck to whoever commands now, on its last order", told.ToString() + " get-out order(s), riding " + riding.ToString() + ", on foot " + Math.Round(onFootAt - phaseAt).ToString() + " s after the takeover");
+      if (hangs)
+      {
+        bool hung = SCR_AIGetOutVehicle.s_StavkaStays && SCR_AIGetOutVehicle.s_StavkaHangs == 0;
+        SCR_AIGetOutVehicle.s_StavkaCrew = null;
+        Check(hung, "drive: FORCED: the first get-out of one soldier of the crew never ended");
+        Check(!riding && told == 2, "drive: a soldier whose get-out hangs is out after the same order given again", told.ToString() + " get-out order(s), riding " + riding.ToString() + ", on foot " + Math.Round(onFootAt - phaseAt).ToString() + " s after the takeover");
+      }
+      else Check(!riding && told >= 1 && told <= StavkaHqSquads.GET_OUT_TRIES, "drive: the crew leaves the truck to whoever commands now, on its last order", told.ToString() + " get-out order(s), riding " + riding.ToString() + ", on foot " + Math.Round(onFootAt - phaseAt).ToString() + " s after the takeover");
     }
     else if (which == "charge") Log("charge: " + told.ToString() + " get-out order(s) for the crew, riding " + riding.ToString() + ".");
     else Check(told == 0, which + ": the crew is not told to leave the truck", told.ToString() + " get-out order(s)");
