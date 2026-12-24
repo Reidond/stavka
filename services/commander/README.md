@@ -308,8 +308,8 @@ is remembered in the group's memory, `GroupMemory.setbacks`
   hold it; so do `TIMEOUTS_BEFORE_COOLDOWN` (2) `order_timeout`s in a row on
   its orders there (the addon times out only a move, attack or sweep). The
   notes say when the wait begins. A completed order there forgets it, and it
-  no longer counts once the group is `UNREACHABLE_FROM_METERS` (200 m) from
-  where it stood when the wait began (`Setback.from`).
+  no longer counts once the group is `UNREACHABLE_NEARER_METERS` (200 m) nearer
+  to the objective than where it stood when the wait began (`Setback.from`).
 - During the wait the rules give the group the next-best target, or with none
   the nearest held objective it can reach, and the intent says
   `<group> could not get to <objective> lately.` A squad gathering for an

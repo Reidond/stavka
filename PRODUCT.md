@@ -564,7 +564,11 @@ ten minutes after the last one is out of sight. Without that memory a squad
 that pulls back would find every defended base empty. The rule commander:
 
 - never sends a squad at or below half strength into an assault, and withdraws
-  one that falls to it to the nearest held objective;
+  one that falls to it to the nearest held objective, of those with the fewest
+  squads when it is the garrison there;
+- calls no squad away from a base it is taking, worn or not: while a capture runs
+  at an objective the side does not hold, a squad within 300 m of it keeps the
+  order it has, gets no other and is not retired;
 - attacks an objective only with squads ordered in together that count at least
   twice its known defenders (`ASSAULT_RATIO`), and takes one with fewer than
   four known to have four (`UNSEEN_DEFENDERS`): two sound squads go together,
@@ -580,7 +584,7 @@ that pulls back would find every defended base empty. The rule commander:
   defenders while no capture is running;
 - calls an attacker home to a threatened held objective (a known enemy within
   300 m, or it reads `contested`) only when that attacker is not itself in
-  contact and is no farther than 1,000 m;
+  contact, takes no base and is no farther than 1,000 m;
 - raises no squad where a known enemy is within 300 m of where it would appear,
   and none at a base that reads `contested`.
 
@@ -589,7 +593,12 @@ soldier out of six against a defended base, and called a squad in contact back
 across the map for an enemy 600 m from a headquarters. *Away decision,
 2026-12-23:* a base nobody has seen counts as defended by four. Before it, squads
 went one at a time against bases whose defenders they had not seen yet, and each
-was worn down alone. To undo it, set `UNSEEN_DEFENDERS` to 0.
+was worn down alone. To undo it, set `UNSEEN_DEFENDERS` to 0. *Away decision,
+2026-12-24:* nobody leaves a capture that runs. Before it, a worn squad was
+withdrawn from a base at 70%, and one enemy near an empty base called a sound one
+out of it. A capture takes about a minute and the rules decide every 45 seconds,
+so worn squads never finished one. To undo it, let `isTaking` in
+`brain/orders.ts` return false.
 
 A base of the side's own that reads `contested` (the planner's checks above) is
 held and threatened for the rules too, whether or not a squad sees the enemy in
@@ -597,7 +606,9 @@ it: it is garrisoned and defended, never attacked. *Away decision, 2026-12-24.*
 Before it, the rules sent a squad to take their own headquarters while an enemy
 patrol walked through it (issue 426). An addon that never sends `capturable`
 does not say whose a contested base is, and there the rules still defend it and
-attack it.
+attack it. A base that fell with a squad in it reads `contested` as well, and says
+`capturable`: the order to hold it has no point any more, the squad gets another
+and counts as nobody's garrison. *Away decision, 2026-12-24.*
 
 **A spent squad makes room for a new one.** A squad never gets a soldier back,
 and the cap counts squads, not soldiers. With the cap reached, manpower for a
@@ -607,7 +618,8 @@ follows. Only a squad that this Commander raised, that is at a held objective or
 has stood still for two minutes, with no known enemy within 300 m, and none at a
 base of the side's own that reads `contested`. One at a time: the next goes once
 a new squad has appeared, or after five minutes (`RETIRE_AGAIN_MS`). A squad the
-game would not remove keeps its post for as long, and another is tried.
+game would not remove keeps its post for as long, and another is tried. An order
+that came too late (`order_too_old`) was never tried and does not count.
 
 No squad vanishes before the eyes of a player near it. A squad a player holds is
 never ordered at all, a despawn included. The wire does not say where players
@@ -648,14 +660,17 @@ running with nothing to act on.
 **A squad that cannot get there goes elsewhere.** When the addon ends a squad's
 order `destination_not_reached`, or ends two of its orders to the same objective
 in a row `order_timeout`, the rule commander does not send that squad to that
-objective for fifteen minutes, or until the squad is 200 m from where it failed. The squad
-attacks the next-best objective, or
+objective for fifteen minutes, or until the squad is 200 m nearer to it than where
+it failed. The squad attacks the next-best objective, or
 holds the nearest held one it can get to, or stays where it is with no order. An
 order to that objective that completes forgets the wait. The wait binds only the
 rule commander (issues 71 and 73). The general is told which objectives a squad
 could not reach in that time and is asked to send it elsewhere. *Away decision, 2026-12-23:* the 200 m. In
 the live match a squad that failed before it had left its start came within
-160 m of that base later, still marked as unable to reach it. Before it was
+160 m of that base later, still marked as unable to reach it. *Away decision,
+2026-12-24:* nearer, and not only away. Before it, in a simulated hour, two pairs
+of squads took turns at a base with a blocked way: on the walk back to their post
+the wait was over. Before the general was
 told, in the live match of 2026-12-15, it sent the same squads to one
 unreachable base again and again (section 11, M2).
 
@@ -673,7 +688,7 @@ more than 300 m from where its order sends it is stuck when nothing explains it:
 no known enemy within 600 m, no casualty in the last two minutes, no capture
 running at its target or where it stands. The rule commander treats the target
 as one the squad could not get to: for fifteen minutes, or until the squad is
-200 m away, it gets the next-best target or the nearest held objective, and with
+200 m nearer to it, it gets the next-best target or the nearest held objective, and with
 neither it keeps the order it has. *Away decision, 2026-12-23.* Before it, such
 a squad waited for the addon's fifteen minute deadline, twice.
 

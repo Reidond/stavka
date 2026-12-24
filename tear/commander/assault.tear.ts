@@ -3,7 +3,8 @@
 // its squads are outnumbered by the known defenders", withdraws a squad that
 // falls to half strength, and remembers the most defenders it saw for ten
 // minutes after they are out of sight, which is longer than a trial. "While no
-// capture is running": the squads that are taking the base stay in it.
+// capture is running": the squads that are taking the base stay in it, the
+// worn ones too.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -75,9 +76,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     else state.hurt.push(action.squad);
     state.most = Math.max(state.most, state.inSight);
     const [x, y, z] = AIRPORT.position;
+    // A base is taken by who stands in it; until then they are on the way.
+    const metres = state.capture ? 20 : 400;
     const groups = SQUADS.map((id, index) => ({
       ...group(id),
-      position: [x + 400 + index * 10, y, z] as const,
+      position: [x + metres + index * 10, y, z] as const,
       status: "moving" as const,
       strength: { current: state.hurt.includes(id) ? 3 : 6, max: 6 },
     }));
@@ -99,13 +102,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     const assault = standing(detail).filter(attacks);
     const weak = assault.filter((row) => state.hurt.includes(row.squad));
     assert(
-      weak.length === 0,
+      state.capture || weak.length === 0,
       "a-squad-at-half-strength-leaves-the-assault",
       `${weak.map((row) => row.squad).join(", ")} attack(s) at half strength`,
     );
-    const left = state.before.filter(
-      (squad) => !state.hurt.includes(squad) && !assault.some((row) => row.squad === squad),
-    );
+    const left = state.before.filter((squad) => !assault.some((row) => row.squad === squad));
     assert(
       !state.capture || left.length === 0,
       "squads-that-are-taking-a-base-stay-in-it",

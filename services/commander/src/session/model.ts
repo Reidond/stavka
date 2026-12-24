@@ -129,7 +129,7 @@ export const GroupMemory = Schema.Struct({
       since_ms: Nat,
     }),
   ),
-  /** When the game last refused to remove the group (`brain/rules.ts` `RETIRE_AGAIN_MS`). */
+  /** When the game last refused to remove the group, or failed at it (`RETIRE_AGAIN_MS`). */
   despawn_refused_at_ms: Schema.optionalKey(Nat),
 });
 export type GroupMemory = typeof GroupMemory.Type;

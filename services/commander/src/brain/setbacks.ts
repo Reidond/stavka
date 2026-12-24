@@ -1,4 +1,4 @@
-import type { CommandType, Vector3 } from "@stavka/protocol";
+import type { CommandType, ObjectiveState, Vector3 } from "@stavka/protocol";
 
 import type { GroupMemory, Setback } from "../session/model";
 import { distance } from "../session/world";
@@ -24,14 +24,15 @@ import { distance } from "../session/world";
  */
 export const UNREACHABLE_COOLDOWN_MS = 900_000;
 /**
- * The wait ends early once the group is this far from where it stood when its
- * order there failed: the verdict was about the way from that place. In the
- * live match of 2026-12-15 a squad failed to reach Moss Hill 66 s into the
- * match, before it had left its start, was 200 m away from there two minutes
- * later and came within 160 m of the base; for the rest of the fifteen minutes
- * it still counted as unable to get there.
+ * The wait ends early once the group is this much nearer to the objective than
+ * it stood when its order there failed: the verdict was about the way from that
+ * place. In the live match of 2026-12-15 a squad failed to reach Moss Hill 66 s
+ * into the match, before it had left its start, and came within 160 m of the
+ * base later; for the rest of the fifteen minutes it still counted as unable to
+ * get there. One that has only walked away, to the post it holds meanwhile, has
+ * the blocked way before it again.
  */
-export const UNREACHABLE_FROM_METERS = 200;
+export const UNREACHABLE_NEARER_METERS = 200;
 
 /**
  * The `order_timeout`s in a row, on orders of one group to one objective, that
@@ -124,21 +125,22 @@ export const setbacksAfter = (
  * order of its to there ended `destination_not_reached`, or
  * `TIMEOUTS_BEFORE_COOLDOWN` in a row ended `order_timeout`, or the rules found
  * it stuck on its way there (`stuckSetbacks`), less than
- * `UNREACHABLE_COOLDOWN_MS` ago and less than `UNREACHABLE_FROM_METERS` from
- * where it is now (`position`).
+ * `UNREACHABLE_COOLDOWN_MS` ago, and it is not `UNREACHABLE_NEARER_METERS`
+ * nearer to it now (`position`) than it was then.
  */
 export const coolingDown = (
   memory: Pick<GroupMemory, "setbacks"> | undefined,
-  objectiveId: string,
+  objective: Pick<ObjectiveState, "id" | "position">,
   nowMs: number,
   position?: Vector3,
 ): boolean =>
   memory?.setbacks?.some(
     (setback) =>
-      setback.objective_id === objectiveId &&
+      setback.objective_id === objective.id &&
       setback.until_ms !== null &&
       nowMs < setback.until_ms &&
       (position === undefined ||
         setback.from === undefined ||
-        distance(position, setback.from) < UNREACHABLE_FROM_METERS),
+        distance(setback.from, objective.position) - distance(position, objective.position) <
+          UNREACHABLE_NEARER_METERS),
   ) === true;
