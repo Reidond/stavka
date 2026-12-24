@@ -430,16 +430,20 @@ class StavkaHqTruckJam
   vector first;
   int tries;
 
-  // A new drive order: the clock starts again, the tries stay spent.
-  void Restart()
+  // A new drive order: the clock starts again, the tries stay spent. It runs
+  // from the order on: a truck that never moves off is jammed as soon as its
+  // time to start is over (Starting). The game's STUCK often comes in the 8 s
+  // after that.
+  void Restart(vector position, float now)
   {
     anchorAt = -1;
-    stillAt = -1;
+    still = position;
+    stillAt = now;
   }
 
   // Once a second on a crewed drive: 0 fine, 1 jammed, 2 jammed again with
-  // every try spent.
-  int Observe(vector position, float now)
+  // every try spent. stuck: the game gave up on it here, so it is jammed.
+  int Observe(vector position, float now, bool stuck)
   {
     if (tries > 0 && vector.DistanceXZ(position, first) > FREE_METRES) tries = 0;
     if (stillAt < 0 || vector.DistanceXZ(position, still) > STILL_METRES)
@@ -452,9 +456,9 @@ class StavkaHqTruckJam
       anchor = position;
       anchorAt = now;
     }
-    if (now - anchorAt < SECONDS && now - stillAt < STILL_SECONDS) return 0;
+    if (!stuck && now - anchorAt < SECONDS && now - stillAt < STILL_SECONDS) return 0;
     if (tries > 0 && now - triedAt < TRY_SECONDS) return 0;
-    Restart();
+    Restart(position, now);
     triedAt = now;
     if (tries >= TRIES) return 2;
     if (tries == 0) first = position;

@@ -1719,7 +1719,12 @@ then the delivery ends `stuck`. For the game a truck that stands in water or has
 no working gearbox is not a destroyed one, and would be sent again and again. So
 one that ended `stuck` twice within 20 m of one place, for any reason, is left
 alone (`no_truck`: no Establish is offered) until it stands
-more than 20 m from there. Each is logged: `the truck is jammed at <pos>, ...; backing off
+more than 20 m from there. Where the game's `STUCK` comes first all the same
+(seen: 5 to 16 s after the order, on a truck that never moved off, and near the
+goal, where a truck may turn on the spot for half a minute and is not backed off
+for that), it counts as a jam: the crew boards again, and the truck backs off
+before anything else. Such a boarding is not the one new boarding of a crew that left the truck (below);
+the six tries bound it. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
 
 **A closed gate.** Where a gate closes the road, the game itself stops the
@@ -1736,7 +1741,7 @@ A parked truck needs about 10 s to start: the driver plans its way, releases
 the handbrake and starts the engine first. So after every drive order, the ones
 of a back-off too, standing still is no jam until the truck has moved 1 m or
 20 s have passed. A truck that has still not moved by then gets the same order
-once more, and only after that a back-off. Before this rule the 8 s ran out as
+once more, and after another 20 s a back-off. Before this rule the 8 s ran out as
 the truck pulled away, and nearly every delivery began with a needless back-off:
 a turn on the spot that at some headquarters was a jam of its own.
 
@@ -1851,9 +1856,8 @@ member of the squad at the wheel and the leader within 20 m of the truck but
 not in it, the driver becomes the squad's leader
 (`AIGroup.SetNewLeader`, as `SCR_AIGroup.SetNewConsciousLeader` calls it when a
 leader falls), the same get-in order completes on the leader, and the drive
-starts. When it is the driver who cannot get in, two of the squad sit in the cab
-beside an empty wheel; after 30 s of that one of them moves over to it, by the
-call with which the game's own AI changes seats
+starts. When it is the driver who cannot get in, others sit in the cab beside an
+empty wheel; after 30 s of that one of them moves over to it, by the call with which the game's own AI changes seats
 (`CompartmentAccessComponent.GetInVehicle`, as in `SCR_AIChangeCompartment`),
 and the get-in order completes on the leader (`moves over to it from his seat`
 in the log). Whoever is left outside follows on foot, as the fourth soldier
