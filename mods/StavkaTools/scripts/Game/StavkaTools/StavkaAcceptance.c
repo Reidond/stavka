@@ -68,6 +68,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
   protected ref StavkaHqAfterEndSmoke m_StavkaHqAfterEndSmoke;
   protected ref StavkaHqAwakeSmoke m_StavkaHqAwakeSmoke;
+  protected ref StavkaPatrolsSmoke m_StavkaPatrolsSmoke;
   protected ref StavkaEye m_StavkaEye;
   protected ref StavkaHqFactsSmoke m_StavkaHqFactsSmoke;
   protected ref StavkaReporter m_StavkaReporter;
@@ -156,6 +157,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqFacts 1`: what the seat's Commander is
     // told once it asks (StavkaHqFactsSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqFactsSmoke.Requested()) { m_StavkaHqFactsSmoke = new StavkaHqFactsSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokePatrols hold|roam|off`: the game's ambient
+    // patrols beside both seats (StavkaPatrolsSmoke.c).
+    if (StavkaSmokeRequested() && StavkaPatrolsSmoke.Requested()) { m_StavkaPatrolsSmoke = new StavkaPatrolsSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqOff 1`: what refused keys and a silent
     // service do to the seat (StavkaOffSmoke.c).
     if (StavkaSmokeRequested() && StavkaOffSmoke.SeatRequested()) { m_StavkaOffSmoke = new StavkaOffSmoke(true); m_StavkaSmokeChecked = true; return; }
@@ -219,6 +223,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);
     if (m_StavkaHqAfterEndSmoke) m_StavkaHqAfterEndSmoke.Update(timeSlice);
     if (m_StavkaHqAwakeSmoke) m_StavkaHqAwakeSmoke.Update(timeSlice);
+    if (m_StavkaPatrolsSmoke) m_StavkaPatrolsSmoke.Update(timeSlice);
     if (m_StavkaEye) m_StavkaEye.Update();
     if (m_StavkaHqFactsSmoke) m_StavkaHqFactsSmoke.Update(timeSlice);
     if (m_StavkaWireSmoke) m_StavkaWireSmoke.Update(timeSlice);

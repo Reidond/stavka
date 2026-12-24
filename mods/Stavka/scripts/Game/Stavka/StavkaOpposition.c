@@ -24,10 +24,10 @@
 // the flag the Conflict header would have set and lets the system run again,
 // and keeps one temporary observer (ObserversSystem.InsertObserverSP, a point
 // owned by a key) on every squad the commander controls, removed when the
-// squad is gone. Nothing else is touched: which patrols exist, their faction,
-// strength and waypoints, the spawn and despawn distances, the active-AI
-// budget (ambient patrols appear until the server's limit is full), and what
-// a patrol does when its base falls
+// squad is gone. How many patrol soldiers may be in the world at once is
+// Stavka's too (StavkaPatrols.c). Nothing else is touched: which patrols exist,
+// their faction, strength and waypoints, the spawn and despawn distances, and
+// what a patrol does when its base falls
 // (SCR_CampaignMilitaryBaseComponent sends live remnants to retake it and
 // retires the rest) are the engine's own.
 //

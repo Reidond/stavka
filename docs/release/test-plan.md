@@ -225,10 +225,8 @@ squad in ten is stuck.
 [Workshop page](workshop-page.md) as "N squads of six, with P players connected", and
 in S8 in PRODUCT.md. If 12 passes, write "ten whole squads, the addon's maximum".
 
-The FIA counts toward the 128 too, and its patrols appear until the limit is full. On
-Everon, players at two places were enough for that ([server.md](server.md), "The 128
-AI soldiers"). So the addon may find no room for all the squads of a step. Record
-`ai_max` with every step.
+The FIA counts toward the 128 too: its patrols take up to 48 soldiers
+([server.md](server.md), "The 128 AI soldiers"). Record `ai_max` with every step.
 
 ## After the tests
 

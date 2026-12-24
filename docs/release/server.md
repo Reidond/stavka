@@ -68,13 +68,15 @@ about 1.5 times as long for the same work, so its numbers here are estimates.
   the game host. 96 soldiers on the march took about 12, so about 18 there. Over whole
   one-minute fights, 64 soldiers kept 60 FPS in three of six and 96 in none of five (27
   to 50 FPS). What connected players add was not measured.
-- **A smaller share gives players no room.** The game's own FIA patrols come where
-  players are and take what is free: 93 soldiers with players at one place, all 128
-  with players at two, within half a minute.
+- **The game's own FIA patrols would take the rest.** They come where players are: 93
+  soldiers with players at one place, all 128 with players at two, within half a minute.
 - **At the limit nobody gets new soldiers.** A barracks sells players no AI soldier, base
   defenders cannot be switched on, and a seat recruits no squad and replaces none. With
   players at two places before the seats had recruited, neither seat had a squad after
-  200 s. Soldiers who are there already stay. No tried setting prevents this.
+  200 s. No server setting prevents this.
+- **So Stavka holds the patrols to 48 soldiers.** Further patrols wait until others are
+  dead or gone. With two full seats 16 of the 128 stay for players' soldiers. It is on
+  unless the profile says `"opposition": false`; then the patrols fill the server again.
 
 ## Compared with today
 

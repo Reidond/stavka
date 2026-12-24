@@ -1171,9 +1171,11 @@ owner, 2026-12-22: the published addon holds only the product.*
   places no enemy and gives none an order. *Away decision, 2026-12-11.* Before
   it, six live matches met no enemy. To undo it, set `"opposition": false` in
   the server profile. The patrols share the 128 active AI characters with
-  the commander's squads. The engine's own comments say no new patrol appears
-  once half of them are in use; measured, they appear until all 128 are in use
-  (`docs/release/server.md`).
+  the commander's squads, and the engine lets them appear until all 128 are in
+  use. So while Stavka plays, on Arland and in the HQ seat, they get at most 48
+  soldiers at a time (`StavkaPatrols.c`): further patrols wait until others are
+  dead or gone, and a living one is never removed (`docs/release/server.md`).
+  *Away decision, 2026-12-24;* `"opposition": false` undoes it too.
 - **Capture progress.** `capture_progress` is the share of the engine's seizing
   timer that has run while a capture is running (at most 0.99), 1 on a held
   base, 0 otherwise. A capture runs only while the attackers in the 50 m seizing
@@ -1233,7 +1235,7 @@ only the seat.
 
 | Option | What it adds |
 |---|---|
-| `hq_squads` | AI squads work the Seize tasks the model chose, at most two per task. Each is the faction's catalog fire team, bought for its real price (300 supplies) from the stock of the headquarters or a held base with a barracks, whichever is nearest to the task and can pay. At most one recruitment every 15 s and four squads per task, then none for it for 15 minutes. What a player needs stays at the base that pays (at the headquarters 170, and the crew and load of the next build, as long as a full store still pays a squad). A seat's squads are at most 32 soldiers, and it recruits nobody into the last tenth of the engine's 128 AI limit, which it leaves to the soldiers players recruit. The game's own patrols take what is free, and at a full limit a seat gets no squad (`docs/release/server.md`). The engine switches off soldiers more than about 1 km from every player; a seat's squads stay awake. A squad stands up beside the players' respawn point, at least 25 m from every place they spawn at. One squad holds a base that was taken, until it is lost or a task finds no other squad |
+| `hq_squads` | AI squads work the Seize tasks the model chose, at most two per task. Each is the faction's catalog fire team, bought for its real price (300 supplies) from the stock of the headquarters or a held base with a barracks, whichever is nearest to the task and can pay. At most one recruitment every 15 s and four squads per task, then none for it for 15 minutes. What a player needs stays at the base that pays (at the headquarters 170, and the crew and load of the next build, as long as a full store still pays a squad). A seat's squads are at most 32 soldiers, and it recruits nobody into the last tenth of the engine's 128 AI limit, which it leaves to the soldiers players recruit. The game's own patrols have at most 48 of the 128, so that they do not take the room of the squads (`docs/release/server.md`). The engine switches off soldiers more than about 1 km from every player; a seat's squads stay awake. A squad stands up beside the players' respawn point, at least 25 m from every place they spawn at. One squad holds a base that was taken, until it is lost or a task finds no other squad |
 | `hq_construction` | A second kind of task, Establish. The faction's starter engineer truck (800 supplies) is driven to a site by an AI crew, the game's own HQ composition is placed for 500 supplies from the truck, and the crew builds it. That extends the radio network, which harbours never do. Where the game's rules allow it, the site is one from which the new base's own radio reaches a control point, and the option says so. A short truck is loaded at a held base first. One live Establish task per side. Once a player of the side has deployed, the starter truck is left to the players for the first five minutes of the match, or two when the side has no base in reach. |
 | `hq_dual` | Two commanders in one game process: the US seat as `BLUFOR` and the USSR seat as `OPFOR`, each with its own grant, state and stop |
 
