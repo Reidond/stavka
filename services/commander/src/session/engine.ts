@@ -279,6 +279,8 @@ const UNANSWERED: ReadonlySet<string | null> = new Set([RECEIPT_TIMEOUT, MISSION
 const PACE_BURST = 6;
 /** How the note begins that says until when the rules command under a grant ahead of its pace. */
 const PACED_NOTE = "the rules command for the general";
+/** The trigger of the rules' decisions while the pace holds the general back. */
+const PACED_TRIGGER = "paced";
 /** A round of the sergeants has this many requests open at a time; the rest wait their turn. */
 const SERGEANTS_AT_ONCE = 2;
 type Actor = DecisionRecord["actor"];
@@ -822,8 +824,9 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /**
    * The pace lets the general's next call out more than one interval after
-   * `at`: hard events ran ahead of it. Nobody would command the squads until
-   * then, so the rules do (`rulesMeanwhile`). A native seat has no rules.
+   * `at`: hard events ran ahead of it, or the grant has fewer requests than
+   * intervals. A squad without an order would wait that long, so the rules
+   * command it (`rulesMeanwhile`). A native seat has no rules.
    */
   const outOfPace = (meta: Meta, at: number): boolean =>
     !isHq(meta) && generalPacedAt(meta) > at + settings.generalIntervalMs;
@@ -1556,14 +1559,20 @@ export const makeSessionEngine = Effect.gen(function* () {
         ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
         retiredAtMs: state.tactical.retired_at_ms,
       };
-      for (const { group_id, objective_id, setbacks } of stuckSetbacks(input)) {
+      // While the pace holds the general back his plan stands: a squad with an
+      // order keeps it, whatever the rules' own doctrine says of it.
+      const paced = trigger === PACED_TRIGGER;
+      for (const { group_id, objective_id, setbacks } of paced ? [] : stuckSetbacks(input)) {
         remember(state, group_id, { setbacks });
         note(
           state,
           `${group_id} stands still on its way to ${objective_id}; the rules send it elsewhere for ${UNREACHABLE_COOLDOWN_MS / 60_000} min`,
         );
       }
-      const drafts = ruleOrders({ ...input, groups: state.tactical.groups });
+      const drafts = ruleOrders({ ...input, groups: state.tactical.groups }).filter(({ body }) => {
+        const groupId = groupIdOf(body);
+        return !paced || groupId === null || input.current[groupId] === undefined;
+      });
       if (drafts.length === 0) return;
       const decision = nextDecision(state);
       const orders = yield* enqueue(state, drafts, decision.id);
@@ -1837,13 +1846,13 @@ export const makeSessionEngine = Effect.gen(function* () {
         return;
       }
       const until = new Date(generalPacedAt(meta)).toISOString().slice(11, 19);
-      const text = `${PACED_NOTE} until ${until} UTC: ${meta.grant?.requests_used} of ${meta.grant?.request_budget} request(s) are used, more than the grant's pace allows by now. Before that only a lost squad or base calls the general`;
+      const text = `${PACED_NOTE} until ${until} UTC: ${meta.grant?.requests_used} of ${meta.grant?.request_budget} request(s) are used, more than the grant's pace allows by now. Before that only a lost squad or base calls the general, and a squad with an order keeps it`;
       if (!meta.notes.some((entry) => entry.text === text)) {
         const notes = meta.notes.filter((entry) => !entry.text.startsWith(PACED_NOTE));
         state.meta = { ...meta, notes };
         note(state, text);
       }
-      yield* runRules(state, "paced");
+      yield* runRules(state, PACED_TRIGGER);
     });
 
   const startGeneral = (state: State) =>
