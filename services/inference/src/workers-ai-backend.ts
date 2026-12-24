@@ -79,6 +79,12 @@ const UNAUTHENTICATED_CODES = new Set([
   "2044", // provider credentials required and none stored
   "2049", // Unified Billing not available and no provider key; for an empty balance see below
 ]);
+// Codes that say no answer came, so the provider has the request and may charge
+// for it (Cloudflare's pages, read 2026-12-24). AI Gateway: 2005 "Failed to get
+// response from provider". Workers AI: 3007 "Request timeout" and 3008 "Request
+// was aborted". They count like a deadline or a lost connection.
+const TIMED_OUT_CODE = "3007";
+const UNANSWERED_CODES = new Set(["2005", TIMED_OUT_CODE, "3008"]);
 // A provider that does not serve the region answers HTTP 451. Through the
 // gateway that arrived as the generic code 7003 with the provider's sentence
 // ("Typesafe is not available in your region", measured 2026-12-10 on a call
@@ -152,6 +158,8 @@ export const backendErrorFromThrown = (thrown: unknown): BackendError => {
         message: explained(LOCATION_REFUSED_ADVICE, raw),
       });
     }
+    if (code === TIMED_OUT_CODE) return new BackendTimeout({ message });
+    if (UNANSWERED_CODES.has(code)) return new BackendFailed({ message, answered: false });
     return new BackendFailed({ message });
   }
   // A provider error passed through without a gateway code.
