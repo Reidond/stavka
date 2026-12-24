@@ -9,12 +9,16 @@
 //   were, and a record that names the commit and says whether they are its own.
 // - deploy-says-how-it-ended: a build that the host left again for the one
 //   before is no success, though that one's bridge connected; nor is one whose
-//   bridge stopped, or one that the agent did not install; nor one that is
-//   installed and whose bridge did not connect, with the server up or not.
+//   bridge stopped, or one that the agent did not install or says nothing of;
+//   nor one that is installed and whose bridge did not connect, with the server
+//   up or not.
 // - deploy-says-before-it-starts: before the upload it says when the server's
 //   bridge is not connected now, because the agent then goes back from no
-//   build whose bridge stays silent; and it names a commit that is not on
-//   `origin/main`.
+//   build whose bridge stays silent, and when the agent does not say; and it
+//   names a commit that is not on `origin/main`.
+// - deploy-names-the-way-back: a build that stays though its bridge did not
+//   connect ends with the command that puts the build before back, or with the
+//   one that lists the builds when nobody knows which that was.
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -32,12 +36,16 @@ import {
 } from "./support/scripts.ts";
 import { REPOSITORY, taskPackage, write } from "../tasks/support/repository.ts";
 
+/** The build the server runs before each install. */
+const BUILD_BEFORE = "b-20261201T000000-0123456789ab";
+
 /**
  * The agent's CLI in its container. `status` says what the server runs before
  * the install (`TEAR_BEFORE`): its bridge is connected, it is still connecting,
- * or the server is down. An install succeeds, the host goes back to the build
- * before, the new build's bridge stops, it stays silent, the server does not
- * stay up on the build, or the agent refuses.
+ * or the server is down; or it says nothing. An install succeeds, the host goes
+ * back to the build before, the new build's bridge stops, it stays silent, the
+ * server does not stay up on the build, or the agent refuses or ends without
+ * saying anything.
  */
 const PODMAN = `#!/usr/bin/env node
 const [, , , command, build] = process.argv.slice(2);
@@ -45,14 +53,16 @@ const ends = process.env.TEAR_INSTALL;
 const before = process.env.TEAR_BEFORE;
 const server = (up, bridge) => ({
   state: up ? "running" : "stopped", container: "reforger-server",
-  addon_build: "b-20261201T000000-0123456789ab", bridge: up ? { state: bridge } : null,
+  addon_build: "${BUILD_BEFORE}", bridge: up ? { state: bridge } : null,
 });
+if (command === "status" && before === "unknown") process.exit(1);
 if (command === "status") console.log(JSON.stringify(server(before !== "down", before)));
 if (command !== "install") process.exit(0);
 if (ends === "refused") {
   console.error('{"code":"BUSY","message":"server is held by restart"}');
   process.exit(1);
 }
+if (ends === "mute") process.exit(0);
 const [status, state, message] = {
   connected: ["connected", "connected", null],
   failed: ["failed", "connected", "went back"],
@@ -63,7 +73,7 @@ const [status, state, message] = {
 console.log(JSON.stringify({ build, status, server: { ...server(state !== null, state), addon_build: build }, message }));
 `;
 
-type Install = "connected" | "failed" | "stopped" | "silent" | "down" | "refused";
+type Install = "connected" | "failed" | "stopped" | "silent" | "down" | "refused" | "mute";
 /** The status the task prints for it. */
 const PRINTED: Record<Install, string> = {
   connected: "connected",
@@ -72,9 +82,10 @@ const PRINTED: Record<Install, string> = {
   silent: "installed",
   down: "installed",
   refused: "not_installed",
+  mute: "not_installed",
 };
 /** What the server runs when the task begins. */
-type Before = "connected" | "connecting" | "down";
+type Before = "connected" | "connecting" | "down" | "unknown";
 interface Act {
   readonly op: "deploy";
   /** The addon's sources: the commit's, or with a file that was changed or added since. */
@@ -92,6 +103,8 @@ interface Ended {
   readonly status: unknown;
   /** What standard error said before the upload began. */
   readonly said: { readonly noWayBack: boolean; readonly unmerged: boolean };
+  /** The commands it named after the upload to go on with. */
+  readonly next: ReadonlyArray<string>;
 }
 
 interface Snap {
@@ -201,14 +214,18 @@ const desk = host<Trial, Act, Ended, Snap>({
           if (trial.uploaded.has(build)) continue;
           trial.uploaded.set(build, look(trial, build, action.tree !== "commit"));
         }
-        const [first = ""] = stderr.split("> Prepare the upload");
+        const [first = "", ...rest] = stderr.split("> Prepare the upload");
         done({
           exit,
           status: stdout === "" ? null : (JSON.parse(stdout) as { status: unknown }).status,
           said: {
-            noWayBack: /^WARNING: .* is not (connected|up) now/m.test(first),
+            noWayBack:
+              /^WARNING: .* (is not (connected|up) now|did not say what the game server runs)/m.test(
+                first,
+              ),
             unmerged: /^WARNING: .* is not on origin\/main/m.test(first),
           },
+          next: rest.join().match(/pnpm stavka host (install [\w-]+|builds)/g) ?? [],
         });
       });
     });
@@ -240,8 +257,9 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
           "silent",
           "down",
           "refused",
+          "mute",
         ]),
-        before: g.element<Before>(["connected", "connecting", "down"]),
+        before: g.element<Before>(["connected", "connecting", "down", "unknown"]),
         commit: g.element(["merged", "ahead"] as const),
         desk: g.element<Desk>(["away", "on-the-host", "new-host", "nowhere"]),
       }) as never,
@@ -253,7 +271,7 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
   },
   reply(_w, sent, raw) {
     const action = sent.action as Act;
-    const { said, ...ended } = raw as Ended;
+    const { said, next, ...ended } = raw as Ended;
     const reached = action.desk !== "nowhere";
     const toSay = {
       noWayBack: reached && action.before !== "connected",
@@ -265,6 +283,11 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
         : { exit: 1, status: null },
     );
     expect(said, "deploy-says-before-it-starts").toEqual(toSay);
+    const stays = arrives(action) && ["silent", "down"].includes(action.install);
+    const goesBack = action.before === "unknown" ? "builds" : `install ${BUILD_BEFORE}`;
+    expect(next, "deploy-names-the-way-back").toEqual(
+      stays ? [`pnpm stavka host ${goesBack}`] : [],
+    );
   },
   check(w) {
     const { builds } = w.snapshots.desk;
