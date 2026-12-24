@@ -189,6 +189,15 @@ export const ConfigUpdates = Schema.Struct({
    * not know this update ignores it and never sends the key.
    */
   report_ended_tasks: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `true` asks the addon of an `hq_mode` epoch for what the seat's model
+   * needs to choose (`packages/protocol/README.md`, "What the seat is told"):
+   * `control_point` and `radio_range_meters` on its objectives, and
+   * `supplies`, `squads` and `victory` in `hq`, for the rest of the game
+   * process. An addon that does not know this update ignores it and never
+   * sends the keys.
+   */
+  report_hq_facts: Schema.optionalKey(Schema.Boolean),
 });
 export type ConfigUpdates = typeof ConfigUpdates.Type;
 

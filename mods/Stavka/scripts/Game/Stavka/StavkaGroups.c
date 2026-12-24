@@ -1067,9 +1067,13 @@ class StavkaGroups
   // A name the protocol's text rule accepts (1-128 characters, trimmed, no
   // control characters), or the objective id when the base offers none.
   // The base's map name in the server's language ("Moss Hill"); both
-  // headquarters are "Main Operating Base", so theirs carries the owner.
+  // headquarters are "Main Operating Base", so theirs carries the owner. The
+  // game calls every base that was built in the match "Base": such a base is
+  // named by its map square, as the Establish option that made it was ("Built
+  // base at grid 39 61").
   static string BaseName(SCR_CampaignMilitaryBaseComponent base, string fallback)
   {
+    if (base.GetBuiltByPlayers() && base.GetOwner()) return "Built base at grid " + SCR_MapEntity.GetGridLabel(base.GetOwner().GetOrigin());
     string name = WidgetManager.Translate(base.GetBaseName());
     name = name.Trim();
     if (base.IsHQ() && base.GetFaction()) name = name + " " + base.GetFaction().GetFactionKey();
@@ -1310,6 +1314,8 @@ class StavkaGroups
       if (baseRanges.Contains(id) && baseRanges.Get(id) != range)
         Print("[Stavka] Base " + id + ": radio range " + Math.Round(baseRanges.Get(id)).ToString() + " m -> " + Math.Round(range).ToString() + " m.", LogLevel.NORMAL);
       baseRanges.Set(id, range);
+      objective.controlPoint = base.IsControlPoint();
+      objective.radioRange = range;
       // Only a base that is not the commander's says whether it can be taken.
       objective.capturable = -1;
       if (owner != config.engineFaction)
@@ -1352,6 +1358,7 @@ class StavkaGroups
         objective.status = "neutral";
         objective.progress = 0;
         objective.capturable = 0;
+        objective.radioRange = -1;
       }
       objectives.Set(id, objective);
     }

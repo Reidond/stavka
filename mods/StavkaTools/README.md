@@ -75,6 +75,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
 | `-stavkaSmokeHqAwake 1` | Squads far from every player | `stavka-hq-awake-smoke-result.json` |
 | `-stavkaSmokeHqErrors 1` | What one script error costs | `stavka-hq-errors-smoke-result.json` |
+| `-stavkaSmokeHqFacts 1` | What the seat is told once asked | `stavka-hq-facts-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
@@ -520,6 +521,34 @@ nothing, in one side at a time. It checks that:
 
 The `Virtual Machine Exception` lines of this run are the planted ones.
 
+## What the seat is told
+
+`-stavkaSmoke 1 -stavkaSmokeHqFacts 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqFactsSmoke.c` on Conflict HQ Commander, about four minutes, with no
+player. The seat is a real bridge with `hq_squads` on. What the bridge sent is
+read from its ticks and compared with what the game says at that moment. It
+checks that:
+
+- a Commander that never asked hears none of it, and no executor is started;
+- once asked, the tick carries the game's win rule and count, and every base
+  says whether it is a control point, with its radio range only where the
+  faction's map shows the base;
+- with the HQ one supply short of a squad beyond what it keeps, the wire says so
+  and the executor raises none; with exactly the price, both say it would;
+- while the game's victory timer runs for the faction (the run sets it as the
+  game does), what is left is said, stands still while the game holds the
+  timer, and is gone with it;
+- squads raised for a Seize task the seat selected are counted and none is
+  free; once the task is ended the way the game ends one, all are;
+- after the game's owner change gives the faction the control point nearest
+  its HQ, `held` is the game's count, 1; a second one, out of its radio's reach,
+  is the faction's and is not counted, as the game does not count it.
+
+No control point is in a side's radio reach at the start, so the run makes the
+HQ's radio reach the nearest one (`StavkaRangeNow` in `StavkaEvidence.c`). A
+start that offers the side no base AI squads can take ends `inconclusive`. The
+name of a built base is checked in the logistics run.
+
 ## What squads may take and hold
 
 `-stavkaSmoke 1 -stavkaSmokeHqLimits 1 [-stavkaSmokeHqFaction US|USSR]` runs
@@ -814,7 +843,7 @@ with no Seize task needed; the stock task; a refused transfer
 costing nothing; exactly 500 charged before any work; no progress with no
 one present; a new base with two-way HQ radio (`BaseBuilt`), the layout
 held by the task (`HqRecorded`) and an observed `COMPLETED` (`TaskCompleted`;
-`Built` is all three);
+`Built` is all three); the new base named on the wire by its map square;
 takeover, task-end and lost-truck behaviour; the transmitted activity; and no
 `RUN INVALID` marker.
 When the engineer truck changed places with another starting vehicle, both are

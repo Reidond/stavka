@@ -371,6 +371,12 @@ class StavkaRuntime
         hq.reportEnded = true;
         Print(Tag() + "HQ: how each native task ends will be reported (ended_tasks).", LogLevel.NORMAL);
       }
+      if (reply.reportHqFacts && hq && !hq.reportFacts)
+      {
+        hq.reportFacts = true;
+        StavkaObjectiveState.s_bReportHqFacts = true;
+        Print(Tag() + "HQ: the win rule, the seat's squads and supplies, and each base's radio will be reported (hq facts).", LogLevel.NORMAL);
+      }
       if (reply.reportPlayerControl && !StavkaGroupState.s_bReportPlayerControl)
       {
         StavkaGroupState.s_bReportPlayerControl = true;
@@ -606,6 +612,7 @@ modded class SCR_BaseGameMode
     // nor what this one's Commander is told before it has asked.
     SCR_CampaignSeizingComponent.s_bStavkaAISeizing = false;
     StavkaObjectiveState.s_bReportCapturable = false;
+    StavkaObjectiveState.s_bReportHqFacts = false;
     StavkaGroupState.s_bReportPlayerControl = false;
     StavkaHqSquads.ResetWorld();
     StavkaHqSquads.Subscribe();

@@ -78,6 +78,13 @@ export type MissionState = typeof MissionState.Type;
  * faction's network). It is absent on a base the faction holds, on a planning
  * objective and from an addon that does not know the key; absent means
  * unknown, never `false`.
+ *
+ * `control_point` and `radio_range_meters` are on a campaign base, and only
+ * from an addon that was asked for them (`config_updates.report_hq_facts`).
+ * `control_point`: the game's own flag for the bases that count towards the
+ * win. `radio_range_meters`: how far the base's own radio passes its owner's
+ * signal on, the game's number at that moment (1 on a base that relays none),
+ * left out for a base the faction's map does not show. Absent means not said.
  */
 export const ObjectiveState = Schema.Struct({
   id: Text,
@@ -86,6 +93,8 @@ export const ObjectiveState = Schema.Struct({
   status: ObjectiveStatus,
   capture_progress: NonNegativeFinite.check(Schema.isLessThanOrEqualTo(1)),
   capturable: Schema.optionalKey(Schema.Boolean),
+  control_point: Schema.optionalKey(Schema.Boolean),
+  radio_range_meters: Schema.optionalKey(NonNegativeFinite),
 });
 export type ObjectiveState = typeof ObjectiveState.Type;
 
@@ -264,6 +273,50 @@ export const HqEndedTask = Schema.Struct({
 export type HqEndedTask = typeof HqEndedTask.Type;
 
 /**
+ * What the faction's squads cost and what pays for them (`hq_squads` epochs,
+ * from an addon asked with `report_hq_facts`). Squads are raised at the
+ * faction's headquarters and at the bases it holds that have a barracks:
+ * `available` is the supplies those bases hold now, `kept` what they hold back
+ * of it (for the players who respawn and arm there, and at the headquarters
+ * for the next build), `squad_price` the game's catalog price of one squad. A
+ * base raises a squad only from what it has beyond what it keeps, and one base
+ * pays a squad: with several bases the sums are an upper bound.
+ */
+export const HqSupplies = Schema.Struct({
+  available: Natural,
+  kept: Natural,
+  squad_price: Natural,
+});
+export type HqSupplies = typeof HqSupplies.Type;
+
+/**
+ * The AI squads Stavka raised for the seat that are alive and still its own
+ * (`hq_squads` epochs, from an addon asked with `report_hq_facts`): `total`,
+ * and `free` those of them that wait for a task, which a new task gets before
+ * any recruitment.
+ */
+export const HqSquads = Schema.Struct({ total: Natural, free: Natural });
+export type HqSquads = typeof HqSquads.Type;
+
+/**
+ * The game's own win rule and where the faction stands in it (from an addon
+ * asked with `report_hq_facts`): a faction wins by holding `needed` of the
+ * `total` control points for `hold_seconds` without a break. `held` is the
+ * game's count for the faction now: the control points it owns that its radio
+ * reaches. `seconds_left` is on the wire only while the game's victory timer
+ * runs for the faction: what is left of it, standing still while an enemy
+ * capture of one of those control points pauses it.
+ */
+export const HqVictory = Schema.Struct({
+  needed: Natural,
+  total: Natural,
+  hold_seconds: NonNegativeFinite,
+  held: Natural,
+  seconds_left: Schema.optionalKey(NonNegativeFinite),
+});
+export type HqVictory = typeof HqVictory.Type;
+
+/**
  * The faction commander seat as the game shows it, sent complete on every
  * tick of an epoch whose `connect` set `hq_mode` and on no other.
  * `seat` `player`: a human holds the faction's commander role; nothing is
@@ -290,6 +343,10 @@ export const HqState = Schema.Struct({
   ended_tasks: Schema.optionalKey(
     Schema.Array(HqEndedTask).check(Schema.isMaxLength(MAX_HQ_OPTIONS)),
   ),
+  /** Only from an addon asked with `report_hq_facts`; the first two only in an `hq_squads` epoch. */
+  supplies: Schema.optionalKey(HqSupplies),
+  squads: Schema.optionalKey(HqSquads),
+  victory: Schema.optionalKey(HqVictory),
 });
 export type HqState = typeof HqState.Type;
 

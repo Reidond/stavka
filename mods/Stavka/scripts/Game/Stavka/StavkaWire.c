@@ -196,6 +196,10 @@ class StavkaWire
     {
       if (!context.ReadValue("report_ended_tasks", reply.reportEndedTasks)) return null;
     }
+    if (context.DoesKeyExist("report_hq_facts"))
+    {
+      if (!context.ReadValue("report_hq_facts", reply.reportHqFacts)) return null;
+    }
     if (!context.EndObject() || !context.StartObject("commander_status")) return null;
     if (!ReadText(context, "mode", reply.mode)) return null;
     if (reply.mode != "rule" && reply.mode != "llm" && reply.mode != "degraded") return null;
@@ -254,6 +258,10 @@ class StavkaTickReply
   // The Commander reads `hq.ended_tasks`, how each native task ended. One that
   // never says so refuses the key.
   bool reportEndedTasks;
+  // The Commander reads `control_point` and `radio_range_meters` on an
+  // objective and `hq.victory`, `hq.squads` and `hq.supplies`. One that never
+  // says so refuses the keys.
+  bool reportHqFacts;
   string mode;
   // What the general wants now, for its own side's players, or empty.
   string intent;
@@ -361,6 +369,13 @@ class StavkaObjectiveState
   int capturable = -1;
   // Off until the Commander asks for the key (`config_updates.report_capturable`).
   static bool s_bReportCapturable;
+  // Whether the game counts this base for the win, and how far its own radio
+  // passes the faction's signal on (-1: not said, as for a base the faction's
+  // map does not show).
+  bool controlPoint;
+  float radioRange = -1;
+  // Off until the Commander asks for the keys (`config_updates.report_hq_facts`).
+  static bool s_bReportHqFacts;
 
   string ToJson()
   {
@@ -368,6 +383,12 @@ class StavkaObjectiveState
       + ",\"status\":" + StavkaWire.Quote(status) + ",\"capture_progress\":" + StavkaWire.Number(progress);
     if (s_bReportCapturable && capturable == 1) json += ",\"capturable\":true";
     else if (s_bReportCapturable && capturable == 0) json += ",\"capturable\":false";
+    if (s_bReportHqFacts && nativeBase)
+    {
+      if (controlPoint) json += ",\"control_point\":true";
+      else json += ",\"control_point\":false";
+      if (radioRange >= 0) json += ",\"radio_range_meters\":" + StavkaWire.Number(radioRange);
+    }
     return json + "}";
   }
 }

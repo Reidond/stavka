@@ -184,6 +184,8 @@ const HQ = {
   options: [
     { option_id: "seize:1", kind: "seize", target_id: OBJECTIVES[1].id, label: "Airport Base" },
   ],
+  // Where the win stands, as an addon asked with `report_hq_facts` says it.
+  victory: { needed: 5, total: 7, hold_seconds: 900, held: 3 },
 };
 
 export const startMission = async (

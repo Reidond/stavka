@@ -145,8 +145,17 @@ Models read that as a lost fight, so neither document says it:
   guesses otherwise; it says who holds the task's base in that tick, and an
   earlier holder only as "last known".
 - The native seat's general is shown the last `ENDED_TASKS_LIMIT` (8) of those
-  ends (`Tactical.ended_tasks`), with a paragraph of instructions about them.
-  An addon that does not report them leaves both prompts as they were.
+  ends (`Tactical.ended_tasks`). An addon that does not report them leaves
+  both documents as they were.
+- When the addon says them (`report_hq_facts`), the general is also shown
+  every control point with its reach, the win rule with the faction's count,
+  the seat's squads and supplies, and on a seize option and a live seize task
+  how far that base relays the radio and which control points out of reach its
+  capture opens. Nothing is worked out for an addon that does not say them.
+- The seat's instructions are one text for every call (`HQ_INSTRUCTIONS`),
+  whatever the document holds: a prompt-cache hit needs the same bytes, and a
+  fact can be in one snapshot and missing in the next. The text says how to
+  read each optional key and that a missing one says nothing.
 
 ## What is kept of each match
 
@@ -222,6 +231,11 @@ the look finds something new (`PRODUCT.md` section 5.3).
   revision has stood still for `HQ_QUIET_SECONDS` (2.25), or has kept changing
   for 8 s (`hqSettledAt`). In an `hq_construction` epoch the first tick after a
   grant counts as a change: the game lists the sites to build on after it.
+- The native seat's look compares its options, its live tasks without their
+  activity and the recalls, and two yes/no facts when the addon says them
+  (`hqWatched`): whether a new task would get a squad (one is free, or the
+  supplies beyond `kept` pay for one) and whether the win timer runs. The
+  numbers themselves are not compared.
 - `GENERAL_MAX_SILENCE_SECONDS` (300) after the last decision the general is
   called whatever the digest says. At or below the interval, every look is a
   call, which is the behaviour before the digest existed.

@@ -591,12 +591,27 @@ class StavkaHqLogisticsSmoke
       string hqWhy = StavkaHqConstructionChecks.HqRecorded(engine, taskId);
       string outcome = StavkaHqConstructionChecks.TaskOutcome(engine, taskId);
       string doneWhy = StavkaHqConstructionChecks.Outcome(engine, taskId);
+      // The game calls every built base "Base"; the wire names it by its square.
+      string named;
+      string builtSaid;
+      if (made)
+      {
+        named = "\"name\":" + StavkaWire.Quote("Built base at grid " + SCR_MapEntity.GetGridLabel(made.GetOwner().GetOrigin()));
+        foreach (string builtId, SCR_CampaignMilitaryBaseComponent known : bridge.registry.bases)
+        {
+          if (known == made && bridge.registry.objectives.Contains(builtId)) builtSaid = bridge.registry.objectives.Get(builtId).ToJson();
+        }
+      }
+      bool told = made && wire.Last("/api/tick").Contains(named);
       // A bounded wait after positive built evidence, then the verdicts.
-      bool settled = returned && registered && baseWhy.IsEmpty() && hqWhy.IsEmpty() && outcome != "unobserved" && !doneWhy.IsEmpty();
+      bool settled = returned && registered && told && baseWhy.IsEmpty() && hqWhy.IsEmpty() && outcome != "unobserved" && !doneWhy.IsEmpty();
       if (!settled && now - phaseAt <= SETTLE_BUILT_SECONDS) return;
       Holds(baseWhy, engine + ": the game made a new base of the faction, relay above 1, HQ radio both ways");
       Holds(hqWhy, engine + ": the game's Establish task " + taskId + " holds the layout as its HQ");
       Check(registered, engine + ": the new base is registered and the faction's", BaseName(made));
+      string gameName;
+      if (made) gameName = WidgetManager.Translate(made.GetBaseName());
+      Check(told, engine + ": the new base is named on the wire by its map square", named + "; the bridge's objective: " + builtSaid + "; the game's own name for it: " + gameName);
       Print("[StavkaHqLogisticsSmoke] " + taskId + " outcome as the game set it: " + outcome + ".", LogLevel.NORMAL);
       if (outcome == "unobserved") Unproven(engine + ": " + taskId + " completed by the game", "task completion unproven: no state change observed");
       else Check(outcome == "COMPLETED", engine + ": the game itself set " + taskId + " COMPLETED", outcome);

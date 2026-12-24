@@ -143,6 +143,16 @@ class StavkaHqSquadsActivity : StavkaHqProvider
     if (!executor || executor.stopped) return "";
     return executor.ActivityOf(taskId);
   }
+
+  // From the first tick Stavka is in control, before any task: the executor
+  // is started for it (ForFaction) and spends nothing.
+  override string Facts(SCR_CampaignFaction faction)
+  {
+    if (!faction) return "";
+    StavkaHqSquads executor = StavkaHqSquads.ForFaction(faction.GetFactionKey());
+    if (!executor) return "";
+    return executor.FactsJson();
+  }
 }
 
 class StavkaHqTask
@@ -1564,6 +1574,42 @@ class StavkaHqSquads
     if (bestSlot) at = OpenGround(bestSlot.GetOwner().GetOrigin(), SPAWN_SEARCH, SPAWN_CLEAR);
     else at = Aside(best.GetSpawnPoint(), target);
     return best;
+  }
+
+  // `,"squads":{...},"supplies":{...}` for the seat (`hq.squads`,
+  // `hq.supplies`): the squads that live and those of them that wait for a
+  // task (Waiting); and, of the bases that raise squads (Source: the HQ and
+  // the held bases with a barracks), their stock, what they keep of it for a
+  // Seize task's squad (Keep), and the catalog's price of one squad. A squad is
+  // paid by one base, so the sums are an upper bound. `supplies` is left out
+  // when the catalog has no priced squad.
+  string FactsJson()
+  {
+    int total;
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.phase != "lost") total++;
+    }
+    string json = ",\"squads\":{\"total\":" + total.ToString() + ",\"free\":" + Waiting().ToString() + "}";
+    int price;
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    SCR_CampaignFaction own = OwnFaction();
+    if (!SquadEntry(price) || price <= 0 || !campaign || !campaign.GetBaseManager() || !own) return json;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases, own);
+    int available;
+    int kept;
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || base.GetFaction() != own) continue;
+      if (!base.IsHQ() && !base.GetServiceByType(SCR_EServicePointType.BARRACKS)) continue;
+      int stock = Math.Max(0, Math.Round(base.GetSupplies()));
+      int keep = Keep(base, false, price);
+      if (keep > stock) keep = stock;
+      available += stock;
+      kept += keep;
+    }
+    return json + ",\"supplies\":{\"available\":" + available.ToString() + ",\"kept\":" + kept.ToString() + ",\"squad_price\":" + price.ToString() + "}";
   }
 
   // A refusal is counted every time and logged when its reason changes. The
