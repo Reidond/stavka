@@ -347,7 +347,10 @@ every `classify` and `decide` answers `failed`.
   error as `InferenceUpstreamError`, or with the gateway's code, and that costs
   nothing. What else it throws, such as `Error: Network connection lost.`,
   counts as a lost connection, so an error of an unknown kind can close a cap
-  too early and never lets it be passed.
+  too early and never lets it be passed. Three codes say that no answer came
+  and count as lost as well: AI Gateway's 2005 ("Failed to get response from
+  provider") and Workers AI's 3008 ("Request was aborted") are `failed`, and
+  Workers AI's 3007 ("Request timeout") is `timeout`.
 - **What was not learned is told.** `GET /v1/usage` reports how many of its
   calls are `lost` and what they count for, and the Models page and
   `stavka models` say it in words.

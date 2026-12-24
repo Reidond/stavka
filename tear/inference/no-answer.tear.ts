@@ -8,14 +8,13 @@
 //
 // - no-answer-is-lost: the day's usage says of every call that ended without an
 //   answer that it is lost, and counts the tier no less than the provider may
-//   have charged. It counts them as nothing today (#416).
+//   have charged (#416).
 // - answered-costs-what-it-cost: without the lost ones, the tier's usage is
 //   exactly what the provider charged for the answers; a refused call adds nothing.
-import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 
-const ISSUE = "https://github.com/Reidond/stavka/issues/416";
 const TIER = "stavka/heavy";
 /** Nano-dollars per token of Opus 5.6, and the tokens of the answer the provider wrote. */
 const PRICE = { input: 4_000, output: 20_000 };
@@ -134,9 +133,6 @@ export default test<Act, State, { inference: typeof inference }>({
       lost: lost.calls,
       covered: spent >= (answered + unanswered) * CHARGE,
     };
-    if (unanswered > 0 && (told.lost !== unanswered || !told.covered)) {
-      knownBug("a-call-the-gateway-got-no-answer-for-counts-as-free", { issue: ISSUE });
-    }
     expect(told, "no-answer-is-lost").toEqual({ lost: unanswered, covered: true });
     expect(spent - lost.spend_nano_usd, "answered-costs-what-it-cost").toEqual(answered * CHARGE);
   },
