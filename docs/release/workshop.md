@@ -65,7 +65,7 @@ container has to be signed in, so it does not run in CI
 ## What ships
 
 Only `mods/Stavka`. Workbench writes three files: `addon.gproj`, `data.pak` and
-`resourceDatabase.rdb`, its index. `data.pak` holds the other 19 files below. The
+`resourceDatabase.rdb`, its index. `data.pak` holds the other 20 files below. The
 `README.md` and the `.meta` files stay out of it; `pnpm mod:pack` checks that, and
 its `manifest.json` lists every file with its SHA-256.
 
@@ -75,6 +75,7 @@ its `manifest.json` lists every file with its SHA-256.
 | `scripts/Game/Stavka/`: `StavkaRuntime.c`, `StavkaConfig.c`, `StavkaWire.c`, `StavkaSnapshot.c`                                                                                             | The connection to the commander: start and stop, the profile, the messages, the report of the battlefield                                                                                                                                               |
 | `StavkaGroups.c`, `StavkaSeizing.c`, `StavkaOpposition.c`, `StavkaTerrain.c`                                                                                                                | Direct squads (Arland): squads and orders, capture without a player, the FIA patrols, the map                                                                                                                                                           |
 | `StavkaHq.c`, `StavkaHqSeat.c`, `StavkaHqSquads.c`, `StavkaHqStockHeader.c`, `StavkaHqConstruction.c`, `StavkaHqLogistics.c`, `StavkaHqTruckRoute.c`, `StavkaPlayers.c`, `StavkaHqReport.c` | HQ Commander (Everon): the commander's seat, its squads, building and supply trucks, the side players may join. Off unless the profile turns it on. Needed even for Arland, because `StavkaRuntime.c` uses these classes and the scripts compile as one |
+| `StavkaHqAfterEnd.c`                                                                                                                                                                        | The game's end screen says what the AI in the seat wanted, to both sides, once the match is over                                                                                                                                                        |
 | `Worlds/StavkaConflict_Arland.ent`, `Worlds/StavkaConflict_Arland_Layers/default.layer`                                                                                                     | The world the live server starts by path. The public server does not need it. The layer is an empty file that belongs to the world                                                                                                                      |
 
 The `.meta` files stay in the repository: Workbench and a server with loose files
