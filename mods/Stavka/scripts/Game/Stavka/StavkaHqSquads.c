@@ -170,7 +170,10 @@ class StavkaHqTask
 class StavkaHqSquads
 {
   static const float TICK_SECONDS = 1;
+  // The Capacity v1 line is looked at this often, and printed when a number in
+  // it changed or the last one is CAPACITY_REPEAT_SECONDS old.
   static const float CAPACITY_SECONDS = 5;
+  static const float CAPACITY_REPEAT_SECONDS = 60;
   // One recruitment per faction at most this often, so the AI spawn queue
   // (SCR_SpawnerAIGroupManagerComponent, 1.5 s per member) keeps up; after a
   // refusal, the next try waits longer.
@@ -281,6 +284,8 @@ class StavkaHqSquads
   float nextSeize;
   string lastRefusal;
   float lastCapacity;
+  string printedCapacity;
+  float printedCapacityAt;
   float lastTick;
   int lagMs;
 
@@ -528,7 +533,7 @@ class StavkaHqSquads
       Issue(hq, now);
       Recruit(hq, now);
     }
-    if (now - lastCapacity >= CAPACITY_SECONDS) { lastCapacity = now; Capacity(); }
+    if (now - lastCapacity >= CAPACITY_SECONDS) { lastCapacity = now; Capacity(false); }
   }
 
   // ---------------------------------------------------------------- observe
@@ -2157,7 +2162,7 @@ class StavkaHqSquads
 
   // ---------------------------------------------------------------- telemetry
 
-  void Capacity()
+  void Capacity(bool always = true)
   {
     int live, chars, assigned, moving, stuck, liveTasks;
     float now = Now();
@@ -2173,9 +2178,13 @@ class StavkaHqSquads
     string line = "[Stavka] Capacity v1 f=" + faction + " live=" + live.ToString() + " chars=" + chars.ToString() + " tasks=" + liveTasks.ToString();
     line += " assigned=" + assigned.ToString() + " moving=" + moving.ToString() + " stuck=" + stuck.ToString() + " reached=" + reached.ToString();
     line += " captures=" + captures.ToString() + " spawn_fail=" + spawnFail.ToString() + " refused_res=" + refusedRes.ToString() + " refused_cap=" + refusedCap.ToString();
-    line += " lost=" + lost.ToString() + " wp_drop=" + wpDrop.ToString() + " orders=" + orders.ToString() + " lag_ms=" + lagMs.ToString();
-    PrintFormat("%1", line, level: LogLevel.NORMAL);
-    // The process-wide line once per interval, from the first faction.
+    line += " lost=" + lost.ToString() + " wp_drop=" + wpDrop.ToString() + " orders=" + orders.ToString();
+    if (!always && line == printedCapacity && now - printedCapacityAt < CAPACITY_REPEAT_SECONDS) return;
+    printedCapacity = line;
+    printedCapacityAt = now;
+    // The lag differs every second: it is told, and is no reason to print.
+    PrintFormat("%1", line + " lag_ms=" + lagMs.ToString(), level: LogLevel.NORMAL);
+    // The process-wide line, with the first faction's.
     if (s_Executors && s_Executors.Count() > 0 && s_Executors.GetKey(0) == faction)
     {
       AIWorld aiWorld = GetGame().GetAIWorld();

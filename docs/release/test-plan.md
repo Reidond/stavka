@@ -181,7 +181,7 @@ and the build, and gets more only by taking bases.
 3. Read the counts:
 
    ```bash
-   podman logs reforger-server 2>&1 | grep 'Capacity v1 f=' | tail -3
+   for side in US USSR; do podman logs reforger-server 2>&1 | grep "Capacity v1 f=$side " | tail -1; done
    ```
 
    `live` is the number of teams, `refused_res` counts refusals for supplies,
