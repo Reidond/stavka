@@ -3155,6 +3155,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       const forgotten = stored === null ? yield* repo.loadForgotten : null;
       const asConnected =
         forgotten?.connect.mission_epoch === body.mission_epoch ? forgotten.connect : null;
+      // That game uploaded its map once and does not send it again.
+      if (asConnected !== null && forgotten?.map !== undefined) {
+        yield* repo.saveMap(forgotten.map);
+        mapCache = undefined;
+      }
       const state: State =
         stored === null
           ? {
@@ -4209,6 +4214,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           "the game of this session is connected; a session is forgotten once its game has stopped or has sent no tick for a minute",
       });
     }
+    const terrain = yield* repo.loadMap;
     yield* repo.forget({
       next_command: state.meta.next_command,
       next_request: state.meta.next_request,
@@ -4219,6 +4225,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         hq_squads: hqSquads(state.meta),
         hq_construction: hqConstruction(state.meta),
       },
+      ...(terrain === null ? {} : { map: terrain }),
     });
     // A model call still out is dropped when it answers.
     forgets += 1;

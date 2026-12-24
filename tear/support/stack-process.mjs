@@ -506,6 +506,14 @@ spawn("sh", ["-c", 'cat; sleep 1; rm -rf "$0"', storage], {
 });
 process.env.TMPDIR = storage;
 
+/** The documented settings of a service, with those a test chose; one it made null is absent. */
+const withChosen = (name, settings) =>
+  Object.fromEntries(
+    Object.entries({ ...settings, ...JSON.parse(process.env[name] ?? "{}") }).filter(
+      ([, value]) => value !== null,
+    ),
+  );
+
 const options = {
   host: "127.0.0.1",
   port: 0,
@@ -514,7 +522,7 @@ const options = {
   workers: [
     {
       ...app.worker,
-      bindings: {
+      bindings: withChosen("APP_VARS", {
         ...app.vars,
         // The Access stand-in: issuer of the JWT and origin of the JWKS.
         ACCESS_TEAM_DOMAIN: controlUrl,
@@ -523,22 +531,18 @@ const options = {
         // With the newline a secret piped from a file ends in.
         GAME_BEARER: `${gameBearer}\n`,
         HOST_AGENT_BEARER: `${hostBearer}\n`,
-      },
+      }),
       serviceBindings: { ...app.worker.serviceBindings, HOST_AGENT: forwardToHost },
       ...appAssets,
     },
     {
       ...commanderWorker,
-      // COMMANDER_VARS: the Commander's documented tuning variables
-      // (services/commander/README.md), chosen by the test.
-      bindings: { ...commander.vars, ...JSON.parse(process.env.COMMANDER_VARS ?? "{}") },
+      bindings: withChosen("COMMANDER_VARS", commander.vars),
       unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
     },
     {
       ...inferenceWorker,
-      // INFERENCE_VARS: the inference service's documented variables
-      // (services/inference/README.md, "Configuration"), chosen by the test.
-      bindings: { ...inference.vars, ...JSON.parse(process.env.INFERENCE_VARS ?? "{}") },
+      bindings: withChosen("INFERENCE_VARS", inference.vars),
       // What a service binding reaches, on a socket of its own for the tests.
       unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
       // The real binding, with this process where Cloudflare would be.
@@ -563,8 +567,6 @@ const options = {
     },
   ],
 };
-// APP_WITHOUT: a variable of the app the operator has not set.
-delete options.workers[0].bindings[process.env.APP_WITHOUT];
 const miniflare = new Miniflare(convertV4MiniflareOptions(options));
 
 const appUrl = String(await miniflare.ready).replace(/\/$/, "");

@@ -1,8 +1,8 @@
 // Pass 1. What a run of `stavka` says about how it went (`apps/cli/README.md`
 // "Output and exit codes"), whatever the origin answers: a refusal in the
-// error envelope, the Access login page, or an answer that reports a check, an
-// install or a probe that did not go well. Every run asks for `--json`, as a
-// script would.
+// error envelope, the Access login page, an answer that reports a check, an
+// install or a probe that did not go well, or an answer that cannot be written
+// to the file it was asked for. Every run asks for `--json`, as a script would.
 //
 // - exit-says-what-happened: the exit code is the README's for that outcome.
 // - stdout-is-the-answer: stdout is the answer as one JSON document, and
@@ -94,6 +94,24 @@ const CASES: Readonly<Record<string, Case>> = {
     "HOST_UNREACHABLE",
     1,
   ),
+  "renew without a grant": {
+    args: ["session", "renew", ...ONE],
+    told: [{ route: `GET ${S}`, answers: [{ but: { summary: { grant: null } } }] }],
+    exit: 5,
+    says: { code: "NO_GRANT" },
+  },
+  "end of an ended mission": {
+    args: ["session", "end", ...ONE, "--yes"],
+    told: [{ route: `GET ${S}`, answers: [{ but: { summary: { mission_ended: true } } }] }],
+    exit: 5,
+    says: { code: "MISSION_ENDED" },
+  },
+  "a file that cannot be written": {
+    args: ["session", "export", ...ONE, "--out", "/no/such/directory/debrief.md"],
+    told: [],
+    exit: 1,
+    says: { code: "WRITE_FAILED" },
+  },
   "Access login page": {
     args: ["whoami"],
     told: [{ route: `GET ${O}/me`, answers: [{ redirect: "/cdn-cgi/access/login/stavka" }] }],
@@ -128,6 +146,11 @@ const CASES: Readonly<Record<string, Case>> = {
   "probe unusable": probe("invalid"),
 };
 const NAMES = Object.keys(CASES);
+/** Run together in one step. */
+const TOGETHER = 2;
+const GROUPS = Array.from({ length: Math.ceil(NAMES.length / TOGETHER) }, (_, at) => at);
+const inGroup = (group: number): ReadonlyArray<string> =>
+  NAMES.slice(group * TOGETHER, (group + 1) * TOGETHER);
 
 const jsonOf = (text: string): unknown => {
   try {
@@ -139,32 +162,44 @@ const jsonOf = (text: string): unknown => {
 
 const cli = stavkaCli();
 
-export default test<string, { done: string[] }, { cli: typeof cli }>({
+/** Every trial sees every outcome, in an order the seed picks. */
+export default test<number, { done: number[] }, { cli: typeof cli }>({
   id: "cli-outcomes",
-  maxSteps: 8,
+  maxSteps: GROUPS.length,
   hosts: { cli },
   state: () => ({ done: [] }),
-  choices: (w): Choice<string>[] =>
-    NAMES.filter((name) => !w.state.done.includes(name)).map((name) => choice(name)),
-  act(w, name) {
-    w.state.done.push(name);
-    const { args, told } = CASES[name] as Case;
-    w.hosts.cli.send([{ args: [...args, "--json"], signedIn: true, told }]);
+  choices: (w): Choice<number>[] =>
+    GROUPS.filter((group) => !w.state.done.includes(group)).map((group) => choice(group)),
+  act(w, group) {
+    w.state.done.push(group);
+    w.hosts.cli.send(
+      inGroup(group).map((name) => {
+        const { args, told } = CASES[name] as Case;
+        return { args: [...args, "--json"], signedIn: true, told };
+      }),
+    );
   },
   reply(w, _sent, raw) {
-    const { exit, says } = CASES[w.state.done.at(-1) ?? ""] as Case;
-    const [outcome] = raw as ReadonlyArray<Outcome>;
-    if (outcome === undefined) return;
-    expect(outcome.exit, "exit-says-what-happened").toEqual(exit);
-    if ("code" in says) {
-      expect(
-        { stdout: outcome.stdout.trim(), code: outcome.stderr.includes(`"${says.code}"`) },
-        "stdout-is-the-answer",
-      ).toEqual({ stdout: "", code: true });
-    } else {
-      const answer = jsonOf(outcome.stdout) as { status?: unknown };
-      expect(answer.status ?? answer, "stdout-is-the-answer").toEqual(says.status);
-    }
+    const outcomes = raw as ReadonlyArray<Outcome>;
+    inGroup(w.state.done.at(-1) as number).forEach((name, at) => {
+      const { exit, says } = CASES[name] as Case;
+      const outcome = outcomes[at] as Outcome;
+      expect({ name, exit: outcome.exit }, "exit-says-what-happened").toEqual({ name, exit });
+      if ("code" in says) {
+        const code = outcome.stderr.includes(`"${says.code}"`);
+        expect({ name, stdout: outcome.stdout.trim(), code }, "stdout-is-the-answer").toEqual({
+          name,
+          stdout: "",
+          code: true,
+        });
+      } else {
+        const answer = jsonOf(outcome.stdout) as { status?: unknown };
+        expect({ name, status: answer.status ?? answer }, "stdout-is-the-answer").toEqual({
+          name,
+          status: says.status,
+        });
+      }
+    });
   },
   check() {},
 });
