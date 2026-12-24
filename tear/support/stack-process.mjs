@@ -188,15 +188,24 @@ const inferenceWorker = (() => {
 
 /**
  * The Commander's bundle as it is, over Durable Objects of which some do not
- * work. `tear-broken`, on the Worker's own socket, says which: a list of
+ * work, with a view of what its sessions have under way.
+ *
+ * `tear-broken`, on the Worker's own socket, says which do not: a list of
  * `{ named, how }`, where `named` are the lines of the object's name, and
  * `fails` rejects each call at once and `hangs` after 7 s. A session and its
  * faction with `row` after them are its own calls to the list of sessions.
+ *
+ * The view (`/__control/work`) stands where Cloudflare's runtime meets the
+ * objects: it counts what crosses their bindings, their storage's transactions
+ * and alarms, `waitUntil` and the timers, and knows no method and no field of
+ * the Commander. It changes nothing of what they do, and it only says when a
+ * test may look (`Stack.quiet`), never what it finds.
  */
 const commanderWorker = (() => {
   const { scriptPath, ...worker } = commander.worker;
   const session = commander.config.durable_objects.bindings.find(({ name }) => name === "SESSION");
   const contents = `
+    import { WorkerEntrypoint } from "cloudflare:workers";
     import worker, { ${session.class_name} as Session } from "./index.js";
     export * from "./index.js";
     let broken = [];
@@ -216,9 +225,85 @@ const commanderWorker = (() => {
       const { session_id, faction } = JSON.parse(call).summary;
       return [session_id, faction, "row"];
     };
+    const sessions = new Map();
+    const newWork = (before) => ({
+      calls: 0,
+      alarms: 0,
+      background: 0,
+      decide: 0,
+      classify: 0,
+      // An eviction ends the work of a session; its alarm stays set.
+      ended: before?.ended ?? 0,
+      alarm: before?.alarm ?? null,
+    });
+    const outside = newWork();
+    const during = async (work, kind, run) => {
+      work[kind] += 1;
+      try {
+        return await run();
+      } finally {
+        work[kind] -= 1;
+        if (kind === "alarms" || kind === "background") work.ended += 1;
+      }
+    };
+    const counted = (work, namespace) => ({
+      idFromName: (name) => namespace.idFromName(name),
+      get: (id) =>
+        new Proxy(namespace.get(id), {
+          get: (object, name) => (...args) => during(work, "calls", () => object[name](...args)),
+        }),
+    });
+    const timers = new Map();
+    const { setTimeout, clearTimeout } = globalThis;
+    globalThis.setTimeout = (run, ms = 0, ...args) => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        outside.ended += 1;
+        run(...args);
+      }, ms);
+      timers.set(timer, { setAt: Date.now(), at: Date.now() + ms });
+      return timer;
+    };
+    globalThis.clearTimeout = (timer) => {
+      timers.delete(timer);
+      clearTimeout(timer);
+    };
     export class ${session.class_name} extends Session {
+      #work;
       constructor(ctx, env) {
-        super(ctx, { ...env, REGISTRY: over(env.REGISTRY, rowOf) });
+        const id = String(ctx.id);
+        const work = newWork(sessions.get(id));
+        sessions.set(id, work);
+        const transaction = ctx.storage.transaction.bind(ctx.storage);
+        ctx.storage.transaction = (run) => during(work, "calls", () => transaction(run));
+        const setAlarm = ctx.storage.setAlarm.bind(ctx.storage);
+        ctx.storage.setAlarm = (at) => {
+          work.alarm = { setAt: Date.now(), at: Number(at) };
+          return setAlarm(at);
+        };
+        const waitUntil = ctx.waitUntil.bind(ctx);
+        ctx.waitUntil = (promise) => waitUntil(during(work, "background", () => promise));
+        const INFERENCE = {
+          fetch: (input, init) => {
+            const { pathname } = new URL(input.url ?? input);
+            const kind = pathname.endsWith("/classify") ? "classify" : "decide";
+            return during(work, kind, () => env.INFERENCE.fetch(input, init));
+          },
+        };
+        super(ctx, { ...env, INFERENCE, REGISTRY: over(counted(work, env.REGISTRY), rowOf) });
+        this.#work = work;
+      }
+      alarm() {
+        this.#work.alarm = null;
+        return during(this.#work, "alarms", () => super.alarm());
+      }
+    }
+    export class Work extends WorkerEntrypoint {
+      fetch() {
+        return Response.json({
+          work: [outside, ...sessions.values()],
+          timers: [...timers.values()],
+        });
       }
     }
     export default {
@@ -228,14 +313,15 @@ const commanderWorker = (() => {
           broken = JSON.parse(said);
           return new Response(null, { status: 204 });
         }
-        const objects = { SESSION: over(env.SESSION), REGISTRY: over(env.REGISTRY) };
-        return worker.fetch(request, { ...env, ...objects }, context);
+        const SESSION = over(counted(outside, env.SESSION));
+        const REGISTRY = over(counted(outside, env.REGISTRY));
+        return worker.fetch(request, { ...env, SESSION, REGISTRY }, context);
       },
     };`;
   return {
     ...worker,
     modules: [
-      { type: "ESModule", path: join(worker.modulesRoot, "broken-sessions.mjs"), contents },
+      { type: "ESModule", path: join(worker.modulesRoot, "test-sessions.mjs"), contents },
       { type: "ESModule", path: scriptPath },
     ],
   };
@@ -263,6 +349,10 @@ let aiTarget = null;
 const withTarget = new Set();
 const TARGET_CHANGED = new Error("the target of model calls has changed");
 const ai = { received: 0, finished: 0 };
+/** Since when each open call has been with the test, which answers it in its own time or never. */
+const withTest = new Set();
+/** For how long, in milliseconds, each of them has been. */
+const held = () => [...withTest].map(({ since }) => Math.round(performance.now() - since));
 
 /** Where all requests of the app's service bindings go, each to its own path; unset, to the services. */
 const servicesAt = process.env.SERVICES_AT;
@@ -373,8 +463,17 @@ const runModel = async (request, response) => {
   }
   const model = headers["cf-consn-model-id"] ?? "";
   const call = logCall(model, String(request.headers["mf-url"] ?? ""), text);
+  const open = { since: performance.now() };
   try {
-    if (await answerFromScript(call, response)) return;
+    if (
+      await answerFromScript(
+        call,
+        response,
+        () => withTest.add(open),
+        () => withTest.delete(open),
+      )
+    )
+      return;
     if (aiTarget === null) {
       const body = JSON.parse(text);
       return json(response, 200, defaultAnswer(headers["cf-consn-model-id"] ?? "", body.inputs));
@@ -382,6 +481,7 @@ const runModel = async (request, response) => {
     const asked = new URL(String(request.headers["mf-url"] ?? "https://workers-binding.ai/run"));
     response.on("close", () => abort.abort());
     withTarget.add(abort);
+    withTest.add(open);
     const upstream = await fetch(`${aiTarget}${asked.pathname}${asked.search}`, {
       method: "POST",
       headers: {
@@ -407,6 +507,7 @@ const runModel = async (request, response) => {
     }
   } finally {
     withTarget.delete(abort);
+    withTest.delete(open);
     ai.finished += 1;
   }
 };
@@ -466,6 +567,13 @@ const control = createServer((request, response) => {
       .catch((cause) => json(response, 500, { error: String(cause) }));
   }
   if (url.pathname === "/__control/stats") return json(response, 200, { ai, hostAgent });
+  if (url.pathname === "/__control/work") {
+    return void miniflare
+      .unsafeGetDirectURL(commander.config.name, "Work")
+      .then((url) => fetch(url))
+      .then(async (view) => json(response, 200, { ...(await view.json()), held: held() }))
+      .catch((cause) => json(response, 500, { error: String(cause) }));
+  }
   if (scriptControl(url, request, response, readBody, json)) return;
   return json(response, 404, { error: "no such stand-in route" });
 });
@@ -561,7 +669,10 @@ const options = {
     {
       ...commanderWorker,
       bindings: withChosen("COMMANDER_VARS", commander.vars),
-      unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
+      unsafeDirectSockets: [
+        { host: "127.0.0.1", port: 0 },
+        { host: "127.0.0.1", port: 0, entrypoint: "Work" },
+      ],
     },
     {
       ...inferenceWorker,

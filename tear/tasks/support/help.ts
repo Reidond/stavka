@@ -118,6 +118,26 @@ const run = (root: string, call: Call, last: string): Promise<Ran> =>
     });
   });
 
+const type = async (root: string, call: Call): Promise<Outcome> => {
+  const before = files(root);
+  rmSync(join(root, CALLED), { force: true });
+  const runs = await Promise.all(call.last.map((last) => run(root, call, last)));
+  const after = files(root);
+  return {
+    runs,
+    calls: existsSync(join(root, CALLED))
+      ? readFileSync(join(root, CALLED), "utf8").trim().split("\n")
+      : [],
+    files: [
+      ...after.filter((path) => !before.includes(path)),
+      ...before.filter((path) => !after.includes(path)),
+    ],
+  };
+};
+
+/** The repository is the same before each command, and after it if all is well: each distinct one is typed once per test process. */
+const typedBefore = new Map<string, Promise<Outcome>>();
+
 export const typed = () =>
   host<Trial, Call, Outcome, null>({
     open() {
@@ -146,21 +166,11 @@ export const typed = () =>
       chmodSync(join(root, cf), 0o755);
       return { root };
     },
-    async act({ root }, call) {
-      const before = files(root);
-      rmSync(join(root, CALLED), { force: true });
-      const runs = await Promise.all(call.last.map((last) => run(root, call, last)));
-      const after = files(root);
-      return {
-        runs,
-        calls: existsSync(join(root, CALLED))
-          ? readFileSync(join(root, CALLED), "utf8").trim().split("\n")
-          : [],
-        files: [
-          ...after.filter((path) => !before.includes(path)),
-          ...before.filter((path) => !after.includes(path)),
-        ],
-      };
+    act({ root }, call) {
+      const key = JSON.stringify([call.command, call.before]);
+      const outcome = typedBefore.get(key) ?? type(root, call);
+      typedBefore.set(key, outcome);
+      return outcome;
     },
     observe: () => null,
     close: ({ root }) => rmSync(root, { recursive: true, force: true }),

@@ -2,7 +2,8 @@
 // "Output and exit codes"), whatever the origin answers: a refusal in the
 // error envelope, the Access login page, an answer that reports a check, an
 // install or a probe that did not go well, or an answer that cannot be written
-// to the file it was asked for. Every run asks for `--json`, as a script would.
+// to the file it was asked for. Every run asks for `--json`, as a script would,
+// and goes through `pnpm stavka`, which has to pass it all on.
 //
 // - exit-says-what-happened: the exit code is the README's for that outcome.
 // - stdout-is-the-answer: stdout is the answer as one JSON document, and
@@ -160,7 +161,7 @@ const jsonOf = (text: string): unknown => {
   }
 };
 
-const cli = stavkaCli();
+const cli = stavkaCli({ pnpm: true });
 
 /** Every trial sees every outcome, in an order the seed picks. */
 export default test<number, { done: number[] }, { cli: typeof cli }>({

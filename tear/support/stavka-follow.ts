@@ -7,9 +7,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 
-import { fakeCloudflared, REPOSITORY } from "./stavka-cli.ts";
+import { fakeCloudflared, REPOSITORY, STAVKA } from "./stavka-cli.ts";
 import type { Stack } from "./stack.ts";
 
 /** What becomes of a request: passed on, its connection reset, or answered 502 by Cloudflare. */
@@ -111,8 +110,7 @@ export class Follow {
 
   static async start(stack: Stack, args: ReadonlyArray<string>): Promise<Follow> {
     const edge = await Edge.open(stack);
-    // The command `pnpm stavka` runs, without pnpm around it: a signal reaches it.
-    const child = spawn(join(REPOSITORY, "node_modules/.bin/stavka"), [...args], {
+    const child = spawn(STAVKA, [...args], {
       cwd: REPOSITORY,
       stdio: ["ignore", "pipe", "pipe"],
       env: {

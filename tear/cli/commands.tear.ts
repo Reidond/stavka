@@ -76,7 +76,7 @@ const NAMES = Object.keys(COMMANDS);
 
 /**
  * Runs started together in one action. Tear gives an action ten seconds and a
- * run costs about two seconds of one core, so two stay inside it even when
+ * run costs about a second of one core, so two stay inside it even when
  * other models have the other cores.
  */
 const TOGETHER = 2;

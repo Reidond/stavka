@@ -1,7 +1,7 @@
-// The `stavka` command line as a Tear host: every action runs `pnpm stavka`
-// as a process from the repository root, against the stand-in origin and a
-// stand-in `cloudflared`, and reports what the process printed, how it exited
-// and which requests reached the origin.
+// The `stavka` command line as a Tear host: every action runs it as a process
+// from the repository root, against the stand-in origin and a stand-in
+// `cloudflared`, and reports what the process printed, how it exited and which
+// requests reached the origin.
 import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -83,6 +83,7 @@ export interface Outcome {
 export type Batch = ReadonlyArray<Invocation>;
 
 export interface Bench {
+  readonly command: ReadonlyArray<string>;
   readonly origin: OperatorOrigin;
   readonly cloudflared: string;
   runs: number;
@@ -92,8 +93,9 @@ export interface Bench {
 
 let bench: Promise<Bench> | undefined;
 
-const start = async (): Promise<Bench> => {
+const start = async (command: ReadonlyArray<string>): Promise<Bench> => {
   return {
+    command,
     origin: await operatorOrigin(),
     cloudflared: fakeCloudflared(),
     runs: 0,
@@ -107,12 +109,17 @@ interface Printed {
   readonly stderr: string;
 }
 
-const COMMAND = ["pnpm", "--silent", "stavka"] as const;
+/** What `pnpm stavka` runs. Without pnpm around it a signal reaches the command. */
+export const STAVKA = join(REPOSITORY, "node_modules/.bin/stavka");
 
 /** The command with no terminal: stdin is empty, so nothing it asks can be answered. */
-const piped = (invocation: Invocation, env: NodeJS.ProcessEnv): Promise<Printed> =>
+const piped = (
+  command: ReadonlyArray<string>,
+  invocation: Invocation,
+  env: NodeJS.ProcessEnv,
+): Promise<Printed> =>
   new Promise((done, failed) => {
-    const [program, ...words] = COMMAND;
+    const [program = "", ...words] = command;
     const child = spawn(program, [...words, ...invocation.args], {
       cwd: REPOSITORY,
       stdio: ["ignore", "pipe", "pipe"],
@@ -148,13 +155,14 @@ const { Bun } = globalThis as unknown as { readonly Bun: BunRuntime };
 const QUESTION = /\(y\/n\)/i;
 
 const onTerminal = async (
+  command: ReadonlyArray<string>,
   invocation: Invocation,
   typed: string,
   env: NodeJS.ProcessEnv,
 ): Promise<Printed> => {
   let shown = "";
   let answered = false;
-  const child = Bun.spawn([...COMMAND, ...invocation.args], {
+  const child = Bun.spawn([...command, ...invocation.args], {
     cwd: REPOSITORY,
     env,
     terminal: {
@@ -171,13 +179,17 @@ const onTerminal = async (
   return { exit, stdout: shown, stderr: "" };
 };
 
-const redirected = async (invocation: Invocation, env: NodeJS.ProcessEnv): Promise<Printed> => {
+const redirected = async (
+  command: ReadonlyArray<string>,
+  invocation: Invocation,
+  env: NodeJS.ProcessEnv,
+): Promise<Printed> => {
   const file = join(mkdtempSync(join(tmpdir(), "tear-cli-")), "stdout");
   let shown = "";
   // Typed only once the command has said something: the terminal echoes what is typed before it runs.
   let typing: ReturnType<typeof setTimeout> | undefined;
   const child = Bun.spawn(
-    ["sh", "-c", 'out=$1; shift; exec "$@" > "$out"', "sh", file, ...COMMAND, ...invocation.args],
+    ["sh", "-c", 'out=$1; shift; exec "$@" > "$out"', "sh", file, ...command, ...invocation.args],
     {
       cwd: REPOSITORY,
       env,
@@ -213,11 +225,12 @@ const execute = async (current: Bench, invocation: Invocation): Promise<Outcome>
     invocation.out === true
       ? { ...invocation, args: [...invocation.args, "--out", file] }
       : invocation;
+  const { command } = current;
   const { exit, stdout, stderr } = await (run.typed !== undefined
-    ? onTerminal(run, run.typed, env)
+    ? onTerminal(command, run, run.typed, env)
     : run.stdout === "redirected"
-      ? redirected(run, env)
-      : piped(run, env));
+      ? redirected(command, run, env)
+      : piped(command, run, env));
   return {
     args: invocation.args,
     exit,
@@ -242,7 +255,7 @@ const once = (current: Bench, invocation: Invocation): Promise<Outcome> => {
 
 /**
  * The runs of a batch are started together. Each one starts Node and loads the
- * CLI, about two seconds of one core, and Tear gives an action ten
+ * CLI, about a second of one core, and Tear gives an action ten
  * seconds: keep a batch small.
  */
 const runBatch = (current: Bench, batch: Batch): Promise<ReadonlyArray<Outcome>> =>
@@ -267,9 +280,10 @@ export interface Snap {
   readonly asking: ReadonlyArray<string>;
 }
 
-export const stavkaCli = () =>
+/** `pnpm`: every run goes through the root's `pnpm stavka`, which starts about a second later. */
+export const stavkaCli = ({ pnpm = false } = {}) =>
   host<Bench, Batch, ReadonlyArray<Outcome>, Snap>({
-    open: () => (bench ??= start()),
+    open: () => (bench ??= start(pnpm ? ["pnpm", "--silent", "stavka"] : [STAVKA])),
     act: (current, batch) => runBatch(current, batch),
     async observe(current) {
       const help = await once(current, { args: ["--help"], signedIn: true });

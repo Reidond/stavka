@@ -50,7 +50,9 @@ interface State {
  */
 const [QUIET_MS, RUN_MS, ASKED_BY_MS] = [2_000, 2_600, 5_000];
 const [BOUND_MS, BOUND_BY_MS] = [8_000, 13_000];
-const PASS_MS = 1_000;
+const PASS_MS = 1_300;
+/** Until a reply told the game of the grant: longer than the Commander waits after a change. */
+const UNTOLD_MS = 2_500;
 /** Whole seconds: the stack's clock moves by no less. */
 const CHANGE_SECONDS = 1;
 
@@ -135,7 +137,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       send(call.as === "operator" ? { ...call, body: { ...call.body, ...more } } : call);
       return;
     }
-    if (action.op === "pass") return void send({ as: "wait", ms: PASS_MS });
+    if (action.op === "pass") {
+      return void send({ as: "wait", ms: state.changedAt === null ? UNTOLD_MS : PASS_MS });
+    }
     if (action.op === "change" && state.restless && state.changedAt !== null) {
       state.moved += CHANGE_SECONDS * 1_000;
       now += CHANGE_SECONDS * 1_000;

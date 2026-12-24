@@ -7,7 +7,7 @@
 // the client's home. `steam` stands for Workbench: it packs the addon it is
 // given the way Workbench does, into the same three files, or gets it wrong as
 // the trial asks.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -25,7 +25,7 @@ import { dirname, join } from "node:path";
 
 import { host } from "@anomaly/tear/mbt";
 
-import { git, GIT_ENV, REPOSITORY, taskPackage, write } from "./repository.ts";
+import { git, GIT_ENV, REPOSITORY, taskPackage, taskProcess, write } from "./repository.ts";
 
 /** The game client's container: what runs in it finds its home where the container has it. */
 const PODMAN = `#!/usr/bin/env node
@@ -267,28 +267,15 @@ const pack = (
     if (place === "taken") write(root, `${output}/keep`, "keep");
     writeFileSync(join(root, "starts"), "");
     const before = treeOf(join(root, output));
-    const child = spawn(
-      "pnpm",
-      [
-        "--silent",
-        "--filter",
-        "@stavka/tasks",
-        "mod:pack",
-        ...(place === "default" ? [] : ["--out", output]),
-      ],
-      {
-        cwd: root,
-        stdio: ["ignore", "pipe", "pipe"],
-        env: {
-          ...GIT_ENV,
-          HOME: join(root, "home"),
-          PATH: `${join(root, "bin")}:${process.env["PATH"] ?? ""}`,
-          STAVKA_HOST: "local",
-          PACK_FAULT: fault ?? "",
-          PACK_STARTS: join(root, "starts"),
-        },
-      },
-    );
+    const words = place === "default" ? [] : ["--out", output];
+    const child = taskProcess(root, "mod:pack", words, {
+      ...GIT_ENV,
+      HOME: join(root, "home"),
+      PATH: `${join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+      STAVKA_HOST: "local",
+      PACK_FAULT: fault ?? "",
+      PACK_STARTS: join(root, "starts"),
+    });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));

@@ -13,7 +13,7 @@ import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 import { type Call, stavkaHost } from "../support/host.ts";
 import { FACTION } from "../support/stack.ts";
 import { type Detail, fullTick, type Group, OBJECTIVES, type Receipt } from "../support/wire.ts";
-import { ordered } from "./field.ts";
+import { type GameEvent, ordered } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { script } from "./scripted.ts";
 
@@ -62,6 +62,15 @@ const ENEMIES = [0, 1, 2].map((index) => ({
   confidence: "confirmed",
   age_seconds: 2,
 }));
+
+const loss = (tickId: number): GameEvent => ({
+  id: `loss-${tickId}`,
+  type: "casualty",
+  timestamp: 5,
+  significance: "urgent",
+  group_id: SQUAD.id,
+  position: SQUAD.position,
+});
 
 /** The general orders the attack once and then changes nothing. */
 const ATTACK = {
@@ -128,7 +137,9 @@ export default test<Act, State, { stavka: typeof stack }>({
         state.unaccepted = [];
         const body = fullTick({ epoch: state.game.epoch, tickId, groups: [SQUAD], receipts });
         const snapshot = { ...body.snapshot, known_enemies: action.contact ? ENEMIES : [] };
-        return send({ as: "game", call: "tick", body: { ...body, snapshot } });
+        // A contact alone is news only after 5 s, longer than most trials last.
+        const events = action.contact ? [loss(tickId)] : [];
+        return send({ as: "game", call: "tick", body: { ...body, snapshot, events } });
       }
     }
   },
