@@ -207,6 +207,10 @@ rules: the Commander records that switch only for a grant that covers later miss
 | `model`     | No model answers, a reached spend cap included: rules or the game command.    |
 | `sergeants` | The squads' fast model is off for the same reasons.                           |
 
+A trouble's `name` is what a program may match on. Its `message` is for the owner and says a reached
+spend cap or a rejected key in the words of the war room's notices (`pauseCause` in
+`src/ui/pause-view.ts`).
+
 ### An e-mail when nobody looks
 
 The Worker's schedule (`triggers` in `wrangler.jsonc`) makes the same check every two minutes. A run
