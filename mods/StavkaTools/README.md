@@ -119,17 +119,18 @@ a tick is waited out too, the run moves the start of that wait ten minutes back
 (not the clock), and the next 403 stops the bridge.
 
 Later bridges stand for later matches of the same server process. A 401 at the
-connect of one with the keys accepted before is waited out, and with other keys
-it stops the bridge at once. A connect that arrives cut off twice (400
+connect of the next one is final, since the keys were just refused for the whole
+wait. Once a connect is accepted, a 401 at the next bridge's connect is waited
+out, and one for other keys stops the bridge at once. A connect that arrives cut off twice (400
 `MALFORMED_BODY`) is sent again and accepted; one that always does stops the
 bridge after four requests; a map is sent again as it was. A tick that was no
-JSON when it was sent is built again at once; one whose answer was lost and
-whose repeat arrives cut is sent a third time byte for byte, which the fixture,
-like the Commander, takes only so; one cut four times is built again. Last, the
-orders: a move and a spawn whose reply comes a minute after its tick (the run
-moves that tick's start) fail as `order_too_old` and cost nothing, a move after
-one lost answer runs, and a spawn at a base of the other side fails as
-`spawn_not_at_held_objective`.
+JSON when it was sent is built again at once, and so is one that arrives cut
+four times. One whose answer was lost and whose next four tries arrive cut is
+sent a sixth time byte for byte, which the fixture, like the Commander, takes
+only so. Last, the orders: a move and a spawn whose reply comes a minute after
+its tick (the run moves that tick's start) fail as `order_too_old` and cost
+nothing, a move whose reply comes 27 s after it, as after one lost answer, runs,
+and a spawn at a base of the other side fails as `spawn_not_at_held_objective`.
 
 `-stavkaSmoke 1 -stavkaSmokeHqOff 1` is the same file on the HQ world, about two
 minutes: one bridge in the US commander seat under a grant. Three ticks answered
@@ -174,8 +175,9 @@ the HQ world, needs a placeholder `stavka.json` in the scratch profile with
 credentials. The bridge starts from it in each match as on a server, but talks
 to `StavkaFixtureTransport.c`. The first match gets a grant, a selection and a
 squad, and is then restarted with `GameStateTransitions.RequestScenarioRestart`,
-the way an administrator restarts one: the game mode never ends. The second
-must start in the next epoch with nothing of the first. With `grant` it gets a
+the way an administrator restarts one: the game mode never ends. The second gets
+a 401 at its first connects, as while a key is replaced, and must go on asking,
+then start in the next epoch with nothing of the first. With `grant` it gets a
 grant after a minute. With `none` it gets none until after the 300 s window
 (the run moves the window's start, not the clock): the game's AI commander acts
 and a player can take the role meanwhile, the bridge ticks about every 30 s, and

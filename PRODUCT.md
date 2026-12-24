@@ -834,7 +834,7 @@ checks the machine bearer and forwards to the Commander. The engine posts JSON
 with the media type `application/x-www-form-urlencoded`; the ingress decodes
 those bytes as strict JSON. An empty body returns HTTP 400 with error code
 `EMPTY_REQUEST_BODY` and one that is not JSON `MALFORMED_BODY`; the addon sends
-the same request again up to three times.
+the same request again (section 7, "Failure behaviour").
 
 **Operator API.** Every operator feature is an endpoint of
 `packages/operator-api` under `/api/operator`, owner-only. The web UI and the
@@ -1001,15 +1001,16 @@ places. A body over a limit is refused whole (400, or 413 for its size).
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
 the operator fixes configuration, with three exceptions. A request whose body
 was lost or cut on its way (400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY`) is
-resent as it was up to three times, so that a tick the Commander already has
-comes again with the same content. A 401 or 403 for keys the service had
+resent as it was up to three times, and a tick the Commander may already have,
+because an earlier try got no usable answer, for as long as it takes: it is taken
+again only with the same content. A 401 or 403 for keys the service had
 accepted earlier in the same server process, in this match or one before, is
 retried in the same way for ten minutes before it stops the bridge (a key that
-is being replaced is refused for a while). A tick that was no valid message when
-the addon sent it (400 `INVALID_MESSAGE`, or `MALFORMED_BODY` for a text that is
-no JSON, or is still refused after three more tries) never reached the
-Commander: the addon builds it again under the same tick id, with the same
-back-off. Each case is one line in the server log (`mods/Stavka/README.md`,
+is being replaced is refused for a while); a later match then does not wait for
+the same keys again. A tick that never reached the Commander is built again under
+the same tick id, with the same back-off: one that was no valid message when the
+addon sent it (400 `INVALID_MESSAGE`, or `MALFORMED_BODY` for a text that is no
+JSON), and one that arrived cut at each of four tries. Each case is one line in the server log (`mods/Stavka/README.md`,
 "When Stavka does not command"). A session whose call was refused with a 400 or
 a 409 says so to the owner, with the Commander's message, whether the addon has
 stopped or builds the tick again, and what to do, until the game is accepted

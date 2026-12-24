@@ -410,7 +410,7 @@ and `Fail`).
 | Keys the service refuses after it had accepted them | `Waiting: the service refused api_key (HTTP 401), which it had accepted before. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.` | Once for an outage. Then, if the keys are still refused after 10 minutes: `Bridge stopped after HTTP 401: the service refused api_key for 10 minutes. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server.` |
 | Any other HTTP 4xx but 408 and 429: a replayed epoch, a body the service refuses (but not one that was cut on its way, or a tick that was no valid message, below) | `Bridge stopped after HTTP 409: the service refused the request and would refuse it again. The game goes on without the AI commander. Restart the server to try again.` | Once; the bridge stops |
 | A service that does not answer: no reply within 25 s, HTTP 408, 429 or 5xx, a reply that is not understood, a server started with `-noBackend` | `Waiting: the service at https://stavka.sands.red does not answer (HTTP 503). The game goes on without new orders and the bridge keeps asking. $profile:stavka.json needs no change; check that this server reaches the internet and was not started with -noBackend.` Without an HTTP status it says `(no usable reply)` | Once for an outage, at its first failed request. Every failed request also says `Request failed; retry in 4 seconds.` |
-| A body that was lost or cut on its way: HTTP 400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY` | `Server received an empty or cut body; retrying retained payload.` | Each time, three times in a row at most. Then a connect or a map stops the bridge as above, and a cut tick is built again |
+| A body that was lost or cut on its way: HTTP 400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY` | `Server received an empty or cut body; retrying retained payload.` | Each time, three times at most, but a tick the Commander may have for as long as it takes (below). Then a connect or a map stops the bridge as above, and a cut tick is built again |
 | No valid tick to send, after a script error of the addon's own ("After a script error" above) | `No message to send: /api/tick tick 41 could not be built; the script error is above.` or, when the app could not read it, `Tick 41 was not a valid message and is built again; a script error may be above.` | Each time it happens. The tick is built again; the service is not to blame, so no `Waiting: ` line follows |
 
 An outage ends with the first answer the bridge can use. Until then the same
@@ -428,12 +428,15 @@ same request is sent again like in any other outage, on a running session with
 no new connect, for `KEYS_WAIT_MINUTES`. That holds at the connect of a later
 match too: every match has a bridge of its own, and the process remembers the
 keys (`StavkaRuntime.s_sAcceptedKeys`). Keys it never accepted are final at
-once: such a server has nothing to wait for.
+once: such a server has nothing to wait for. So are, in every later match, keys
+it refused for the whole of that wait, until it accepts them once more.
 
 A body that did not arrive whole is sent again as it was, and not built again,
 because the Commander may have that tick from an earlier try whose answer was
 lost. It takes a tick a second time only with the same content; another content
-is a 409, which stops the bridge.
+is a 409, which stops the bridge. So a tick that arrives cut four times is built
+again only when each of its tries ended so, and the Commander cannot have it;
+once one ended without a usable answer, the same body is sent until it arrives.
 
 The host agent reads the bridge's state from these lines by how they begin
 (`host/agent/README.md`, "The bridge's state"): `Profile refused: ` and
