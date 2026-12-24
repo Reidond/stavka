@@ -319,12 +319,15 @@ Stack trace:
 scripts/Game/Stavka/StavkaRuntime.c:467 Function Fail
 ```
 
-A block counts once, when its stack names a file in `scripts/Game/Stavka/`,
-also below a script of the game that the addon called. One of the game's own is
-not counted, nor one of `scripts/Game/StavkaTools/` alone: that addon never runs
-on the live server. `last` is the newest one: Podman's time, the engine's reason,
-and the file and line of the innermost of the addon's scripts on the stack.
-Nothing else of the log goes into the answer, so no player's name does.
+A block counts once, when its stack names a file in `scripts/Game/Stavka/`. One
+of the game's own is not counted, nor one of `scripts/Game/StavkaTools/` alone:
+that addon never runs on the live server. An error in a script of the game that
+the addon called counts when it is a method called on nothing. For a field read
+from nothing the engine writes the failing file on every line of the stack, so
+that block names only the game's script and is missed. `last` is the newest one:
+Podman's time, the engine's reason, and the file and line of the innermost of the
+addon's scripts on the stack. Nothing else of the log goes into the answer, so no
+player's name does.
 
 The count is kept in `agent/bridge.json` beside the bridge's state and follows
 the same reads: each looks at the newest 5 000 lines, however long the log is,
