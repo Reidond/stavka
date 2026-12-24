@@ -872,6 +872,10 @@ function ControlStrip(props: {
               : `${span(mission.time_elapsed_seconds)} · ${playersLine(mission.player_count)} · `}
             last tick <TickAge summary={summary} now={props.now} />
           </span>
+          {/* A phone and the keyboard have no hover: which mission this is stands in words too. */}
+          <span className="block text-xs text-fg-subtle">
+            {summary.doctrine} doctrine · epoch {summary.mission_epoch}
+          </span>
         </Cell>
         {summary.hq_mode === true ? (
           <Cell label="Commander seat">
