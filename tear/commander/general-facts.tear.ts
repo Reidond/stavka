@@ -4,7 +4,8 @@
 // reach"). The general of this test raises as many squads as its document says
 // it may and sends g-alpha to the airport, or orders nothing. The game has
 // manpower for two squads above the reserve and never answers the orders to
-// raise them, so those squads stay on the way; it ends g-alpha's attacks.
+// raise them, so those squads stay on the way; it ends g-alpha's attacks, and an
+// order that a newer one replaced as `superseded`, as the addon does.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -40,6 +41,10 @@ interface State {
   game: Game;
   /** The newest attack of g-alpha the game holds. */
   attack: string | null;
+  /** The newest order of g-alpha the game holds, of any kind. */
+  running: string | null;
+  /** The answers to replaced orders, for the next tick. */
+  replaced: Receipt[];
   /** The highest number of a model call seen open. */
   top: number;
   /** How the game ended g-alpha's last attack, and `top` then: later calls were made knowing it. */
@@ -58,6 +63,8 @@ export default test<Act, State, { stavka: typeof stack }>({
   state: () => ({
     game: newGame(),
     attack: null,
+    running: null,
+    replaced: [],
     top: 0,
     ended: null,
     orderedStep: -1,
@@ -81,14 +88,16 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.top = Math.max(state.top, ...w.calls.map((call) => sequence(call.id)));
     switch (action.op) {
       case "tick":
-        w.hosts.stavka.send(tick(state.game, { manpower: MANPOWER }));
+        w.hosts.stavka.send(tick(state.game, { receipts: state.replaced, manpower: MANPOWER }));
         return;
       case "end": {
         const receipt: Receipt =
           action.how === "completed"
             ? { command_id: action.id, status: "completed" }
             : { command_id: action.id, status: "failed", reason: action.how };
-        w.hosts.stavka.send(tick(state.game, { receipts: [receipt], manpower: MANPOWER }));
+        w.hosts.stavka.send(
+          tick(state.game, { receipts: [...state.replaced, receipt], manpower: MANPOWER }),
+        );
         return;
       }
       case "grant":
@@ -134,16 +143,28 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const told = acknowledged(state.game, call, reply as { status: number; body: unknown });
     if (told === null) return;
-    for (const receipt of receiptsOf(call)) {
+    const sentReceipts = receiptsOf(call);
+    state.replaced = state.replaced.filter(
+      (row) => !sentReceipts.some((receipt) => receipt.command_id === row.command_id),
+    );
+    for (const receipt of sentReceipts) {
+      if (receipt.command_id === state.running) state.running = null;
       if (receipt.command_id !== state.attack) continue;
       state.attack = null;
       const how = receipt.status === "completed" ? "completed" : "destination_not_reached";
       state.ended = { how, top: state.top, step: w.step };
     }
     for (const command of told.commands) {
-      if (command.type === "attack_group" && command.params["group_id"] === SQUAD) {
-        state.attack = command.command_id;
+      if (command.params["group_id"] !== SQUAD || command.command_id === state.running) continue;
+      if (state.running !== null) {
+        state.replaced.push({
+          command_id: state.running,
+          status: "failed",
+          reason: "superseded",
+        });
       }
+      state.running = command.command_id;
+      state.attack = command.type === "attack_group" ? command.command_id : null;
     }
   },
   check(w) {

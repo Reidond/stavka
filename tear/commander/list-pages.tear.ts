@@ -6,7 +6,8 @@
 //   there was at the start, newest first and each once; and every command, when
 //   none changed meanwhile.
 // - ends-when-read: only the last page has no next one, no page is longer than
-//   asked, and a next page that was named holds something.
+//   asked, and a next page that was named holds something, unless the commands
+//   left for it changed meanwhile and moved to the front.
 // - no-such-place: a place that is none, or a page of none or of more than 100,
 //   is refused.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
@@ -152,7 +153,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const ids = (page.decisions ?? []).map((row) => row.id);
     ids.push(...(page.receipts ?? []).map((row) => row.command_id));
     assert(
-      ids.length > 0 || reading.next === null,
+      ids.length > 0 || reading.next === null || (reading.list === "commands" && reading.moved),
       "ends-when-read",
       `the page before named a next one at ${reading.next}, and there is nothing on it`,
     );
