@@ -9,12 +9,9 @@
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { choice, type Choice, expect, host, knownBug, test } from "@anomaly/tear/mbt";
+import { choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { Agent, BUILDS } from "./support/agent.ts";
-
-/** No issue could be filed: GitHub's sign-in was away on 2026-12-24. The fix follows on this branch. */
-const ISSUE = "not filed (branch host/install-falls-back)";
 
 type Broken = "nothing" | "check records" | "installed build";
 interface Act {
@@ -93,7 +90,6 @@ export default test<Act, undefined, { agent: typeof agent }>({
   },
   check(w) {
     const { locks, restart } = w.snapshots.agent;
-    if (locks.length > 0) knownBug("one-failed-step-keeps-the-locks", { issue: ISSUE });
     expect({ locks, busy: restart === 409 }, "nothing-stays-locked").toEqual({
       locks: [],
       busy: false,

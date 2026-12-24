@@ -218,7 +218,8 @@ before, a queued or running check becomes `blocked` and its container is
 removed, and the locks are released. If Podman does not answer then, the
 container goes when the next check starts, which spends at most 30 s on it; old
 runs are kept until it has gone, because a leftover container is known by its
-run.
+run. A step that fails, as on a full disk, is logged and changes nothing about
+the others: the locks are always released, so the server is not busy.
 
 ## What the game server image provides
 

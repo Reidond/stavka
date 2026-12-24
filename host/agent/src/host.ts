@@ -1003,29 +1003,35 @@ export const HostLive = Layer.effect(
         Effect.onError(() => store.releaseLock(CHECK_LOCK)),
       );
 
+    /** One step of `recover`: what it cannot do stays, and the steps after it are done all the same. */
+    const orSay = (step: string) => (effect: Effect.Effect<void, Infra>) =>
+      Effect.catch(effect, (error) =>
+        Effect.logWarning(`${step} of the last agent could not be ended: ${describe(error)}`),
+      );
     const recover: HostShape["recover"] = (startedAtMs) =>
       Effect.gen(function* () {
-        const install = yield* store.install;
-        if (install?.status === "running" && install.started_at_ms < startedAtMs) {
-          yield* store.settleInstall(install.build);
-        }
-        for (const run of yield* store.listRuns(Infinity)) {
+        yield* Effect.gen(function* () {
+          const install = yield* store.install;
+          if (install?.status === "running" && install.started_at_ms < startedAtMs) {
+            yield* store.settleInstall(install.build);
+          }
+        }).pipe(orSay("the install"));
+        const runs = yield* store.listRuns(Infinity).pipe(Effect.orElseSucceed(() => []));
+        for (const run of runs) {
           if (!isLive(run) || run.created_at_ms >= startedAtMs) continue;
-          yield* store.saveRun({
-            ...run,
-            status: "blocked",
-            finished_at_ms: yield* Clock.currentTimeMillis,
-            message: "the agent stopped before this check finished; run it again",
-          });
+          yield* store
+            .saveRun({
+              ...run,
+              status: "blocked",
+              finished_at_ms: yield* Clock.currentTimeMillis,
+              message: "the agent stopped before this check finished; run it again",
+            })
+            .pipe(orSay(`check ${run.run_id}`));
         }
         yield* removeLeftovers.pipe(Effect.ignore);
         // Last, so that nothing new starts before the old is out of the way.
-        yield* store.dropLocks(startedAtMs);
-      }).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning(`what the last agent left could not be ended: ${describe(error)}`),
-        ),
-      );
+        yield* store.dropLocks(startedAtMs).pipe(orSay("the locks"));
+      });
 
     const logs: HostShape["logs"] = (request) =>
       Effect.gen(function* () {
