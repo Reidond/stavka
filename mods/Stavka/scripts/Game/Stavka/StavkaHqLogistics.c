@@ -314,6 +314,9 @@ class StavkaHqBerth
   string faction;
   Vehicle truck;
   vector from;
+  vector stood[4];
+  // A better place is known, and the truck could not change to it yet.
+  bool waits;
   // The other starting vehicles, where the game put them, and the one whose
   // place is read (-1: the truck's own).
   ref array<Vehicle> others = {};
@@ -420,9 +423,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // The stock load waypoint moves supplies every 2 s; no gain for this long
   // ends the load.
   static const float LOAD_SECONDS = 30;
-  // A truck with a player this close is left to him. Not more: somebody is at
-  // the headquarters most of the time, and its trucks stand there.
+  // A truck is left to the player who is in it, gets into it, or takes
+  // supplies out of it: its box lost some with him this close, no longer ago
+  // than this. One who only stands or spawns beside it holds nothing back:
+  // somebody is at the headquarters most of the time, and its trucks stand there.
   static const float PLAYER_METRES = 15;
+  static const float TAKING_SECONDS = 60;
   // Farther than this from its headquarters, and than LEFT_METRES from where
   // Stavka last stopped it, somebody else drove the truck there.
   static const float HOME_METRES = 150;
@@ -432,10 +438,19 @@ class StavkaHqLogistics : StavkaHqTruckSource
   static const int STUCK_TIMES = 2;
   static const float STUCK_METRES = 20;
   // An empty truck this far off its way (the cosine, about 45 degrees) is
-  // turned before the crew boards, unless it leans as far: no player this near
-  // may see it, and it needs this much room.
+  // turned before the crew boards, unless it leans as far, and it needs this
+  // much room.
   static const float FACING = 0.7;
-  static const float SEEN_METRES = 300;
+  // No truck is turned or changes places before a player's eyes (Seen): not
+  // with one within NEAR_METRES, who stands among the vehicles that move, nor
+  // while one nearer than LOOK_METRES has it in view, within LOOK_COSINE (70
+  // degrees) of where he looks and with nothing between. Once a drive from
+  // where the truck stands has failed, only NEAR_METRES count: that it gets
+  // away is worth more than that nobody sees it.
+  static const float NEAR_METRES = 30;
+  static const float LOOK_METRES = 100;
+  static const float LOOK_COSINE = 0.34;
+  static const float LOOK_ABOVE = 2;
   static const float FIT_METRES = 0.5;
   static const float FIT_ABOVE = 0.6;
   // Control lapsed this long: the lease goes back, nothing is left working.
@@ -486,6 +501,13 @@ class StavkaHqLogistics : StavkaHqTruckSource
   protected ref map<IEntity, int> m_StuckTimes = new map<IEntity, int>();
   // The trucks held back from the game's clean-up (Keep).
   protected ref set<IEntity> m_Kept = new set<IEntity>();
+  // What each free truck's box held a second ago, and when a player last took
+  // supplies out of it (Taking).
+  protected ref map<IEntity, float> m_Had = new map<IEntity, float>();
+  protected ref map<IEntity, float> m_TakenAt = new map<IEntity, float>();
+  // The trucks that changed places after a failed drive: their next turn too
+  // is held only by a player within NEAR_METRES.
+  protected ref set<IEntity> m_Freed = new set<IEntity>();
 
   //------------------------------------------------------------------------------------------------
   // Life cycle: the game mode starts and stops it on the server (bottom of this file).
@@ -635,8 +657,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // the driver for good at some headquarters: the game puts every starting
   // vehicle down facing north, whatever stands there. So before the crew walks
   // to it or boards, once per delivery, a truck that faces away from its way is
-  // turned on the spot, when it is empty and on its wheels, no player is near
-  // enough to see it and it fits.
+  // turned on the spot, when it is empty and on its wheels, no player sees it
+  // (Seen) and it fits.
   // False: its way out is still being read (Explore).
   protected bool Face(StavkaHqDelivery delivery)
   {
@@ -659,8 +681,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (!mesh || !paths || !way.Loaded(mesh, StavkaHqSquads.Now())) kept = "the vehicle navmesh around it is not loaded";
     else if (!occupants.IsEmpty()) kept = "somebody is in it";
     else if (truck.GetTransformAxis(1)[1] < FACING) kept = "it is not on its wheels";
-    else if (PlayerNear(truck, SEEN_METRES)) kept = "a player is within " + SEEN_METRES.ToString() + " m";
-    else
+    else kept = Seen(truck, Failed(truck) || m_Freed.Contains(truck));
+    m_Freed.RemoveItem(truck);
+    if (kept == "")
     {
       vector goal = delivery.placePos;
       // Within the load base it loads where it stands, and drives from there.
@@ -756,6 +779,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
         }
         if (!berth.truck) continue;
         berth.from = berth.truck.GetOrigin();
+        berth.truck.GetTransform(berth.stood);
         berth.Read(berth.from);
         m_Berths.Set(base.GetOwner(), berth);
       }
@@ -765,8 +789,24 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   protected void Berth(StavkaHqBerth berth, NavmeshWorldComponent mesh)
   {
-    // Somebody has it already, or it is on its way.
-    if (!berth.truck || Destroyed(berth.truck) || Claimed(berth.truck) || vector.DistanceXZ(berth.truck.GetOrigin(), berth.from) > 1)
+    if (!berth.truck || Destroyed(berth.truck))
+    {
+      berth.done = true;
+      return;
+    }
+    // A truck that waits to change places may be taken by a delivery as it
+    // stands. If that one fails and leaves it within STUCK_METRES of its place,
+    // it changes places after all, and only players within NEAR_METRES hold
+    // it then.
+    float off = vector.DistanceXZ(berth.truck.GetOrigin(), berth.from);
+    bool failed = berth.waits && off <= STUCK_METRES && Failed(berth.truck);
+    if (Claimed(berth.truck))
+    {
+      if (!berth.waits) berth.done = true;
+      return;
+    }
+    // Somebody drove it off, or it got away by itself.
+    if (off > 1 && !failed)
     {
       berth.done = true;
       return;
@@ -800,26 +840,29 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     if (!Allowed(berth.faction)) return;
     Vehicle other = berth.others[berth.next];
-    vector mine[4];
     vector better[4];
-    berth.truck.GetTransform(mine);
     other.GetTransform(better);
     string kept = "";
     if (Manned(berth.truck) || Manned(other)) kept = "somebody is in it or in the vehicle whose place is better";
     else if (PlayerOwned(berth.truck) || PlayerOwned(other)) kept = "a player has it or the vehicle whose place is better";
-    else if (PlayerNear(berth.truck, SEEN_METRES) || PlayerNear(other, SEEN_METRES)) kept = "a player is within " + SEEN_METRES.ToString() + " m";
-    else if (!Fits(berth.truck, better, other) || !Fits(other, mine, berth.truck)) kept = "another vehicle or somebody stands where one of the two would go";
-    // Until a delivery takes the truck it is tried again.
+    else kept = Seen(berth.truck, failed);
+    if (kept == "") kept = Seen(other, failed);
+    if (kept == "" && (!Fits(berth.truck, better, other) || !Fits(other, berth.stood, berth.truck))) kept = "another vehicle or somebody stands where one of the two would go";
+    // It is tried again, also after a delivery that took the truck as it stands.
     if (kept != "")
     {
+      berth.waits = true;
       if (berth.told.Contains(kept)) return;
       berth.told += kept;
       Print(place + " stands shut in, and stays there for now: " + kept + ".", LogLevel.WARNING);
       return;
     }
     berth.done = true;
+    // What it failed at was the place it leaves.
+    m_StuckTimes.Remove(berth.truck);
+    if (failed) m_Freed.Insert(berth.truck);
     PutDown(berth.truck, better);
-    PutDown(other, mine);
+    PutDown(other, berth.stood);
     Print(place + " stood shut in; it changed places with " + other.GetPrefabData().GetPrefabName() + " at " + berth.way.at.ToString() + ", from where a way leads out.", LogLevel.NORMAL);
   }
 
@@ -3259,16 +3302,116 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return false;
   }
 
-  // A living player stands beside it: he may be about to use it.
-  protected static bool PlayerNear(IEntity truck, float metres = PLAYER_METRES)
+  // The living players, as they stand in the world.
+  protected void Players(notnull array<ChimeraCharacter> into)
   {
     PlayerManager players = GetGame().GetPlayerManager();
     array<int> ids = {};
     players.GetPlayers(ids);
     foreach (int id : ids)
     {
-      IEntity body = players.GetPlayerControlledEntity(id);
-      if (Alive(body) && vector.Distance(body.GetOrigin(), truck.GetOrigin()) <= metres) return true;
+      ChimeraCharacter body = ChimeraCharacter.Cast(players.GetPlayerControlledEntity(id));
+      if (body && Alive(body)) into.Insert(body);
+    }
+  }
+
+  // A player has this free truck for now: he is getting into it, or took
+  // supplies out of it less than TAKING_SECONDS ago (Taking).
+  protected bool Taken(Vehicle truck)
+  {
+    if (m_TakenAt.Contains(truck) && StavkaHqSquads.Now() - m_TakenAt.Get(truck) < TAKING_SECONDS) return true;
+    array<ChimeraCharacter> players = {};
+    Players(players);
+    foreach (ChimeraCharacter body : players)
+    {
+      CompartmentAccessComponent access = body.GetCompartmentAccessComponent();
+      if (access && access.IsGettingIn() && Beside(body, truck)) return true;
+    }
+    return false;
+  }
+
+  protected static bool Beside(notnull IEntity body, notnull IEntity truck)
+  {
+    return vector.Distance(body.GetOrigin(), truck.GetOrigin()) <= PLAYER_METRES;
+  }
+
+  // Once a second for a truck no delivery has: supplies that leave its box
+  // with a living player beside it are his doing.
+  protected void Taking(Vehicle truck)
+  {
+    float have = Supplies(truck);
+    float had = have;
+    if (m_Had.Contains(truck)) had = m_Had.Get(truck);
+    m_Had.Set(truck, have);
+    if (have >= had) return;
+    array<ChimeraCharacter> players = {};
+    Players(players);
+    foreach (ChimeraCharacter body : players)
+    {
+      if (!Beside(body, truck)) continue;
+      m_TakenAt.Set(truck, StavkaHqSquads.Now());
+      return;
+    }
+  }
+
+  // A drive from where it stands has ended stuck (CountStuck).
+  protected bool Failed(IEntity vehicle)
+  {
+    return m_StuckTimes.Get(vehicle) > 0 && vector.DistanceXZ(vehicle.GetOrigin(), m_StuckAt.Get(vehicle)) <= STUCK_METRES;
+  }
+
+  // Why a player would see this vehicle turned or put elsewhere, or "".
+  // failed: a drive from where it stands has failed, so only the near count.
+  protected string Seen(notnull IEntity vehicle, bool failed)
+  {
+    array<ChimeraCharacter> players = {};
+    Players(players);
+    string seen = "";
+    foreach (ChimeraCharacter body : players)
+    {
+      float metres = vector.Distance(body.GetOrigin(), vehicle.GetOrigin());
+      if (metres <= NEAR_METRES) return "a player is within " + NEAR_METRES.ToString() + " m";
+      if (!failed && metres <= LOOK_METRES && Looks(body, vehicle)) seen = "a player nearer than " + LOOK_METRES.ToString() + " m looks at it";
+    }
+    return seen;
+  }
+
+  // He has its middle, its nose or its tail in view (LOOK_COSINE round where
+  // his head points) and neither ground nor anything solid in between. What a
+  // bullet passes, like leaves, hides nothing here.
+  protected static bool Looks(notnull ChimeraCharacter body, notnull IEntity vehicle)
+  {
+    vector eye = body.EyePosition();
+    vector look = body.GetWorldTransformAxis(2);
+    AimingComponent head = body.GetHeadAimingComponent();
+    if (head && head.GetAimingDirectionWorld() != vector.Zero) look = head.GetAimingDirectionWorld();
+    vector mins, maxs;
+    vehicle.GetBounds(mins, maxs);
+    TraceParam trace = new TraceParam();
+    trace.Start = eye;
+    trace.Flags = TraceFlags.WORLD | TraceFlags.ENTS;
+    trace.LayerMask = EPhysicsLayerPresets.Projectile;
+    array<IEntity> own = {};
+    own.Insert(body);
+    own.Insert(vehicle);
+    SCR_EntityHelper.GetHierarchyEntityList(vehicle, own);
+    IEntity ridden = CompartmentAccessComponent.GetVehicleIn(body);
+    if (ridden)
+    {
+      own.Insert(ridden);
+      SCR_EntityHelper.GetHierarchyEntityList(ridden, own);
+    }
+    trace.ExcludeArray = own;
+    array<float> along = {};
+    along.Insert(0);
+    along.Insert(maxs[2]);
+    along.Insert(mins[2]);
+    foreach (float ahead : along)
+    {
+      vector point = vehicle.CoordToParent(Vector(0, LOOK_ABOVE, ahead));
+      if (vector.Dot(vector.Direction(eye, point).Normalized(), look.Normalized()) < LOOK_COSINE) continue;
+      trace.End = point;
+      if (GetGame().GetWorld().TraceMove(trace, null) >= 1) return true;
     }
     return false;
   }
@@ -3308,6 +3451,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
       {
         Vehicle truck = Vehicle.Cast(entity);
         if (!truck || !StavkaHqConstruction.Provider(truck)) continue;
+        if (Claimed(truck)) m_Had.Remove(truck);
+        else Taking(truck);
         Keep(truck, !Destroyed(truck) && !PlayerOwned(truck) && !GivenUp(truck) && (Claimed(truck) || !DrivenOff(truck, base)));
       }
     }
@@ -3357,7 +3502,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
         if (!truck || BoxFault(truck, false) != "" || Claimed(truck) || Destroyed(truck)) continue;
         if (Manned(truck) || PlayerOwned(truck) || GivenUp(truck)) continue;
         if (transport && transport.IsVehicleSelected(truck)) continue;
-        if (PlayerNear(truck) || DrivenOff(truck, base)) continue;
+        if (Taken(truck) || DrivenOff(truck, base)) continue;
         return truck;
       }
     }
