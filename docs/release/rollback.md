@@ -106,3 +106,8 @@ ones stored and drop what they do not know. Nothing below is deleted.
   squad once more without waiting their five minutes. Ticks and the session's
   pages answer as before.
 - **Inference.** Nothing stored. The older one does not show `usage.lost`.
+- **Host agent** (`host/bin/agent-update`, and `--rollback`). Nothing of the match:
+  the game does not use the agent. The Host page does not answer while the agent
+  restarts, and an install that ran at that moment reads "interrupted": install
+  again. Each of 0.5.0 and 0.7.0 reads the other's data directory, also when the
+  change comes in the middle of an install (run on copies, 2026-12-24).
