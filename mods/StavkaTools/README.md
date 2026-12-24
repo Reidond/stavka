@@ -715,7 +715,7 @@ off 1 s, …; moving 1 s, logistics to_site 0 s, construction building 0 s`.
 ## The game's patrols beside both seats
 
 `-stavkaSmoke 1 -stavkaSmokePatrols hold -stavkaHqStockFlags 1` runs
-`StavkaPatrolsSmoke.c` on Conflict HQ Commander, about seven minutes, with no
+`StavkaPatrolsSmoke.c` on Conflict HQ Commander, about nine minutes, with no
 player. Four of the engine's own observers stand at the four bases nearest to the
 middle between both headquarters and wake the patrols as players do. Both seats
 are real bridges with `hq_squads`; the run keeps their headquarters full of
@@ -725,6 +725,8 @@ supplies. It counts the patrols' soldiers itself, twice a second, and checks tha
   tier and faction that is no patrol gets its soldiers;
 - both seats then recruit 32 soldiers each and the engine's limit is not reached;
 - when three patrols die (the run kills them), held ones come in their place;
+- when a base is captured (the run changes its owner), its held patrols are gone
+  for good: none appears there once the other observers leave and there is room;
 - there are never more than 48, and no living one left the world with an observer
   near;
 - the patrols stay held when the first bridge stops, and come when the second does.

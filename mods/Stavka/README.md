@@ -140,8 +140,14 @@ soldiers players hire and for the defenders of their bases.
 - A patrol that would pass the number is held: it gets no soldiers yet. The game
   asks again each second while a player is within the spawn distance, so it
   comes when others are dead or gone. Which held patrol comes first is chance;
-  all of them have a player near. Only a capture ends the wait: the game retires
-  a base's patrols that have nobody in the world then.
+  all of them have a player near.
+- A capture ends the wait: the game retires a base's patrols that have nobody in
+  the world, and Stavka's override tells it that a held patrol is one of them.
+- A player who walks through a held patrol's empty place does not end the wait.
+  The game retires a patrol there only at the full limit, so this one may still
+  come later, once the player is more than 150 m away.
+- A match restored from a save loses the patrols held at that moment. The public
+  server saves nothing (`docs/release/server.md`).
 - A patrol with soldiers in the world is never touched, also when a bridge
   starts with more than 48 of them.
 - Only groups of the game's patrol points count
