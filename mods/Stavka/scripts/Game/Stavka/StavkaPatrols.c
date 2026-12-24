@@ -96,6 +96,14 @@ modded class SCR_AmbientPatrolSpawnPointComponent
     super.SetspawnedGroup(group);
     if (group) group.m_StavkaPatrols = SCR_AmbientPatrolSystem.GetInstance();
   }
+
+  // Asked only when a base changes hands: the game retires the base's patrols
+  // that are not in the world, so that none appears there later. It takes a
+  // group that never had soldiers for one that is.
+  override bool IsGroupActiveAndNotDormant()
+  {
+    return super.IsGroupActiveAndNotDormant() && !m_Group.StavkaHeld();
+  }
 }
 
 // Every group in the game is an SCR_AIGroup; all but the ambient patrols stop at

@@ -2,7 +2,7 @@
 // enabled only by the authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokePatrols hold|roam|off -stavkaHqStockFlags 1
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
-// credentials, model or players; about seven minutes, `roam` twenty, `off` two.
+// credentials, model or players; about nine minutes, `roam` twenty, `off` two.
 //
 // Both seats are real bridges (StavkaRuntime) that declare hq_squads; only
 // their transport is the acceptance fixture. Players at four bases are stood in
@@ -19,6 +19,8 @@ class StavkaPatrolSeen
   // When the run first saw it held, and when it came after that.
   float heldAt;
   float cameAt;
+  // It has had soldiers at any time.
+  bool had;
 }
 
 // One stand-in for a player: where, and on `roam` the way to the next base.
@@ -42,6 +44,8 @@ class StavkaPatrolsSmoke
   static const float PATROLS_SECONDS = 75;
   static const float RECRUIT_SECONDS = 200;
   static const float LOSSES_SECONDS = 60;
+  static const float CAPTURED_SECONDS = 2;
+  static const float ROOM_SECONDS = 45;
   static const float ROAM_SECONDS = 15 * 60;
   static const float FREE_SECONDS = 60;
   // The speed of a car on a road and a stop at each base.
@@ -57,7 +61,8 @@ class StavkaPatrolsSmoke
   ref array<string> unproven = {};
   bool failed;
   bool done;
-  // settle | patrols | control | recruit | losses | roam | one | none
+  // settle | patrols | control | recruit | losses | captured | room | back |
+  // roam | one | none
   string phase = "settle";
   float phaseAt = -1;
   float nextAt;
@@ -79,6 +84,10 @@ class StavkaPatrolsSmoke
   // A patrol that has more soldiers than a moment ago, after its first ones died.
   int refilled;
   ref array<SCR_AmbientPatrolSpawnPointComponent> hit = {};
+  // The stand-in at the base that is captured, and that base's patrols that
+  // were held and never had a soldier.
+  StavkaPatrolEye witness;
+  ref array<ref StavkaPatrolSeen> retired = {};
   SCR_AIGroup other;
   bool otherTried;
   int stops;
@@ -164,6 +173,7 @@ class StavkaPatrolsSmoke
 
   void Stand()
   {
+    eyes.Clear();
     for (int i = 0; i < PLACES && i < bases.Count(); i++)
     {
       StavkaPatrolEye eye = new StavkaPatrolEye();
@@ -255,6 +265,7 @@ class StavkaPatrolsSmoke
       killed += bodies;
       if (patrol.members.Count() > 0 && present.Count() > patrol.members.Count() && hit.Contains(point)) refilled++;
       patrol.members = present;
+      if (!present.IsEmpty()) patrol.had = true;
       patrol.group = group;
       soldiers += present.Count();
       if (group && now < group.m_fStavkaHeldUntil)
@@ -381,7 +392,81 @@ class StavkaPatrolsSmoke
     string text = "[StavkaPatrolsSmoke] COST ms for " + calls.ToString() + " calls: any group " + plain.ToString();
     text += ", a held patrol " + patrols.ToString();
     text += "; ms for 1000 counts of " + seen.Count().ToString() + " patrols " + count.ToString();
-    Print(text, LogLevel.NORMAL);
+    PrintFormat("%1", text, level: LogLevel.NORMAL);
+  }
+
+  // The US takes the base, of those with a stand-in, that has the most held
+  // patrols that never had a soldier.
+  void Capture()
+  {
+    array<SCR_CampaignMilitaryBaseComponent> all = {};
+    SCR_GameModeCampaign.GetInstance().GetBaseManager().GetBases(all);
+    SCR_CampaignMilitaryBaseComponent taken;
+    foreach (StavkaPatrolEye eye : eyes)
+    {
+      foreach (SCR_CampaignMilitaryBaseComponent base : all)
+      {
+        if (vector.DistanceXZ(base.GetOwner().GetOrigin(), eye.at) > 1) continue;
+        array<ref StavkaPatrolSeen> own = {};
+        foreach (SCR_AmbientPatrolSpawnPointComponent point : base.StavkaPatrolPoints())
+        {
+          StavkaPatrolSeen patrol = seen.Get(point);
+          if (patrol && patrol.group && patrol.group.StavkaHeld() && !patrol.had) own.Insert(patrol);
+        }
+        if (own.Count() <= retired.Count()) continue;
+        retired = own;
+        taken = base;
+        witness = eye;
+      }
+    }
+    if (!taken) return;
+    string text = "[StavkaPatrolsSmoke] the US takes " + taken.GetBaseName() + " with " + retired.Count().ToString();
+    text += " held of its " + taken.StavkaPatrolPoints().Count().ToString() + " patrols;";
+    int dormant;
+    foreach (StavkaPatrolSeen one : retired) if (one.group.IsDormant()) dormant++;
+    text += " the game calls " + dormant.ToString() + " of the held dormant";
+    PrintFormat("%1", text, level: LogLevel.NORMAL);
+    taken.SetFaction(us.hq.OwnFaction());
+  }
+
+  // The stand-in at the captured base goes to the place 600 m from it that has
+  // the fewest other patrols in reach and all of the base's.
+  void StepBack()
+  {
+    SCR_AmbientPatrolSystem system = SCR_AmbientPatrolSystem.GetInstance();
+    array<SCR_AmbientPatrolSpawnPointComponent> points = {};
+    system.GetPatrols(points);
+    int fewest = points.Count() + 1;
+    vector best = witness.at;
+    for (int turn = 0; turn < 360; turn += 15)
+    {
+      vector way = Vector(turn, 0, 0);
+      vector place = witness.at + way.AnglesToVector() * 600;
+      bool sees = true;
+      foreach (StavkaPatrolSeen own : retired) if (vector.DistanceXZ(own.point.GetOwner().GetOrigin(), place) > system.GetSpawnDistance() - 10) sees = false;
+      if (!sees) continue;
+      int near = 0;
+      foreach (SCR_AmbientPatrolSpawnPointComponent point : points) if (!point.IsEliminated() && vector.DistanceXZ(point.GetOwner().GetOrigin(), place) < system.GetDespawnDistance()) near++;
+      if (near >= fewest) continue;
+      fewest = near;
+      best = place;
+    }
+    Print("[StavkaPatrolsSmoke] one stand-in stays, " + Math.Round(vector.DistanceXZ(best, witness.at)).ToString() + " m from the base, with " + fewest.ToString() + " patrols in reach.", LogLevel.NORMAL);
+    StavkaOpposition.Observers().InsertObserverSP(witness.key, best[0], best[2], null);
+  }
+
+  // Of the held patrols of the captured base: those the game retired, and those
+  // that have come all the same.
+  string Retired(out int gone, out int came)
+  {
+    gone = 0;
+    came = 0;
+    foreach (StavkaPatrolSeen patrol : retired)
+    {
+      if (patrol.point.IsEliminated() && !patrol.point.GetSpawnedGroup()) gone++;
+      if (patrol.had) came++;
+    }
+    return gone.ToString() + " of " + retired.Count().ToString() + " retired, " + came.ToString() + " came; " + State();
   }
 
   // Three patrols die and a fourth loses one soldier.
@@ -494,7 +579,13 @@ class StavkaPatrolsSmoke
       }
       int dead = Kill();
       Print("[StavkaPatrolsSmoke] killed " + dead.ToString() + " patrol soldiers", LogLevel.NORMAL);
-      foreach (SCR_AmbientPatrolSpawnPointComponent again, StavkaPatrolSeen fresh : seen) { fresh.heldAt = 0; fresh.cameAt = 0; }
+      // From here on, of the patrols held now: the first come before the next count.
+      foreach (SCR_AmbientPatrolSpawnPointComponent again, StavkaPatrolSeen fresh : seen)
+      {
+        fresh.heldAt = 0;
+        fresh.cameAt = 0;
+        if (fresh.group && now < fresh.group.m_fStavkaHeldUntil) fresh.heldAt = now;
+      }
       Enter("losses", now);
       return;
     }
@@ -505,6 +596,42 @@ class StavkaPatrolsSmoke
       string late = Late(came);
       Check(came >= 2 && soldiers <= MOST, "when patrols die, held ones come in their place", late + "; " + State());
       Print("[StavkaPatrolsSmoke] patrols that got a soldier back: " + refilled.ToString(), LogLevel.NORMAL);
+      Capture();
+      if (!witness)
+      {
+        Unproven("a capture retires the base's held patrols", "no base with a stand-in has a held patrol that never had soldiers");
+        us.Stop();
+        Enter("one", now);
+        return;
+      }
+      Enter("captured", now);
+      return;
+    }
+    if (phase == "captured")
+    {
+      if (waited < CAPTURED_SECONDS) return;
+      int gone, early;
+      string after = Retired(gone, early);
+      Check(gone == retired.Count(), "a capture retires the base's held patrols", after);
+      // Room for all of them: the patrols elsewhere leave with their players.
+      foreach (StavkaPatrolEye eye : eyes) if (eye != witness) StavkaOpposition.Observers().RemoveObserverSP(eye.key);
+      StepBack();
+      Enter("room", now);
+      return;
+    }
+    if (phase == "room")
+    {
+      if (waited < ROOM_SECONDS) return;
+      int still, strayed;
+      string roomy = Retired(still, strayed);
+      Check(held == 0 && soldiers <= MOST - 6 && strayed == 0, "and none of them appears there when there is room", roomy);
+      Stand();
+      Enter("back", now);
+      return;
+    }
+    if (phase == "back")
+    {
+      if (waited < ROOM_SECONDS) return;
       us.Stop();
       Enter("one", now);
       return;
@@ -553,6 +680,14 @@ class StavkaPatrolsSmoke
       file.Close();
     }
     Print("[StavkaPatrolsSmoke] DONE " + status + " (" + why + ")", LogLevel.NORMAL);
+  }
+}
+
+modded class SCR_CampaignMilitaryBaseComponent
+{
+  array<SCR_AmbientPatrolSpawnPointComponent> StavkaPatrolPoints()
+  {
+    return m_aRemnants;
   }
 }
 
