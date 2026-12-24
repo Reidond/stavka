@@ -129,14 +129,15 @@ export const warModel = (options: {
           choice<Act>({ op: "end", result: one }, weights[one]),
         );
       if (options.hurried) {
-        if (result !== null)
-          return [choice<Act>({ op: "next" }, 12), ...ends({ won: 1, lost: 1, none: 1 })];
-        if (!w.state.answered) return [choice<Act>({ op: "tick" }, 2), ...answers];
-        // The match counts from the model's decision on: a tick shows whether it has been taken.
-        if (!w.state.scored) {
-          return [choice<Act>({ op: "tick" }, 4), ...ends({ won: 4, lost: 1, none: 0 })];
+        // Nothing is done twice and no match is left uncounted: five wins and
+        // the match after them have to fit into one trial.
+        if (result !== null) return [choice<Act>({ op: "next" })];
+        if (!w.state.answered) {
+          return answers.length > 0 ? answers : [choice<Act>({ op: "tick" })];
         }
-        return [...ends({ won: 12, lost: 2, none: 0 }), choice<Act>({ op: "tick" })];
+        // The match counts from the model's decision on: a tick shows whether it has been taken.
+        if (!w.state.scored) return [choice<Act>({ op: "tick" })];
+        return ends({ won: 12, lost: 1, none: 0 });
       }
       const leave = choice<Act>({ op: "leave" });
       if (result !== null) {
