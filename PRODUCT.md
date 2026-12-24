@@ -518,9 +518,10 @@ objective that does not say is treated as before the field existed.
 one as `superseded`, so an order is sent only when it changes something. The
 rule commander leaves a group on its order while that order still has a point.
 It orders only groups without one: idle, finished, failed, or stale (the group
-idle two minutes after the order, or a move, attack or sweep older than sixteen
-minutes, one more than the addon's own deadline). It gives up a kept order in
-four cases only: a garrison above the doctrine's share returns its newest
+idle two minutes after the order, a move, attack or sweep older than sixteen
+minutes, one more than the addon's own deadline, or an order that names no
+objective, such as a sergeant's, older than five minutes). It gives up a kept
+order in four cases only: a garrison above the doctrine's share returns its newest
 defenders to the attack, a held objective threatened with nobody on it and
 nobody free calls the nearest attacker home, an assault that is lost or a
 squad too weak for it withdraws, and a spent squad is retired (below). A squad
@@ -546,9 +547,11 @@ that pulls back would find every defended base empty. The rule commander:
 - attacks an objective only with squads ordered in together that count at least
   twice its known defenders (`ASSAULT_RATIO`), and takes one with fewer than
   four known to have four (`UNSEEN_DEFENDERS`): two sound squads go together,
-  and one alone waits for another. A free squad joins an assault that is still
-  short of soldiers before it starts another. Until there are enough they gather
-  at the held objective nearest the target. Only the known defenders count for a squad
+  and one alone waits for another. An assault that is under way takes more
+  squads as long as all of them together at least match the known defenders
+  (`HOLD_RATIO`). A free squad joins an assault that is still short of soldiers
+  before it starts another. Until there are enough they gather at the held
+  objective nearest the target. Only the known defenders count for a squad
   that can reach no such objective, and for one that gets no company soon: no
   squad can be raised now or is on its way, no spent one can make room, no sound
   one is attacking, and the free ones count fewer than eight soldiers together;
@@ -678,10 +681,14 @@ decision, 2026-12-23.* What was decided:
   its grant as the list of sessions last had it, and the owner presses again.
   When that does not help, or the Commander does not answer at all, daily spend
   caps of 0 on the Models page close the tiers without it.
-- **An answer already paid for.** A call the session has charged is not taken
-  back: one on its way to a model, or the last ones of a large round of
-  sergeants, which goes out two at a time. It stays charged, its orders are not
-  given, and a debrief a model is writing is finished, as after a revoke.
+- **An answer already paid for.** A call on its way to a model is not taken
+  back. It stays charged, its orders are not given, and a debrief a model is
+  writing is finished, as after a revoke.
+- **No new call.** A large round of sergeants goes out two requests at a time.
+  The ones that had not left when the stop came are not sent, and the same
+  holds after a revoke and after the owner's switch to rules. After the switch
+  the grant stands and gets those requests back; a grant that was stopped or
+  revoked is gone and keeps them in what it had used.
 - **What the owner sees.** The sessions that stopped, each with what its grant
   had used of its budget, the calls still on their way included, and since when;
   apart from them, the sessions that did not stop and why.

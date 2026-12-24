@@ -1,10 +1,11 @@
-// Pass 1. A squad that comes later joins the assault that is under way: the
-// rules attack "only with squads ordered in together that count at least twice
-// its known defenders" (`PRODUCT.md` section 5.3), and those already in the
-// assault count. Left out of the sum, the new squad gathers at a base while the
-// others fight without it. Of four squads two hold the headquarters and two
-// attack the airport, and of five three attack. Eight defenders are too many for
-// the squad that arrives alone, and no more than half of the three together.
+// Pass 1. A squad that comes later joins the assault that is under way
+// (`PRODUCT.md` section 5.3): it "takes more squads as long as all of them
+// together at least match the known defenders", so those already in the assault
+// count, and twice the defenders are needed only to start one. Otherwise the new
+// squad gathers at a base while the others fight without it. Of four squads two
+// hold the headquarters and two attack the airport, and of five three attack.
+// Twelve defenders are as many as the two squads, too many for the one that
+// arrives alone, and more than half of the three together.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -16,7 +17,7 @@ import { attacks, baseOf, report, standing } from "./standing.ts";
 const [, AIRPORT] = OBJECTIVES;
 
 type Act =
-  | { readonly op: "see"; readonly defenders: 0 | 2 | 8 }
+  | { readonly op: "see"; readonly defenders: 0 | 2 | 12 }
   /** A squad nobody gave an order yet. */
   | { readonly op: "arrives" };
 
@@ -36,8 +37,8 @@ export default test<Act, State, { stavka: typeof stack }>({
   choices({ state }): Choice<Act>[] {
     if (state.game.acked === null) return [choice<Act>({ op: "see", defenders: 0 })];
     return [
-      ...([0, 2, 8] as const).map((defenders) =>
-        choice<Act>({ op: "see", defenders }, defenders === 8 ? 3 : 1),
+      ...([0, 2, 12] as const).map((defenders) =>
+        choice<Act>({ op: "see", defenders }, defenders === 12 ? 3 : 1),
       ),
       ...(state.squads < 5 ? [choice<Act>({ op: "arrives" }, 4)] : []),
     ];

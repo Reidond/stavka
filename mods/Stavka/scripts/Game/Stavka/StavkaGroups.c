@@ -440,17 +440,24 @@ class StavkaGroups
     if (!command.objectiveId.IsEmpty()) order += " objective=" + command.objectiveId;
     if (command.hasPosition) order += " at=" + Math.Round(command.position[0]).ToString() + "," + Math.Round(command.position[2]).ToString();
     Print(order + ".", LogLevel.NORMAL);
+    CarryOut(command);
+    if (receipts.Contains(command.id)) return;
+    // A script error left the order before its answer. Without one the
+    // Commander sends the order again, and it would be carried out again.
+    Print("[Stavka] Order " + config.engineFaction + " " + command.id + " ended in a script error (above); answered as failed.", LogLevel.ERROR);
+    // The general in the seat is told what to do after hq_native_refused.
+    string reason = "script_error";
+    if (hq) reason = "hq_native_refused";
+    Result(command.id, "failed", reason);
+  }
+
+  // Every way through it ends in a Result.
+  protected void CarryOut(StavkaCommand command)
+  {
     if (hq)
     {
       if (command.kind != "select_hq_task" || !command.valid) { Result(command.id, "failed", "hq_mode_legacy_disabled"); return; }
       hq.Select(command);
-      // A script error left Select before its answer. Without one the
-      // Commander sends the order again, and it would be carried out again.
-      if (!receipts.Contains(command.id))
-      {
-        Print("[Stavka] Order " + config.engineFaction + " " + command.id + " ended in a script error (above); answered as failed.", LogLevel.ERROR);
-        Result(command.id, "failed", "hq_native_refused");
-      }
       return;
     }
     if (command.kind == "select_hq_task") { Result(command.id, "failed", "invalid_or_unsupported_command"); return; }

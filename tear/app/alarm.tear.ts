@@ -14,6 +14,8 @@
 //   chosen it watches nothing, names nothing and does not ask the host for its
 //   doctor's report.
 // - the-page-says-it: the Sessions page shows every trouble, or that there is none.
+// - in-the-owners-words: a trouble with the model says what the war room's
+//   notice says, not the Commander's own word for it (`unauthenticated`).
 // - the-run-fails-with-it: a run of the schedule fails exactly when something
 //   is wrong.
 import { choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
@@ -71,6 +73,8 @@ interface Snap {
   /** What it says of the session's game. */
   readonly ofGame: string | null;
   readonly shown: ReadonlyArray<string>;
+  /** The troubles that say it in the Commander's word. */
+  readonly coded: ReadonlyArray<string>;
   readonly watched: number;
   /** How often the alarm and the schedule had the host's doctor report. */
   readonly asked: number;
@@ -230,6 +234,9 @@ const evening = host<Trial, Act, boolean, Snap>({
       named: alarm.troubles.map((trouble) => trouble.name),
       ofGame: alarm.troubles.find((trouble) => trouble.name === "session")?.message ?? null,
       shown,
+      coded: alarm.troubles
+        .map((trouble) => trouble.message)
+        .filter((message) => /unauthenticated|limited \(/.test(message)),
       watched: alarm.watched.length,
       asked: asked.length,
       missing: told.filter((each) => !text.includes(each)),
@@ -278,7 +285,7 @@ export default test<Act, { down: boolean }, { evening: typeof evening }>({
     w.hosts.evening.send(action);
   },
   check(w) {
-    const { granted, named, shown, watched, asked, outcome, missing, ofGame, summary } =
+    const { granted, named, shown, coded, watched, asked, outcome, missing, ofGame, summary } =
       w.snapshots.evening;
     if (granted) {
       expect({ watched, named }, "tells-what-is-wrong").toEqual({ watched: 1, named: shown });
@@ -296,6 +303,7 @@ export default test<Act, { down: boolean }, { evening: typeof evening }>({
       ).toEqual([summary.refusal === undefined ? "stopped sending" : "was refused"]);
     }
     expect(missing, "the-page-says-it").toEqual([]);
+    expect(coded, "in-the-owners-words").toEqual([]);
     expect(outcome, "the-run-fails-with-it").toEqual(named.length > 0 ? "exception" : "ok");
   },
 });
