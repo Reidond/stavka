@@ -411,6 +411,9 @@ class StavkaHqTruckJam
   // The least time a back-off gets to show.
   static const float TRY_SECONDS = 12;
   static const int TRIES = 6;
+  // And the longest it keeps its squad and its site at one place: a crew the
+  // game puts out each time may need minutes to board again.
+  static const float HELD_SECONDS = 600;
   // This far from where it first jammed, the truck is free again.
   static const float FREE_METRES = 60;
   // Within the driver's own limit for reversing (seen: it backs up to a point
@@ -428,6 +431,7 @@ class StavkaHqTruckJam
   float stillAt = -1;
   float triedAt = -1;
   vector first;
+  float firstAt;
   int tries;
 
   // A new drive order: the clock starts again, the tries stay spent. It runs
@@ -442,7 +446,7 @@ class StavkaHqTruckJam
   }
 
   // Once a second on a crewed drive: 0 fine, 1 jammed, 2 jammed again with
-  // every try spent. stuck: the game gave up on it here, so it is jammed.
+  // every try or its time spent. stuck: the game gave up on it here, so it is jammed.
   int Observe(vector position, float now, bool stuck)
   {
     if (tries > 0 && vector.DistanceXZ(position, first) > FREE_METRES) tries = 0;
@@ -460,10 +464,21 @@ class StavkaHqTruckJam
     if (tries > 0 && now - triedAt < TRY_SECONDS) return 0;
     Restart(position, now);
     triedAt = now;
-    if (tries >= TRIES) return 2;
-    if (tries == 0) first = position;
+    if (Spent(position, now)) return 2;
+    if (tries == 0)
+    {
+      first = position;
+      firstAt = now;
+    }
     tries++;
     return 1;
+  }
+
+  // Jammed there once more, it is given up.
+  bool Spent(vector position, float now)
+  {
+    if (tries == 0 || vector.DistanceXZ(position, first) > FREE_METRES) return false;
+    return tries >= TRIES || now - firstAt >= HELD_SECONDS;
   }
 
   // The point to back off to: straight behind, or up to 30 degrees to either

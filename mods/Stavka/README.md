@@ -1714,9 +1714,10 @@ to, and then the same drive order again. From the second try on it drives to a
 road in between (the nearest road point at least 20 m off, 40 and 60 m on
 later tries), since its own way to the goal may lead back into the same place.
 These are the game's Move waypoints; but for the turn above nothing else moves
-the truck. Six tries, 12 s apart at least, counted afresh once it is 60 m clear;
-then the delivery ends `stuck`. For the game a truck that stands in water or has
-no working gearbox is not a destroyed one, and would be sent again and again. So
+the truck. Six tries, 12 s apart at least, within 10 minutes from the first,
+counted afresh once it is 60 m clear; then the delivery ends `stuck`. For the
+game a truck that stands in water or has no working gearbox is not a destroyed
+one, and would be sent again and again. So
 one that ended `stuck` twice within 20 m of one place, for any reason, is left
 alone (`no_truck`: no Establish is offered) until it stands
 more than 20 m from there. Where the game's `STUCK` comes first all the same
@@ -1724,7 +1725,8 @@ more than 20 m from there. Where the game's `STUCK` comes first all the same
 goal, where a truck may turn on the spot for half a minute and is not backed off
 for that), it counts as a jam: the crew boards again, and the truck backs off
 before anything else. Such a boarding is not the one new boarding of a crew that left the truck (below);
-the six tries bound it. Each is logged: `the truck is jammed at <pos>, ...; backing off
+the six tries and the 10 minutes bound it, and once they are spent the crew is
+not sent back in. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
 
 **A closed gate.** Where a gate closes the road, the game itself stops the

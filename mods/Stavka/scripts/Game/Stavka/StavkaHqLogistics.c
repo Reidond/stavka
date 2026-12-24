@@ -2644,13 +2644,19 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     // No squad member at the wheel: not a navigation problem. One new
     // boarding after NO_DRIVER_SECONDS, then stuck. But a crew the game put out
-    // of a jammed truck boards as often as that one has tries left to back off.
+    // of a jammed truck boards as often as that one has tries left to back off,
+    // and not at all once it has none.
     if (!driver)
     {
       delivery.noDriver += TICK_SECONDS;
       delivery.why = "no_driver";
       if (delivery.noDriver < NO_DRIVER_SECONDS) return;
       delivery.noDriver = 0;
+      if (delivery.putOut == delivery.orders && delivery.jam.Spent(delivery.truck.GetOrigin(), now))
+      {
+        Jammed(delivery, distance);
+        return;
+      }
       if (delivery.putOut != delivery.orders && ++delivery.reboards > 1)
       {
         string gone = string.Format("no squad driver with the leader stayed in the truck, %1 m from the goal", Math.Round(distance));
@@ -2698,9 +2704,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       }
       if (jammed == 2)
       {
-        string held = string.Format("navigation: the truck is jammed at %1 and did not get free in %2 tries, %3 m from the goal", delivery.truck.GetOrigin(), StavkaHqTruckJam.TRIES, Math.Round(distance));
-        Halt(delivery, held);
-        Unavailable(delivery, "stuck", held);
+        Jammed(delivery, distance);
         return;
       }
     }
@@ -2772,6 +2776,13 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     Print(string.Format("[Stavka] Logistics: %1 task %2: no progress at %3 m with a squad driver at the wheel; one new move.", delivery.faction, delivery.taskId, Math.Round(distance)), LogLevel.WARNING);
     DriveTo(delivery, delivery.stage, delivery.target, delivery.targetRadius);
+  }
+
+  protected void Jammed(StavkaHqDelivery delivery, float distance)
+  {
+    string held = string.Format("navigation: the truck is jammed at %1 and did not get free in %2 tries and %3 s, %4 m from the goal", delivery.truck.GetOrigin(), delivery.jam.tries, Math.Round(StavkaHqSquads.Now() - delivery.jam.firstAt), Math.Round(distance));
+    Halt(delivery, held);
+    Unavailable(delivery, "stuck", held);
   }
 
   // The game stops a truck at a closed gate on its way, sends a soldier to open
