@@ -105,9 +105,13 @@ export const forgetDialog = (session: string, faction: string) => ({
   action: "Forget session",
 });
 
-/** Why a session whose game is connected is not forgotten, on the button. */
-export const FORGET_CONNECTED =
-  "The game of this session is connected. Stop the server, or wait a minute after its last tick, and forget the session then.";
+/** The same dialog, opened while the game is connected: why the session is not forgotten now. */
+export const FORGET_CONNECTED = {
+  title: "This session cannot be forgotten now",
+  description:
+    "The game of this session is connected. Stop the server, or wait a minute after its last tick, and forget the session then.",
+  action: null,
+} as const;
 
 export const revokeDialog = (
   session: string,
@@ -405,7 +409,7 @@ export const grantDialog = (
       ? null
       : `It replaces the current grant${
           grantGoesOn(summary.grant, now) && !later ? ", which covers later missions too" : ""
-        }, and its count of requests starts at 0.`;
+        }, and its count of requests starts at 0. The current one was granted by ${summary.grant.granted_by} at ${dateTime(summary.grant.granted_at_ms)}, until ${dateTime(summary.grant.expires_at_ms)}.`;
   const seat = hqGrantNote(summary, later);
   const told = (lines: ReadonlyArray<string | null>): string =>
     lines.filter((line) => line !== null).join(" ");

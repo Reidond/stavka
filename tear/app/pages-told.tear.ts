@@ -172,6 +172,14 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["In controlPLAYER"],
     never: ["In controlAI"],
   }),
+  "what the commander seat is": seat({}, [], {
+    says: ["it spawns and commands no groups"],
+    never: ["the game's AI squads carry out"],
+  }),
+  "what the commander seat with squads is": seat({ summary: { hq_squads: true } }, [], {
+    says: ["the game's AI squads carry out the seize tasks it creates"],
+    never: ["it spawns and commands no groups"],
+  }),
   "who is in control: the game's own AI": seat({ summary: DEGRADED }, [], {
     says: ["In controlGAME AI"],
     never: ["In controlAI"],
@@ -204,16 +212,20 @@ const CASES: Readonly<Record<string, Case>> = {
     { says: ["Manpower40", "Cap 12 groups", "1 h 5 min · 2 friendly, 3 enemy"] },
   ),
   "a grant that expired": room({ summary: GRANT_OVER }, [], {
-    says: ["expired", "Later missions are not covered any more."],
+    says: [
+      "expired",
+      "Later missions are not covered any more.",
+      "The grant has expired: renew it first",
+    ],
     withholds: ["Switch to AI"],
     offers: ["Renew grant"],
   }),
   "a grant that is spent": room({ summary: { mode: "rule", grant: { requests_used: 500 } } }, [], {
-    says: ["spent"],
+    says: ["spent", "The grant's budget is spent: renew it first"],
     withholds: ["Switch to AI"],
   }),
   "a session without a grant": room({ summary: { mode: "rule", grant: null } }, [], {
-    says: ["In controlRULES"],
+    says: ["In controlRULES", "Grant AI first"],
     withholds: ["Switch to AI", "Revoke AI"],
     offers: ["Grant AI"],
   }),
@@ -312,7 +324,7 @@ const CASES: Readonly<Record<string, Case>> = {
     never: ["groups keep their last orders"],
   }),
   "renew for this mission": room({}, ["Renew grant", CONTRACT], {
-    says: ["mission epoch 3 only"],
+    says: ["mission epoch 3 only", "was granted by owner@tear.test at "],
     never: ["in every mission that starts after it"],
   }),
   "renew for later missions": room({}, ["Renew grant", "Later missions too", CONTRACT], {
@@ -509,9 +521,19 @@ const CASES: Readonly<Record<string, Case>> = {
     { says: ["Statestopped"], withholds: ["Stop"], offers: ["Start"] },
   ),
   "a bridge that stopped": host(
-    { bridge_connected: false, bridge: { state: "stopped", stopped_http_status: 401 } },
+    {
+      bridge_connected: false,
+      bridge: {
+        state: "stopped",
+        stopped_http_status: 401,
+        last_line_at_ms: { ago_ms: 2 * 60 * MINUTE },
+      },
+    },
     [],
-    { says: ["Stopped after HTTP 401"], never: ["bridgeConnected"] },
+    {
+      says: ["Stopped after HTTP 401", "Last line in the server log 2 h ago"],
+      never: ["bridgeConnected"],
+    },
   ),
   "restart with players on it": host({ player_count: 3 }, ["Restart"], {
     says: ["3 connected players are dropped", "the running mission ends"],

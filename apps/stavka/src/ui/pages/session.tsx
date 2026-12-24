@@ -883,10 +883,8 @@ function ControlStrip(props: {
         </Cell>
         {summary.hq_mode === true ? (
           <Cell label="Commander seat">
-            <span title={nativeHqOf(summary)!.text}>
-              {summary.mission_ended || !summary.connected ? "Last: " : ""}
-              {hqSeatParts(props.detail.hq, !summary.mission_ended && summary.connected).seat}
-            </span>
+            {summary.mission_ended || !summary.connected ? "Last: " : ""}
+            {hqSeatParts(props.detail.hq, !summary.mission_ended && summary.connected).seat}
             <span className="block text-xs text-fg-muted">
               {hqSeatParts(props.detail.hq, !summary.mission_ended && summary.connected).tasks}
             </span>
@@ -913,8 +911,8 @@ function ControlStrip(props: {
             grantOpener={props.grantOpener}
           />
         )}
-        {/* What ends the mission and what forgets it, apart from what steers the AI. */}
-        <div className="flex gap-1.5">
+        {/* What ends the mission and what forgets it, apart from what steers the AI, whose text stands lower. */}
+        <div className="flex gap-1.5 self-start xl:self-auto">
           {over ? null : <EndMission summary={summary} onChanged={props.onChanged} />}
           <ForgetSession summary={summary} />
         </div>
@@ -1070,6 +1068,7 @@ function HqSeat(props: { readonly detail: SessionDetail; readonly readAt: number
           </Table>
         )}
         {tasks.length === 0 ? <p className="m-0 text-fg-muted">Live Stavka tasks: none.</p> : null}
+        <p className="m-0 text-xs text-fg-muted">{nativeHqOf(props.detail.summary)?.text}</p>
       </div>
     </Panel>
   );
