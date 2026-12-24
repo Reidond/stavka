@@ -711,7 +711,8 @@ export const makeSessionEngine = Effect.gen(function* () {
   /**
    * The owner changed who may decide (grant, replacement grant, revoke, mode
    * switch): on a native-seat session no selection made before may still go
-   * out, and the decision in flight, if any, is void when it comes back.
+   * out, and the decision in flight, if any, is void when it comes back. The
+   * next one does not wait for it.
    */
   const voidSelections = (state: State) =>
     Effect.gen(function* () {
@@ -726,12 +727,18 @@ export const makeSessionEngine = Effect.gen(function* () {
           updated_at_ms: state.now,
         });
       }
-      state.meta = { ...state.meta, general_inflight_id: null };
+      state.meta = { ...state.meta, general_inflight_since_ms: null, general_inflight_id: null };
     });
 
-  /** The owner lets the models command: a new term, unless they command already. */
+  /**
+   * The owner lets the models command: a new term, unless they command already.
+   * A call still out decides nothing in it, so the general does not wait for
+   * its answer: until then nobody would command.
+   */
   const beginTerm = (state: State): void => {
-    if (state.meta.mode !== "llm") terms += 1;
+    if (state.meta.mode === "llm") return;
+    terms += 1;
+    state.meta = { ...state.meta, general_inflight_since_ms: null, general_inflight_id: null };
   };
 
   const note = (state: State, text: string): void => {
@@ -2228,8 +2235,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         status: "failed",
         note: failure.message.slice(0, 400),
       });
-      // No fallback acts in the seat: a failed call selects nothing.
-      onModelFailure(state, "general", failure);
+      // No fallback acts in the seat: a failed call selects nothing. One that
+      // was void says nothing of the general that was asked after it.
+      if (stillOwned) onModelFailure(state, "general", failure);
     });
 
   const decodeGeneral = Schema.decodeUnknownExit(GeneralOutput);
@@ -2265,16 +2273,15 @@ export const makeSessionEngine = Effect.gen(function* () {
       const stillOwned = state.meta.general_inflight_id === job.decisionId;
       // The native seat has its own word for it (`voidSelections`, `finishHq`).
       const termOver = job.hq === undefined && job.term !== terms;
-      // A call that was given up as lost is not the one in flight any more,
-      // and the next one may be: its mark is not this answer's to clear.
-      if (stillOwned || state.meta.general_inflight_id === null) {
+      // A call that was given up as lost, or whose term is over, is not the one
+      // in flight any more, and the next one may be: its mark is not this
+      // answer's to clear, nor does the general wait an interval after it.
+      if (stillOwned) {
         state.meta = {
           ...state.meta,
           general_inflight_since_ms: null,
           general_inflight_id: null,
-          // An answer of a term that is over decided nothing: the general of
-          // the new one does not wait an interval because of it.
-          ...(termOver ? {} : { general_last_at_ms: state.now }),
+          general_last_at_ms: state.now,
         };
       }
       if (job.hq !== undefined) {
@@ -2284,7 +2291,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         yield* commit(state);
         return;
       }
-      if (!stillOwned || termOver) {
+      if (!stillOwned) {
         yield* repo.saveDecision({
           ...base,
           status: "discarded",

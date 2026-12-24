@@ -396,9 +396,9 @@ This section describes the direct-squad path. The native HQ seat differs; see
 
 **The general** runs on a Durable Object alarm, about every 45 seconds, and
 early when triage says an event warrants it. Triggers coalesce; at most one
-decision is in flight per faction. Its output is a set of orders, each with a
-one-line intent, plus a standing order per group that bounds what that group's
-sergeant may do.
+decision that still counts is in flight per faction. Its output is a set of
+orders, each with a one-line intent, plus a standing order per group that bounds
+what that group's sergeant may do.
 
 **Under fire the general is paced to its grant.** A grant of 60 requests for
 30 minutes must last the whole 30 minutes of a fight.
@@ -718,7 +718,9 @@ decision, 2026-12-23.* What was decided:
   back. It stays charged, its orders are not given, and a debrief a model is
   writing is finished, as after a revoke. That holds for the general and the
   sergeants, also when the owner grants anew, or switches back to `llm`, before
-  the answer comes: the new grant asks for its own.
+  the answer comes: the new grant asks for its own at once, without waiting for
+  the old answer. *Away decision, 2026-12-24.* Before it nobody commanded until
+  then, up to a minute: the mode was `llm`, so the rules did not either.
 - **No new call.** A large round of sergeants goes out two requests at a time.
   The ones that had not left when the stop came are not sent, and the same
   holds after a revoke and after the owner's switch to rules. After the switch
