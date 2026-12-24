@@ -1533,8 +1533,10 @@ Everything comes from the game:
   headquarters at match start (`SCR_CampaignMilitaryBaseComponent`
   `SpawnStartingVehicles`; `Ural4320_engineer_filled.et` or
   `M923A1_engineer_MERDC_filled.et`, 800 supplies in its box). It is used only
-  while it is intact, nobody alive is in it, no living player stands within 15 m of
-  it when it is chosen, it stands within 150 m of its headquarters or within
+  while it is intact, nobody alive is in it, no living player is getting into
+  it or took supplies out of it in the last minute (its box lost some with him
+  within 15 m; one who only stands or spawns beside it holds nothing back, as
+  somebody is at the headquarters most of the time), it stands within 150 m of its headquarters or within
   50 m of where Stavka last stopped it, or where a squad that had not got out
   yet then took it (anywhere else somebody drove it, perhaps with a load of
   their own), no player owns it
@@ -1673,10 +1675,9 @@ as dear as road, as the driver AI goes; the truck faces the farthest point of
 it within 24 m in a clear line. The grid is read 2 ms a frame like a site's,
 once the crew is there to go (12 to 112 ms in all, within about a second); the
 crew waits a second for it. The truck is not turned while anybody is in it,
-when it lies on its side, while a player within 300 m could see it, or when it
-would not stand clear of everything by half a metre. Where players live at the
-main base, the turn will seldom happen: then the truck starts as it stands, as
-it did before. Each delivery logs one of `the empty truck at <pos> is turned
+when it lies on its side, before a player's eyes (below), or when it
+would not stand clear of everything by half a metre; then it starts as it
+stands. Each delivery logs one of `the empty truck at <pos> is turned
 from <n> to <m> degrees, its way out` and `the truck at <pos> starts as it
 stands: <why>`.
 
@@ -1692,10 +1693,12 @@ however far. So this grid leaves out the ground within 1.5 m of a vehicle and,
 off the road, within 2.8 m of a tree, as far as 60 m from the truck. If no way
 leads out, the truck changes places with the first of the other starting
 vehicles from whose place one does. Both must stand empty where the game put
-them, Stavka must be in control of the side, no player may own one or be
-within 300 m, and no other vehicle and nobody on foot may stand where one of
-the two would go; if that does not hold it is tried again until the first
-delivery takes the truck. One that is deleted, destroyed or driven off meanwhile is
+them, Stavka must be in control of the side, no player may own one or see it
+happen (below), and no other vehicle and nobody on foot may stand where one of
+the two would go; if that does not hold it is tried again every second. A
+delivery may take the truck as it stands meanwhile: if it gets away, that was
+all, and if that delivery ends stuck within 20 m of the place, the two change
+places after it. One that is deleted, destroyed or driven off meanwhile is
 passed over for the next. The game itself put each of them where nothing stood
 within 6 m, so either fits in the other's place. These vehicles come from the
 headquarters (`SpawnStartingVehicles`), not from the map's ambient vehicle
@@ -1703,6 +1706,24 @@ points, so no spawn point misses the one it made. Logged: `the engineer truck
 at <pos> stood shut in; it changed places with <prefab> at <pos>, from where a
 way leads out`, or once `stands shut in, and no vehicle beside it has a better
 place`.
+
+**Before a player's eyes.** A truck that turns on the spot or stands somewhere
+else from one moment to the next is nothing a player should watch. But somebody
+is at the headquarters most of the evening, and a truck that cannot leave ends
+the side's building. So neither is done while a living player of either side is
+within 30 m of the vehicle (he stands among the vehicles that move: the two
+places at grid 075 088 are 24 m apart), nor while one nearer than 100 m has it
+in view: its middle, nose or tail within 70 degrees of where his head points
+(the widest view the game's settings give is 90 degrees, about 67 to each side
+on a wide screen) and neither ground nor anything a bullet does not pass
+between his eyes and that point (`Looks`). At 100 m a truck is at most a sixteenth
+of the default view's width; farther off, or behind him, or behind a house, it is
+moved. Once a delivery from where the truck stands has ended stuck, only the
+30 m count, also for its turn at the place it then changes to: that it gets
+away is worth more than that nobody sees it. Logged
+as the reason in `starts as it stands: ...` and once in `stands shut in, and
+stays there for now: ...`: `a player is within 30 m`, `a player nearer than
+100 m looks at it`.
 
 **A jammed truck.** Elsewhere too a truck can stand nose against something. The
 driver AI backs off a few metres, drives into it again,

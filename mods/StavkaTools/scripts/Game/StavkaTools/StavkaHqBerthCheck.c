@@ -59,6 +59,13 @@ class StavkaHqBerthCheck
   protected float m_SwappedAt = -1;
   protected int m_iFirst;
   protected int m_iSecond;
+  protected int m_iChanges;
+
+  // How often two starting vehicles were seen in each other's places.
+  int Changes()
+  {
+    return m_iChanges;
+  }
 
   // Once, before Stavka has control and moves anything.
   void Remember(notnull array<IEntity> starters)
@@ -80,6 +87,7 @@ class StavkaHqBerthCheck
         {
           if (!Stands(first.vehicle, m_Seen[j].at) || !Stands(m_Seen[j].vehicle, first.at)) continue;
           m_SwappedAt = now;
+          m_iChanges++;
           m_iFirst = i;
           m_iSecond = j;
           return;
