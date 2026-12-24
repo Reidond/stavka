@@ -527,7 +527,7 @@ const CASES: Readonly<Record<string, Case>> = {
   "an install that failed": host(
     {},
     [],
-    { says: ["Build b-new was not installed", "no space"], never: ["b-new is installed"] },
+    { says: ["The install of build b-new failed", "no space"], never: ["b-new is installed"] },
     [
       but(`GET ${O}/host/server/addon`, {
         install: { status: "failed", message: "no space" },

@@ -106,9 +106,9 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   Podman gave no answer at the end of the wait, `message` says that it is not
   known, and `server` is what the agent last saw.
   `failed` (agent 0.5.0) means the host went back to the build that ran before,
-  because the server crashed or ended by itself on the new one (a build that
-  does not compile ends the game with code 0), or its bridge did not connect
-  where the one before was connected; `message` says which, to which build, and
+  because the server crashed on the new one, or its bridge did not connect
+  where the one before was connected, or, from agent 0.9.0 on, the game ended by
+  itself on it, which is what a build that does not compile does (code 0); `message` says which, to which build, and
   whether that one connected, and `server` is the server after that. It goes
   back once per install and never with `wait_seconds` 0. The rule is in
   `host/agent/README.md`, "The way back from a build that does not work".

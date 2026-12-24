@@ -1,6 +1,6 @@
 // Pass 1. What the owner reads when the host left a new build again for the
 // one before (`PRODUCT.md` section 9.3, "The way back"): the Host page and
-// both `stavka` commands say that the build was not installed, why, and which
+// both `stavka` commands say that the install failed, why, and which
 // build the server runs now, and the commands fail. While the install runs, the
 // page and the command that follows it say that this can happen. So does the operator API
 // to a caller that waits inside one request, although the way to the host
@@ -50,7 +50,7 @@ const page = ownerPages({
   longestMs: 2000,
 });
 
-const NOT_INSTALLED = `Build ${BAD} was not installed`;
+const NOT_INSTALLED = `The install of build ${BAD} failed`;
 
 const told = (text: string, game: Act["game"], ended: string): void => {
   for (const part of [

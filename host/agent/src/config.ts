@@ -35,7 +35,7 @@ export interface AgentSettings {
 
 export const TEST_CONTAINER_PREFIX = "reforger-test-";
 export const CONNECTED_MARKER = "[Stavka] Commander connected.";
-export const AGENT_VERSION = "0.8.0";
+export const AGENT_VERSION = "0.9.0";
 export const DEFAULT_KEEP_BUILDS = 5;
 /**
  * A healthy build connected after 19 s and 20 s on the host, but the game

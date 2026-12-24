@@ -133,7 +133,8 @@ export const installEnding = (install: {
   if (status === "failed") {
     return {
       tone: "error",
-      title: `Build ${build} was not installed`,
+      // Not always true that the build is not there: a restart that Podman refused leaves it.
+      title: `The install of build ${build} failed`,
       text: message === "" ? "The host reported no reason." : message,
     };
   }

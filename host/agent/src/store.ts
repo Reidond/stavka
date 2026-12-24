@@ -42,7 +42,15 @@ const Lock = Schema.Struct({
 });
 export type Lock = typeof Lock.Type;
 
-const State = Schema.Struct({ addon_build: Schema.NullOr(Schema.String) });
+const State = Schema.Struct({
+  addon_build: Schema.NullOr(Schema.String),
+  /** When it was put in place; an agent older than 0.9.0 did not say. */
+  installed_at_ms: Schema.optionalKey(Schema.Number),
+});
+
+/** The build an install can go back to, and whether its bridge was connected. */
+export const WayBack = Schema.Struct({ build: Slug, connected: Schema.Boolean });
+export type WayBack = typeof WayBack.Type;
 
 /**
  * What a check container writes to `/result/result.json`. Only `status` is
@@ -130,6 +138,8 @@ const StoredLog = Schema.Array(
 
 export interface StoreShape {
   readonly addonBuild: Effect.Effect<string | null, StoreError>;
+  /** When the installed build was put in place; `null` when that is not recorded. */
+  readonly installedAtMs: Effect.Effect<number | null, StoreError>;
   readonly buildExists: (build: Slug) => Effect.Effect<boolean, StoreError>;
   /** Whether `pnpm mod:check` has synced the acceptance addon to this host. */
   readonly toolsExist: Effect.Effect<boolean, StoreError>;
@@ -149,6 +159,13 @@ export interface StoreShape {
   /** The install in progress or the last one; `null` when none is recorded or readable. */
   readonly install: Effect.Effect<InstallState | null, StoreError>;
   readonly setInstall: (state: InstallState) => Effect.Effect<void, StoreError>;
+  /**
+   * The build from before an install that nobody has judged: one in progress,
+   * or one that was cut short or could not restart the server. `null` when
+   * there is none, or none that can be read.
+   */
+  readonly wayBack: Effect.Effect<WayBack | null, StoreError>;
+  readonly setWayBack: (wayBack: WayBack | null) => Effect.Effect<void, StoreError>;
   /** How far the server log has been read for the bridge's state; `null` when none is readable. */
   readonly bridgeScan: Effect.Effect<BridgeScan | null, StoreError>;
   readonly setBridgeScan: (scan: BridgeScan) => Effect.Effect<void, StoreError>;
@@ -241,6 +258,7 @@ export const StoreLive = Layer.effect(
     const buildsRoot = path.join(root, "builds");
     const metaFile = (build: string) => path.join(buildsRoot, ".meta", `${build}.json`);
     const installFile = path.join(agent, "install.json");
+    const wayBackFile = path.join(agent, "way-back.json");
     const bridgeFile = path.join(agent, "bridge.json");
     const isSlug = Schema.is(Slug);
     const text = (value: string | null | undefined): string | null => {
@@ -271,10 +289,10 @@ export const StoreLive = Layer.effect(
         });
         // A build that vanished or cannot be read is not listed.
       }).pipe(Effect.orElseSucceed(() => Option.none<StoredBuild>()));
-    const addonBuild = Effect.gen(function* () {
-      if (!(yield* exists(stateFile))) return null;
-      return (yield* readJson(State, stateFile)).addon_build;
+    const state = Effect.gen(function* () {
+      return (yield* exists(stateFile)) ? yield* readJson(State, stateFile) : null;
     });
+    const addonBuild = Effect.map(state, (known) => known?.addon_build ?? null);
     const target = path.join(root, "addons", "Stavka");
     const incoming = `${target}.incoming`;
     const previous = `${target}.previous`;
@@ -380,6 +398,7 @@ export const StoreLive = Layer.effect(
 
     const store: StoreShape = {
       addonBuild,
+      installedAtMs: Effect.map(state, (known) => known?.installed_at_ms ?? null),
       buildExists: (build) => exists(paths.build(build)),
       toolsExist: exists(paths.tools),
       installBuild: (build) =>
@@ -391,7 +410,8 @@ export const StoreLive = Layer.effect(
             yield* fs.copy(paths.build(build), incoming);
             if (yield* fs.exists(target)) yield* fs.rename(target, previous);
             yield* fs.rename(incoming, target);
-            yield* writeJson(stateFile, { addon_build: build });
+            const installed_at_ms = yield* Clock.currentTimeMillis;
+            yield* writeJson(stateFile, { addon_build: build, installed_at_ms });
           }).pipe(Effect.ensuring(settleInstall(build).pipe(Effect.ignore))),
         ),
       settleInstall: (build) => guard(settleInstall(build)),
@@ -432,6 +452,14 @@ export const StoreLive = Layer.effect(
         return yield* readJson(InstallState, installFile).pipe(Effect.orElseSucceed(() => null));
       }),
       setInstall: (state) => writeJson(installFile, state),
+      wayBack: Effect.gen(function* () {
+        if (!(yield* exists(wayBackFile))) return null;
+        return yield* readJson(WayBack, wayBackFile).pipe(Effect.orElseSucceed(() => null));
+      }),
+      setWayBack: (wayBack) =>
+        wayBack === null
+          ? guard(fs.remove(wayBackFile, { force: true }))
+          : writeJson(wayBackFile, wayBack),
       bridgeScan: Effect.gen(function* () {
         if (!(yield* exists(bridgeFile))) return null;
         return yield* readJson(StoredBridgeScan, bridgeFile).pipe(

@@ -6,7 +6,8 @@
 // build.
 //
 // - a-build-that-ends-is-left: an install that waits goes back from such a
-//   build, once, to the one that ran before.
+//   build, once, to the one that ran before, or, after an install the owner
+//   cut short, to the one from before that.
 // - an-owners-stop-is-no-fault: it keeps the build when it was the owner who
 //   stopped the server, starts nothing again, and says that it was stopped.
 import { assert, choice, type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
@@ -79,11 +80,18 @@ const agent = host<Agent, Act, null, Snap>({
   close: (trial) => trial.close(),
 });
 
-export default test<Act, { last: { act: Act; before: Snap } | null }, { agent: typeof agent }>({
+interface State {
+  /** The last install, the server before it, and the build it can go back to. */
+  last: { act: Act; before: Snap; way: string | null } | null;
+  /** The build from before installs that the owner cut short, until one is judged. */
+  kept: string | null;
+}
+
+export default test<Act, State, { agent: typeof agent }>({
   id: "host-agent-build-that-ends",
   maxSteps: 4,
   hosts: { agent },
-  state: () => ({ last: null }),
+  state: () => ({ last: null, kept: null }),
   choices(w): Choice<Act>[] {
     const others = BUILDS.filter((build) => build !== w.snapshots.agent.runs);
     return [
@@ -100,12 +108,18 @@ export default test<Act, { last: { act: Act; before: Snap } | null }, { agent: t
     ];
   },
   act(w, action) {
-    w.state.last = { act: action, before: w.snapshots.agent };
+    const before = w.snapshots.agent;
+    // `missing`: its unit is started again before the install.
+    const ran = ["running", "missing"].includes(before.state) ? before.runs : null;
+    const { kept } = w.state;
+    const way = kept !== null && kept !== action.build ? kept : ran;
+    w.state.last = { act: action, before, way };
+    w.state.kept = action.op === "stopped" ? (way ?? kept) : null;
     w.hosts.agent.send(action);
   },
   check(w) {
     if (w.state.last === null) return;
-    const { act, before } = w.state.last;
+    const { act, before, way: old } = w.state.last;
     const now = w.snapshots.agent;
     const seen = {
       status: now.install?.status,
@@ -134,8 +148,6 @@ export default test<Act, { last: { act: Act; before: Snap } | null }, { agent: t
       });
       return;
     }
-    // `missing`: its unit was started again before the install.
-    const old = ["running", "missing"].includes(before.state) ? before.runs : null;
     expect(seen, "a-build-that-ends-is-left").toEqual(
       old === null
         ? { status: "installed", runs: act.build, state: "stopped", restarts: 1 }

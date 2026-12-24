@@ -30,13 +30,13 @@ import {
   type ServerStatus,
   type StartCheckRequest,
 } from "@stavka/host-api";
-import { Clock, Context, Data, Duration, Effect, Layer, Option } from "effect";
+import { Clock, Context, Data, Duration, Effect, Layer, Option, Schedule } from "effect";
 
 import { type BridgeScan, continueScan } from "./bridge";
 import { AGENT_VERSION, AgentConfig, TEST_CONTAINER_PREFIX } from "./config";
 import { lastPlayerCount, selectLines } from "./log-lines";
 import { type ContainerInfo, Podman, type PodmanError, type RawLogLine } from "./podman";
-import { layout, type ResultFile, Store, type StoreError } from "./store";
+import { layout, type ResultFile, Store, type StoreError, type WayBack } from "./store";
 
 export class Busy extends Data.TaggedError("Busy")<{ readonly message: string }> {}
 export class ServerMissing extends Data.TaggedError("ServerMissing")<{
@@ -123,10 +123,10 @@ const SERVER_LOCK_TTL_MS = 10 * 60 * 1000;
 /** How long after a wait the agent still tries to learn how it ended, when Podman gives no answer. */
 const NO_ANSWER_SECONDS = 30;
 /**
- * Around each wait of an install: the copy of the build, Podman's answer to the
- * restart, and a last look at the server that Podman is slow to answer.
+ * Around each wait of an install: the look before it, the copy of the build,
+ * Podman's answer to the restart, and a last look that Podman is slow to answer.
  */
-const INSTALL_STEP_SECONDS = 90 + NO_ANSWER_SECONDS;
+const INSTALL_STEP_SECONDS = 90 + 2 * NO_ANSWER_SECONDS;
 /** How long a check may spend, before its own work, on what earlier ones left behind. */
 const CLEANUP_SECONDS = 30;
 /** How long past a check's wait its lock lasts, for the agent's own steps around the container. */
@@ -412,6 +412,8 @@ export const HostLive = Layer.effect(
         const runs = yield* store.listRuns(RECENT_RUNS);
         const kept = new Set<string>(protect);
         if (installed !== null) kept.add(installed);
+        const wayBack = yield* store.wayBack;
+        if (wayBack !== null) kept.add(wayBack.build);
         for (const run of runs) {
           if (isLive(run) && run.build !== null) kept.add(run.build);
         }
@@ -463,23 +465,51 @@ export const HostLive = Layer.effect(
         return state;
       });
 
-    /** The build an install can go back to, and whether its bridge was connected. */
-    interface Before {
-      readonly build: string;
-      readonly connected: boolean;
-    }
-
-    /** What the server runs before `next` is installed; `null` when there is nothing to go back to. */
-    const runsBefore = (next: string): Effect.Effect<Before | null> =>
+    /**
+     * The build an install of `next` can go back to; `null` when there is none.
+     * It is the one the server runs. After an install that nobody judged that
+     * one may be bad, or not even be what runs: until a process of its own has
+     * connected, the build from before that install comes first.
+     */
+    const runsBefore = (next: string): Effect.Effect<WayBack | null> =>
       Effect.gen(function* () {
-        const { state, addon_build: build, bridge } = yield* status;
-        return build === null ||
-          build === next ||
-          !isUp(state) ||
-          !(yield* store.buildExists(build))
-          ? null
-          : { build, connected: bridge?.state === "connected" };
+        const kept = yield* store.wayBack;
+        const running = yield* status.pipe(
+          Effect.retry({
+            times: 2,
+            schedule: Schedule.spaced(Duration.millis(settings.pollIntervalMs)),
+          }),
+          Effect.timeout(Duration.seconds(NO_ANSWER_SECONDS)),
+          Effect.orElseSucceed(() => null),
+        );
+        const connected = running?.bridge?.state === "connected";
+        const itself = (running?.started_at_ms ?? 0) >= ((yield* store.installedAtMs) ?? 0);
+        const current =
+          running !== null && running.addon_build !== null && isUp(running.state)
+            ? { build: running.addon_build, connected }
+            : null;
+        const ways =
+          kept === null || (connected && itself)
+            ? [current, kept]
+            : [kept, itself ? current : null];
+        for (const way of ways) {
+          if (way !== null && way.build !== next && (yield* store.buildExists(way.build))) {
+            return way;
+          }
+        }
+        return null;
       }).pipe(Effect.orElseSucceed(() => null));
+
+    /** What installing a build again can still count on, after an install that nobody judged. */
+    const stillGoesBack = (build: string) =>
+      store.wayBack.pipe(
+        Effect.map((kept) =>
+          kept === null || kept.build === build
+            ? ""
+            : `. If build ${build} does not work then, the host goes back to build ${kept.build}.`,
+        ),
+        Effect.orElseSucceed(() => ""),
+      );
 
     /**
      * Copy a build and restart the server on it: when the restart began, and
@@ -546,8 +576,8 @@ export const HostLive = Layer.effect(
         }
       });
 
-    /** Go back to the build from before, once, whatever becomes of it; what to say about that. */
-    const goBack = (before: Before) =>
+    /** Go back to the build from before, once, whatever becomes of it: whether the server was restarted on it, and what to say. */
+    const goBack = (before: WayBack) =>
       Effect.gen(function* () {
         const { up } = yield* restartOn(before.build);
         const patience = before.connected ? settings.wayBackSeconds * 1000 : 0;
@@ -564,21 +594,23 @@ export const HostLive = Layer.effect(
           ? `${went}, and its bridge connected.`
           : `${went}, but its bridge has not connected either, so the build may not be the cause. Read the server log.`;
       }).pipe(
+        Effect.map((said) => ({ went: true, said })),
         Effect.catch((error) =>
-          Effect.succeed(
-            `Going back to build ${before.build} failed: ${installFailure(error)}. Read the server status.`,
-          ),
+          Effect.succeed({
+            went: false,
+            said: `Going back to build ${before.build} failed: ${installFailure(error)}. Read the server status.`,
+          }),
         ),
       );
 
     /** Copy, restart and wait, recording how it ended. The caller holds the server lock. */
     const performInstall = (running: InstallState) =>
       Effect.gen(function* () {
-        // An install that waits for nothing cannot judge the build.
-        const before =
-          running.wait_seconds === 0 || settings.wayBackSeconds === 0
-            ? null
-            : yield* runsBefore(running.build);
+        const wayBack = settings.wayBackSeconds === 0 ? null : yield* runsBefore(running.build);
+        // On disk before anything changes: this install may not live to judge the build.
+        if (wayBack !== null) yield* store.setWayBack(wayBack);
+        // One that waits for nothing keeps the build, whatever it does.
+        const before = running.wait_seconds === 0 ? null : wayBack;
         const { began, up } = yield* restartOn(running.build);
         const patience =
           before?.connected === true
@@ -604,33 +636,36 @@ export const HostLive = Layer.effect(
                   ? (stopped ??
                     `Its bridge did not connect within ${patience} s, and the one of the build before it was connected.`)
                   : null;
-        const result: InstallAddonResult =
-          before === null || fault === null
-            ? {
-                build: running.build,
-                status: bridge === "connected" ? "connected" : "installed",
-                waited_ms: (yield* Clock.currentTimeMillis) - began,
-                server: current,
-                message: !known
-                  ? "Podman did not answer at the end of the wait, so it is not known whether the server runs on the build and whether its bridge connected. Read the server status."
-                  : stopped !== null
-                    ? cut(stopped, 2000)
-                    : isUp(current.state)
-                      ? null
-                      : down === null
-                        ? "The game server was stopped while the host waited for the bridge, so nobody knows yet whether the build works."
-                        : `The game server did not stay up after the restart: it is ${current.state}. Read the server log.`,
-              }
-            : {
-                build: running.build,
-                status: "failed",
-                message: cut(`${sentence(fault)} ${yield* goBack(before)}`, 2000),
-                waited_ms: (yield* Clock.currentTimeMillis) - began,
-                server: yield* status.pipe(Effect.orElseSucceed(() => current)),
-              };
-        return result;
+        if (before === null || fault === null) {
+          const result: InstallAddonResult = {
+            build: running.build,
+            status: bridge === "connected" ? "connected" : "installed",
+            waited_ms: (yield* Clock.currentTimeMillis) - began,
+            server: current,
+            message: !known
+              ? "Podman did not answer at the end of the wait, so it is not known whether the server runs on the build and whether its bridge connected. Read the server status."
+              : stopped !== null
+                ? cut(stopped, 2000)
+                : isUp(current.state)
+                  ? null
+                  : down === null
+                    ? "The game server was stopped while the host waited for the bridge, so nobody knows yet whether the build works."
+                    : `The game server did not stay up after the restart: it is ${current.state}. Read the server log.`,
+          };
+          const somebodysStop = !isUp(current.state) && down === null;
+          return { result, judged: running.wait_seconds === 0 || (known && !somebodysStop) };
+        }
+        const { went, said } = yield* goBack(before);
+        const result: InstallAddonResult = {
+          build: running.build,
+          status: "failed",
+          message: cut(`${sentence(fault)} ${said}`, 2000),
+          waited_ms: (yield* Clock.currentTimeMillis) - began,
+          server: yield* status.pipe(Effect.orElseSucceed(() => current)),
+        };
+        return { result, judged: went };
       }).pipe(
-        Effect.tap((result) =>
+        Effect.tap(({ result, judged }) =>
           Effect.gen(function* () {
             yield* store.setInstall({
               ...running,
@@ -639,15 +674,23 @@ export const HostLive = Layer.effect(
               waited_ms: result.waited_ms,
               message: result.message ?? null,
             });
+            // Only now: an install that is cut short before this still has its way back.
+            if (judged) yield* store.setWayBack(null);
           }).pipe(Effect.ignore),
         ),
+        Effect.map(({ result }) => result),
         Effect.tapError((error) =>
           Effect.gen(function* () {
+            const still = yield* stillGoesBack(running.build);
+            const failure = installFailure(error);
             yield* store.setInstall({
               ...running,
               status: "failed",
               finished_at_ms: yield* Clock.currentTimeMillis,
-              message: installFailure(error),
+              message:
+                still === ""
+                  ? failure
+                  : `${failure}. Read the server status and install again${still}`,
             });
           }).pipe(Effect.ignore),
         ),
@@ -724,16 +767,14 @@ export const HostLive = Layer.effect(
       // The lock is released only after the end of an install is recorded, so
       // an install that ended between the two reads above shows in a second one.
       const settled = yield* store.install;
+      if (settled === null || settled.status !== "running") return { install: settled };
+      const still = yield* stillGoesBack(recorded.build);
       return {
-        install:
-          settled === null || settled.status !== "running"
-            ? settled
-            : {
-                ...recorded,
-                status: "failed" as const,
-                message:
-                  "the install was interrupted before it finished; read the server status and install again",
-              },
+        install: {
+          ...recorded,
+          status: "failed" as const,
+          message: `the install was interrupted before it finished; read the server status and install again${still}`,
+        },
       };
     });
 

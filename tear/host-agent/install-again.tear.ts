@@ -6,12 +6,11 @@
 //
 // - the-way-back-is-kept: an install after such a one still goes back, when its
 //   build does not work, to the last build that did.
-import { type Choice, expect, g, generated, host, knownBug, test } from "@anomaly/tear/mbt";
+// - the-way-back-is-named: the install that could not be judged says which
+//   build that is.
+import { assert, type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { Agent, BUILDS } from "./support/agent.ts";
-
-/** No issue could be filed: GitHub's sign-in was away on 2026-12-24. The fix follows on this branch. */
-const ISSUE = "not filed (branch host/install-falls-back)";
 
 type Build = (typeof BUILDS)[number];
 
@@ -25,6 +24,7 @@ interface Act {
 
 interface Snap {
   readonly status: string | null;
+  readonly message: string | null;
   readonly records: string | null;
   readonly bridge: string | null;
 }
@@ -36,7 +36,7 @@ const restartsOf = (trial: Agent): number =>
 
 const installOf = async (trial: Agent) => {
   const { body } = await trial.request("GET", "/v1/server/addon");
-  return (body as { install: { status: string } | null }).install;
+  return (body as { install: { status: string; message: string | null } | null }).install;
 };
 
 const agent = host<Agent, Act, null, Snap>({
@@ -67,6 +67,7 @@ const agent = host<Agent, Act, null, Snap>({
     };
     return {
       status: install?.status ?? null,
+      message: install?.message ?? null,
       records: server.addon_build,
       bridge: server.bridge?.state ?? null,
     };
@@ -125,9 +126,9 @@ export default test<Act, State, { agent: typeof agent }>({
   check(w) {
     const { last, good } = w.state;
     if (last === null || good === null) return;
-    const { status, records, bridge } = w.snapshots.agent;
+    const { status, message, records, bridge } = w.snapshots.agent;
+    const text = String(message);
     if (last.how === "judged") {
-      if (records !== good) knownBug("installing-again-has-no-way-back", { issue: ISSUE });
       expect({ status, records, bridge }, "the-way-back-is-kept").toEqual({
         status: "failed",
         records: good,
@@ -136,5 +137,6 @@ export default test<Act, State, { agent: typeof agent }>({
       return;
     }
     expect(status, "ends-as-failed").toEqual("failed");
+    assert(text.includes(good), "the-way-back-is-named", text);
   },
 });

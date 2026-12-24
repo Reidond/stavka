@@ -82,8 +82,9 @@ That is on the host itself; from a developer machine, through `ssh`.
 | `sources/`                  | Synced addon sources a check runs when no build is named               |
 | `tools/`                    | The development-only addon with the smoke runner, for every check      |
 | `addons/Stavka/`            | The installed build; the game server mounts it                         |
-| `agent/state.json`          | The installed build id                                                 |
+| `agent/state.json`          | The installed build id, and when it was put in place                   |
 | `agent/install.json`        | The install in progress, or the last one                               |
+| `agent/way-back.json`       | The build from before an install that nobody has judged yet            |
 | `agent/bridge.json`         | How far the server log was read, the bridge's state, the script errors |
 | `agent/runs/<run_id>.json`  | Check runs, the newest 100; older ones go when a check starts          |
 | `agent/results/<run_id>/`   | `result.json` written by the check container, and its log              |
@@ -105,7 +106,8 @@ its record; without a record, the time in an id of `mod:deploy`'s form
 which `rsync --archive` copies from the developer's machine.
 
 Retention runs at every install, successful or not, once the install has been
-admitted: the agent keeps the build being installed, the installed build, any
+admitted: the agent keeps the build being installed, the installed build, the
+one in `agent/way-back.json`, any
 build a queued or running check is mounted from, and the newest
 `STAVKA_KEEP_BUILDS` (default 5), and removes the rest with their records. An
 upload is not seen by the agent, so nothing is pruned at upload itself;
@@ -163,7 +165,8 @@ before it when
   build before it was connected when the install began. That it was connected
   shows that the profile, the credentials and the Commander were in order.
 
-The server must have been running on another build that is still in `builds/`;
+The server must have been running on another build that is still in `builds/`
+(or the way back is kept, below);
 otherwise there is nothing to go back to, and the install ends as `installed`
 with what happened. Going back copies the old build, restarts the server and
 waits for its bridge once more. That is the end: whatever becomes of the old
@@ -179,10 +182,19 @@ connected after 19 s and after 20 s, but the server writes its log in bursts,
 and a line can come a minute or two late. An install therefore ends after at
 most twice the longer of the two, plus the copies and restarts.
 
+An install that nobody judged leaves the new build in place, and keeps the way
+back for the next one: Podman refused the restart or did not answer at the end
+of the wait, somebody stopped the server meanwhile, or the agent itself was
+stopped. The build from before it is in `agent/way-back.json` from before the
+first change until an install has been judged. When the owner then installs the
+same build again, or another, and it does not work, the host goes back to that
+one, unless the build that was not judged has connected by then: that one works
+too, and it is newer. It also goes back to the build that was not judged when
+the owner installs the kept one and the server does not stay up on it. The `message` of the install that was cut short names it.
+
 To keep a build that does not connect, install it with `--wait 0`, or set
 `STAVKA_WAY_BACK_SECONDS=0` in the unit to turn the way back off. Not covered: a
-build that connects and crashes later, and an install during which the agent
-itself stops; both leave the new build in place.
+build that connects and crashes later stays in place.
 
 ### A server that loads the addon from the Workshop
 
@@ -445,7 +457,9 @@ app then shows what `bridge_connected` meant before 0.3.0. An agent older than
 0.6.0 answers without `bridges` and gives the wrong `bridge` for a server with
 both HQ seats on, one older than 0.7.0 answers without `script_errors` and one
 older than 0.8.0 without `restarts`, of
-which the app and the CLI then say nothing; an agent that finds the
+which the app and the CLI then say nothing; one older than 0.9.0 does not go
+back from a build that ends the game with code 0, and ignores
+`agent/way-back.json`; an agent that finds the
 `bridge.json` of such a one reads the newest 40 000 lines once more. An agent older
 than 0.4.0 ignores `scenario` in a check request and runs the request's
 `kind`, so the Host page's `chain`, `seize`, `capture` and `stats` run as

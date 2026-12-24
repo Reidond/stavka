@@ -38,7 +38,10 @@ so.
   newer addon.
 - **Update the host agent before the game server restarts on a new addon.** The
   alarm reads the bridges from the agent, and an agent older than 0.6.0 reports
-  none for a server with both HQ seats on.
+  none for a server with both HQ seats on. One older than 0.8.0 reports no
+  restarts, so the alarm cannot ring for a crash. One older than 0.9.0 does not
+  go back from an addon that does not compile, although the page says that the
+  host does: the server stays down on it.
 - **A Commander from #378 on: deploy the addon first, or both while nobody
   plays.** Its rules retire worn squads, also with players in the game (the
   Commander of #378 itself only when the game reports no living player of the
