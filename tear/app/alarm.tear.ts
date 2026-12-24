@@ -7,7 +7,8 @@
 // - tells-what-is-wrong: of a session with a live grant, the alarm names what
 //   the session and the host themselves show at the same moment, and nothing
 //   else: the tunnel, the server, a stopped bridge, a game that went away, a
-//   model that does not answer, a budget that is used up.
+//   model that does not answer, a budget that is used up. A host whose doctor's
+//   report does not come is not one that does not answer.
 // - a-refused-game-is-called-so: of a session that hears nothing it says that
 //   the game was refused when the session says so, and else that it stopped sending.
 //   A refusal is told at once, while the session still counts as connected.
@@ -48,7 +49,11 @@ type Act =
   | { readonly op: "refused" }
   /** The server is stopped, or started on an addon whose bridge connects or is refused. */
   | { readonly op: "server"; readonly to: "stopped" | "connects" | "refused" }
-  | { readonly op: "tunnel"; readonly mode: "up" | "down" };
+  /** The way to the host works, is down, or fails for the doctor's report alone. */
+  | { readonly op: "tunnel"; readonly mode: Way };
+
+const WAYS = ["up", "down", "slow-doctor"] as const;
+type Way = (typeof WAYS)[number];
 
 interface Trial {
   readonly stack: Stack;
@@ -255,11 +260,11 @@ const evening = host<Trial, Act, boolean, Snap>({
   },
 });
 
-export default test<Act, { down: boolean }, { evening: typeof evening }>({
+export default test<Act, { way: Way }, { evening: typeof evening }>({
   id: "app-alarm",
   maxSteps: 7,
   hosts: { evening },
-  state: () => ({ down: false }),
+  state: () => ({ way: "up" }),
   choices(w): Choice<Act>[] {
     const snap = w.snapshots.evening as Snap | undefined;
     const granted = snap?.granted === true;
@@ -275,14 +280,16 @@ export default test<Act, { down: boolean }, { evening: typeof evening }>({
       choice<Act>({ op: "mission" }),
       ...(granted && !refused ? [choice<Act>({ op: "refused" }, 2)] : []),
       // The owner's own commands need the tunnel too.
-      ...(w.state.down ? [] : (["stopped", "connects", "refused"] as const)).map((to) =>
+      ...(w.state.way === "down" ? [] : (["stopped", "connects", "refused"] as const)).map((to) =>
         choice<Act>({ op: "server", to }),
       ),
-      choice<Act>({ op: "tunnel", mode: w.state.down ? "up" : "down" }),
+      ...WAYS.filter((way) => way !== w.state.way).map((mode) =>
+        choice<Act>({ op: "tunnel", mode }),
+      ),
     ];
   },
   act(w, action) {
-    if (action.op === "tunnel") w.state.down = action.mode === "down";
+    if (action.op === "tunnel") w.state.way = action.mode;
     w.hosts.evening.send(action);
   },
   check(w) {

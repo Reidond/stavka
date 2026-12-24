@@ -147,8 +147,13 @@ const hostTroubles = Effect.gen(function* () {
           ...restartTroubles(server),
         ]
       : [notRunning(server)];
-  const report = yield* host.call((agent) => agent.observe.doctor());
-  const disk = report.findings.find((finding) => finding.name === "disk");
+  // `doctor` looks at the whole host and may take too long: only the disk is unknown then.
+  const disk = yield* host
+    .call((agent) => agent.observe.doctor())
+    .pipe(
+      Effect.map(({ findings }) => findings.find(({ name }) => name === "disk")),
+      Effect.orElseSucceed(() => undefined),
+    );
   return disk === undefined || disk.status === "ok"
     ? troubles
     : [...troubles, about("disk", `The game host's disk: ${disk.message}.`)];

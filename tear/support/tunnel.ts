@@ -4,10 +4,11 @@
 // agent's answer. It can be down: cloudflared answers 502 with nothing behind
 // it, as this does once the agent has gone. It can carry a bearer the agent no
 // longer expects (the two secrets were rotated apart), or give up on an answer
-// that takes too long, with the 524 of Cloudflare's edge.
+// that takes too long, with the 524 of Cloudflare's edge, on every answer or on
+// the slow one alone: `doctor` looks at the whole host.
 import { createServer, type Server } from "node:http";
 
-export type TunnelMode = "up" | "down" | "stale-bearer";
+export type TunnelMode = "up" | "down" | "stale-bearer" | "slow-doctor";
 
 export interface Exchange {
   readonly method: string;
@@ -81,6 +82,9 @@ export class Tunnel {
       return { status, type: "text/plain", text };
     };
     if (this.mode === "down") return noAnswer(502, "Bad Gateway");
+    if (this.mode === "slow-doctor" && path === "/v1/doctor") {
+      return noAnswer(524, "error code: 524");
+    }
     const sent: Record<string, string> = {};
     for (const [name, value] of Object.entries(headers)) {
       if (typeof value === "string" && !["host", "content-length", "connection"].includes(name)) {
