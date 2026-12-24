@@ -71,6 +71,8 @@ export interface OperatorOrigin {
 export const SESSION = "tear-cli";
 /** A session on the native commander seat (`hq_mode`), which the list of sessions leaves out. */
 export const NATIVE = "tear-native";
+/** A session whose id a shell takes apart unless it is quoted; only its debrief is here. */
+export const SPACED = "friday's game";
 export const FACTION = "OPFOR";
 export const DECISION = "d-7";
 export const BUILD = "b-new";
@@ -432,6 +434,11 @@ const answers = (
     ["GET", `${session}/matches/2`, () => [200, matchDetail]],
     ["POST", `${session}/end`, () => [200, summary({ mission_ended: true })]],
     ["GET", `${session}/debrief`, () => [200, debrief]],
+    [
+      "GET",
+      `/api/operator/sessions/${encodeURIComponent(SPACED)}/factions/${FACTION}/debrief`,
+      () => [200, debrief],
+    ],
     [
       "POST",
       `${session}/debrief/rewrite`,

@@ -85,7 +85,7 @@ import { Duration, Effect, FileSystem, Option, Path, type Schema } from "effect"
 import { Argument, Flag } from "effect/cli";
 
 import { Operator } from "../client";
-import { define } from "../command";
+import { define, type OfSession, sessionCommand } from "../command";
 import { failure } from "../failure";
 import { followRead } from "../follow";
 import { confirm, emit, emitNext, explain, Json, outputClosed } from "../output";
@@ -191,7 +191,7 @@ const stripText = (detail: SessionDetail, now: number): string => {
   ]);
 };
 
-const showText = (detail: SessionDetail): string => {
+const showText = (detail: SessionDetail, of: OfSession): string => {
   const now = serverNow();
   const { summary, groups, objectives, contacts } = detail;
   const notices = noticeLines(summary, now);
@@ -297,7 +297,7 @@ const showText = (detail: SessionDetail): string => {
             ]),
           ),
     ),
-    `Tabs: ${decisionsTabLabel(detail)}, ${commandsTabLabel(detail)}, Log ${detail.notes?.length ?? 0}. Read them with \`stavka session decisions\`, \`commands\`, \`log\` and \`debrief\`, and the matches that are over with \`stavka session matches\`.`,
+    `Tabs: ${decisionsTabLabel(detail)}, ${commandsTabLabel(detail)}, Log ${detail.notes?.length ?? 0}. Read them with \`${sessionCommand("decisions", of)}\`, and in the same way \`commands\`, \`log\` and \`debrief\`; the matches that are over with \`${sessionCommand("matches", of)}\`.`,
   );
 };
 
@@ -316,7 +316,7 @@ export const sessionShow = define({
   run: (input) =>
     Effect.gen(function* () {
       const detail = yield* readDetail(input);
-      yield* emit(detail, showText);
+      yield* emit(detail, (value) => showText(value, input));
     }),
 });
 
@@ -373,16 +373,16 @@ const readPages = <
 /** The last lines of a list that goes on: that it is cut, and the command that reads on. */
 const goesOn = (
   what: "decisions" | "commands" | "matches",
-  input: { readonly session: string; readonly faction: string },
+  of: OfSession,
   next: string | number | null,
   cut: string | null = null,
-  filter = "",
+  ...filter: ReadonlyArray<string>
 ): string | null =>
   next === null
     ? null
     : [
         ...(cut === null ? [] : [cut]),
-        `Older ${what}: stavka session ${what} ${input.session} ${input.faction}${filter} --before ${next}`,
+        `Older ${what}: ${sessionCommand(what, of, ...filter, `--before ${next}`)}`,
       ].join("\n");
 
 // --- decisions -----------------------------------------------------------------------
@@ -521,7 +521,7 @@ export const sessionDecisions = define({
                   input,
                   value.next,
                   cut,
-                  actor === undefined ? "" : ` --actor ${actor}`,
+                  ...(actor === undefined ? [] : [`--actor ${actor}`]),
                 ),
               ),
         );
@@ -818,12 +818,12 @@ export const sessionMatches = define({
 // --- the debrief ---------------------------------------------------------------------
 
 /** `match`: the mission epoch of the match it is shown with. */
-const debriefText = (debrief: Debrief, match?: number): string => {
+const debriefText = (debrief: Debrief, of: OfSession, match?: number): string => {
   const { status, markdown, mission_epoch: epoch = match } = debrief;
   const atCap = rewriteAtCapText(debrief, serverNow());
   const rewrite = (word: "write" | "rewrite"): string | null =>
     debrief.rewritable === true
-      ? `${debrief.model === null ? "" : `${REWRITE_INTERIM_TEXT} `}The model can ${word} it once: \`stavka session rewrite${epoch === undefined ? "" : ` --epoch ${epoch}`}\`. ${REWRITE_TEXT}${atCap === null ? "" : ` ${atCap}`}`
+      ? `${debrief.model === null ? "" : `${REWRITE_INTERIM_TEXT} `}The model can ${word} it once: \`${sessionCommand("rewrite", of, ...(epoch === undefined ? [] : [`--epoch ${epoch}`]))}\`. ${REWRITE_TEXT}${atCap === null ? "" : ` ${atCap}`}`
       : null;
   if ((status === "ready" || status === "failed") && markdown !== null) {
     const cause = debriefCauseText(debrief, match !== undefined);
@@ -836,7 +836,7 @@ const debriefText = (debrief: Debrief, match?: number): string => {
   if (status === "unavailable" && match !== undefined) {
     return blocks(noDebriefText(debrief), rewrite("write"));
   }
-  const [title, text] = debriefEmptyText(debrief, "cli");
+  const [title, text] = debriefEmptyText(debrief, { end: sessionCommand("end", of) });
   return `${title}. ${text}`;
 };
 
@@ -852,14 +852,14 @@ export const sessionDebrief = define({
       const debrief = yield* operator.call((api) =>
         api.sessions.debrief({ params: paramsOf(input) }),
       );
-      yield* emit(debrief, (value) => debriefText(value));
+      yield* emit(debrief, (value) => debriefText(value, input));
     }),
 });
 
-const matchDetailText = (match: MatchDetail): string =>
+const matchDetailText = (match: MatchDetail, of: OfSession): string =>
   blocks(
     matchText(match),
-    section("Debrief", debriefText(match.debrief, match.mission_epoch)),
+    section("Debrief", debriefText(match.debrief, of, match.mission_epoch)),
     section(
       "What the game reported",
       [timelineGapText(match), noteLines(match.timeline?.facts ?? [])]
@@ -887,7 +887,7 @@ export const sessionMatch = define({
       const match = yield* operator.call((api) =>
         api.sessions.match({ params: { ...paramsOf(input), mission_epoch: input.epoch } }),
       );
-      yield* emit(match, matchDetailText);
+      yield* emit(match, (value) => matchDetailText(value, input));
     }),
 });
 
@@ -1005,7 +1005,7 @@ export const sessionRewrite = define({
           payload: { mission_epoch: epoch },
         }),
       );
-      yield* emit(debrief, (value) => debriefText(value));
+      yield* emit(debrief, (value) => debriefText(value, input));
     }),
 });
 
@@ -1053,7 +1053,7 @@ const grant = (
         "refused",
         "NO_GRANT",
         `${input.session}, faction ${input.faction}, has no AI grant to renew.`,
-        "Grant AI first: stavka session grant.",
+        `Grant AI first: ${sessionCommand("grant", input)}`,
       );
     }
     const epoch = epochOf(input.epoch, summary);
@@ -1207,7 +1207,7 @@ export const sessionEnd = define({
           "refused",
           "MISSION_ENDED",
           `The mission of ${input.session}, faction ${input.faction}, has ended.`,
-          "Read the debrief with: stavka session debrief.",
+          `Read the debrief with: ${sessionCommand("debrief", input)}`,
         );
       }
       const epoch = epochOf(input.epoch, summary);
@@ -1218,7 +1218,7 @@ export const sessionEnd = define({
           endMissionText(input.session, input.faction, epoch, summary, serverNow()),
           `${plan.model ? "Debrief by the model" : "Debrief without a model"}. ${plan.text.replace(
             "from the Debrief tab",
-            "with `stavka session rewrite`",
+            `with \`${sessionCommand("rewrite", input, `--epoch ${epoch}`)}\``,
           )}`,
         ],
         action: "End mission and write the debrief",

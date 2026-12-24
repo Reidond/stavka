@@ -1454,32 +1454,27 @@ export const rewriteAtCapText = (
     : null;
 };
 
-const END_IT = { page: "here", cli: "with `stavka session end`" } as const;
-const READ_AGAIN = {
-  page: "This page checks again every 10 seconds.",
-  cli: "Read it again in a few seconds.",
-} as const;
-
 /**
  * The Debrief tab with no text to show, on the page and in `stavka session
  * debrief`: a title and a sentence. A failed debrief keeps the decision log as
  * its text, so one without text is a row an older Commander left in `writing`;
- * what is said of it holds whether the model was asked or not.
+ * what is said of it holds whether the model was asked or not. The CLI names
+ * its command that ends this mission.
  */
 export const debriefEmptyText = (
   debrief: Pick<Debrief, "status" | "model_error">,
-  on: "page" | "cli",
+  on: "page" | { readonly end: string },
 ): readonly [title: string, text: string] => {
   switch (debrief.status) {
     case "unavailable":
       return [
         "No debrief yet",
-        `The debrief is written when the mission ends: when the game reports it, or when you end the mission ${END_IT[on]}.`,
+        `The debrief is written when the mission ends: when the game reports it, or when you end the mission ${on === "page" ? "here" : `with \`${on.end}\``}.`,
       ];
     case "writing":
       return [
         "Writing the debrief",
-        `The heavy tier is writing it from the decision log. ${READ_AGAIN[on]}`,
+        `The heavy tier is writing it from the decision log. ${on === "page" ? "This page checks again every 10 seconds." : "Read it again in a few seconds."}`,
       ];
     case "failed":
       return [

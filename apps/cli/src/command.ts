@@ -1,8 +1,8 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { Command, type GlobalFlag } from "effect/cli";
 
 import type { Operator } from "./client";
-import type { CliFailure } from "./failure";
+import { CliFailure } from "./failure";
 import { reportFailure } from "./output";
 
 /** The pages of the web UI, in the order of its navigation; `Shell` is what surrounds them. */
@@ -41,6 +41,41 @@ export interface OperatorCommand {
   readonly make: (description: string) => Command.Command.Any;
 }
 
+/** The session a command was given. */
+const OfSession = Schema.Struct({ session: Schema.String, faction: Schema.String });
+export type OfSession = typeof OfSession.Type;
+const isOfSession = Schema.is(OfSession);
+
+/** A word as a shell must be given it: an id may hold a space or a quote. */
+const word = (text: string): string =>
+  /^[\w.:-]+$/.test(text) ? text : `'${text.replaceAll("'", String.raw`'\''`)}'`;
+
+const sessionWords = ({ session, faction }: OfSession): string =>
+  `${word(session)} ${word(faction)}`;
+
+/** `stavka session rewrite arland OPFOR --epoch 2`: a command of that session, complete. */
+export const sessionCommand = (
+  name: string,
+  of: OfSession,
+  ...flags: ReadonlyArray<string>
+): string => [`stavka session ${name}`, sessionWords(of), ...flags].join(" ");
+
+/** The failure with the session the command was given, where its hint has `<session> <faction>`. */
+const hintOfSession =
+  (input: unknown) =>
+  (error: CliFailure): CliFailure => {
+    const { kind, code, message, hint, detail } = error;
+    if (hint === undefined || !isOfSession(input)) return error;
+    const words = sessionWords(input);
+    return new CliFailure({
+      kind,
+      code,
+      message,
+      hint: hint.replaceAll("<session> <faction>", () => words),
+      ...(detail === undefined ? {} : { detail }),
+    });
+  };
+
 export const define = <const Config extends Command.Command.Config>(spec: {
   readonly path: OperatorCommand["path"];
   readonly page: Page;
@@ -61,7 +96,7 @@ export const define = <const Config extends Command.Command.Config>(spec: {
   confirms: spec.confirms ?? false,
   make: (description) =>
     Command.make(spec.path[spec.path.length - 1] ?? "", spec.config, (input) =>
-      spec.run(input).pipe(Effect.tapError(reportFailure)),
+      spec.run(input).pipe(Effect.mapError(hintOfSession(input)), Effect.tapError(reportFailure)),
     ).pipe(Command.withDescription(description), Command.withShortDescription(spec.summary)),
 });
 

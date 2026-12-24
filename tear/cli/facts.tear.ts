@@ -3,14 +3,25 @@
 // commander seat is lent to the game or gone, which counts nobody knows, how
 // long a thing took, and that a list is not the whole of it.
 //
-// - each case names what the text must say and what it must not.
+// - each case names what the text must say and what it must not;
+// - printed-command-is-complete: a `stavka session …` command it tells the
+//   operator to run names the session and the faction this one was given.
 import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
 
-import { DECISION, FACTION, NATIVE, SESSION, type Told } from "../support/operator-origin.ts";
+import {
+  DECISION,
+  FACTION,
+  NATIVE,
+  SESSION,
+  SPACED,
+  type Told,
+} from "../support/operator-origin.ts";
 import { type Outcome, stavkaCli } from "../support/stavka-cli.ts";
 
 const O = "/api/operator";
 const ONE = [SESSION, FACTION];
+/** `SPACED` as a shell must be given it. */
+const SPACED_TYPED = String.raw`'friday'\''s game'`;
 const S = `GET ${O}/sessions/${SESSION}/factions/${FACTION}`;
 const N = `GET ${O}/sessions/${NATIVE}/factions/${FACTION}`;
 
@@ -18,6 +29,8 @@ interface Case {
   /** Where the text is, when not on stdout: what a command will do is said on stderr. */
   readonly on?: "stderr";
   readonly args: ReadonlyArray<string>;
+  /** How it exits, when not with 0: what to do about a refusal is told as well. */
+  readonly exit?: number;
   readonly told: ReadonlyArray<Told>;
   readonly says: ReadonlyArray<string>;
   readonly never: ReadonlyArray<string>;
@@ -138,8 +151,51 @@ const CASES: Readonly<Record<string, Case>> = {
     on: "stderr",
     args: ["session", "end", ...ONE, "--yes"],
     told: answer(S, { summary: { mode: "rule", grant: null } }),
-    says: ["Debrief without a model", "stavka session rewrite"],
+    says: ["Debrief without a model", "`stavka session rewrite tear-cli OPFOR --epoch 3`"],
     never: ["Debrief tab"],
+  },
+  "the end of a mission that has ended": {
+    on: "stderr",
+    args: ["session", "end", ...ONE, "--yes"],
+    exit: 5,
+    told: answer(S, { summary: { mission_ended: true } }),
+    says: ["Read the debrief with: stavka session debrief tear-cli OPFOR\n"],
+    never: [],
+  },
+  "a grant to renew that is not there": {
+    on: "stderr",
+    args: ["session", "renew", ...ONE],
+    exit: 5,
+    told: answer(S, { summary: { grant: null } }),
+    says: ["Grant AI first: stavka session grant tear-cli OPFOR\n"],
+    never: [],
+  },
+  "a mode the Commander refuses without a grant": {
+    on: "stderr",
+    args: ["session", "mode", ...ONE, "llm"],
+    exit: 5,
+    told: [
+      {
+        route: `PUT ${O}/sessions/${SESSION}/factions/${FACTION}/mode`,
+        answers: [{ status: 409, code: "GRANT_REQUIRED" }],
+      },
+    ],
+    says: ["Grant AI first: stavka session grant tear-cli OPFOR\n"],
+    never: ["<session>"],
+  },
+  "a match that is not there": {
+    on: "stderr",
+    args: ["session", "match", ...ONE, "9"],
+    exit: 4,
+    told: [{ route: `${S}/matches/9`, answers: [{ status: 404, code: "MATCH_NOT_FOUND" }] }],
+    says: ["List the matches with: stavka session matches tear-cli OPFOR\n"],
+    never: ["<session>"],
+  },
+  "a debrief that is not written yet": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, { status: "unavailable", markdown: null }),
+    says: ["No debrief yet", "`stavka session end tear-cli OPFOR`"],
+    never: ["stavka session rewrite"],
   },
   "a debrief by the model": {
     args: ["session", "debrief", ...ONE],
@@ -390,7 +446,13 @@ const CASES: Readonly<Record<string, Case>> = {
   "a debrief the model can rewrite": {
     args: ["session", "debrief", ...ONE],
     told: [],
-    says: ["Held the ridge.", "stavka session rewrite"],
+    says: ["Held the ridge.", "`stavka session rewrite tear-cli OPFOR --epoch 3`"],
+    never: [],
+  },
+  "a debrief of a session whose id holds a space and a quote": {
+    args: ["session", "debrief", SPACED, FACTION],
+    told: [],
+    says: [`\`stavka session rewrite ${SPACED_TYPED} OPFOR --epoch 3\``],
     never: [],
   },
   "a debrief that was rewritten": {
@@ -489,7 +551,7 @@ const CASES: Readonly<Record<string, Case>> = {
     says: [
       "Epoch 2",
       "Held the ridge",
-      "rewrite --epoch 2",
+      "`stavka session rewrite tear-cli OPFOR --epoch 2`",
       "Town: ours to enemy",
       "granted at ten",
     ],
@@ -507,7 +569,12 @@ const CASES: Readonly<Record<string, Case>> = {
         rewritable: true,
       },
     }),
-    says: ["Not reported", "never ended", "rewrite --epoch 2", "Town: ours to enemy"],
+    says: [
+      "Not reported",
+      "never ended",
+      "`stavka session rewrite tear-cli OPFOR --epoch 2`",
+      "Town: ours to enemy",
+    ],
     never: ["Written", "null", "undefined"],
   },
   "a match nothing but the debrief is left of": {
@@ -528,6 +595,16 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["d3-7"],
     never: ["Older decisions", "--before"],
   },
+};
+
+/** The `stavka session …` commands a run printed without the session and the faction it was given. */
+const incomplete = (run: Outcome): ReadonlyArray<string> => {
+  const [page, , session, faction] = run.args;
+  if (page !== "session") return [];
+  const typed = session === SPACED ? SPACED_TYPED : session;
+  return [...`${run.stdout}${run.stderr}`.matchAll(/stavka session [a-z]+(.*)/g)]
+    .filter(([, rest]) => !rest?.startsWith(` ${typed} ${faction}`))
+    .map(([command]) => command);
 };
 
 const NAMES = Object.keys(CASES);
@@ -559,15 +636,19 @@ export default test<number, { done: number[] }, { cli: typeof cli }>({
   reply(w, _sent, raw) {
     const runs = raw as ReadonlyArray<Outcome>;
     inGroup(w.state.done.at(-1) as number).forEach((name, at) => {
-      const { on = "stdout", says, never } = CASES[name] as Case;
+      const { on = "stdout", exit = 0, says, never } = CASES[name] as Case;
       const run = runs[at] as Outcome;
-      expect({ name, exit: run.exit }, "run-succeeds").toEqual({ name, exit: 0 });
+      expect({ name, exit: run.exit }, "exits-as-documented").toEqual({ name, exit });
       const missing = says.filter((text) => !run[on].includes(text));
       const untrue = never.filter((text) => run[on].includes(text));
       expect({ name, missing, untrue }, "told-as-answered").toEqual({
         name,
         missing: [],
         untrue: [],
+      });
+      expect({ name, incomplete: incomplete(run) }, "printed-command-is-complete").toEqual({
+        name,
+        incomplete: [],
       });
     });
   },
