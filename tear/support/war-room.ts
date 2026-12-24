@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 import { host } from "@anomaly/tear/mbt";
 
-import { FACTION, type Stack, stavka } from "./stack.ts";
+import { FACTION, type Stack, type StackInfo, stavka } from "./stack.ts";
 import { connect, deltaTick, fullTick, group } from "./wire.ts";
 
 /** What the network between the tab and the deployment does to an `/api` request. */
@@ -146,7 +146,15 @@ const body = (request: IncomingMessage): Promise<Buffer> =>
     request.on("error", fail);
   });
 
-/** The edge in front of the stack's app Worker, for one tab. */
+/** The app Worker an edge stands in front of. */
+export interface Upstream {
+  readonly info: Pick<StackInfo, "appUrl">;
+  readonly accessJwt: (identity: "owner") => Promise<string | null>;
+  /** The app's whole work on one request of the tab; without it the app works on several at a time. */
+  readonly inTurn?: <Answer>(work: () => Promise<Answer>) => Promise<Answer>;
+}
+
+/** The edge in front of an app Worker, for one tab. */
 export class Edge {
   link: Link = "up";
   /** What happens to some requests only; `null` leaves a request to `link`. */
@@ -192,7 +200,7 @@ export class Edge {
     return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}`;
   }
 
-  static async open(stack: Stack, session: string): Promise<Edge> {
+  static async open(stack: Upstream, session: string): Promise<Edge> {
     const server = createServer();
     const edge = new Edge(server, `/api/operator/sessions/${session}/factions/${FACTION}`);
     server.on("request", (request, response) => {
@@ -208,7 +216,7 @@ export class Edge {
   }
 
   async #serve(
-    stack: Stack,
+    stack: Upstream,
     request: IncomingMessage,
     response: import("node:http").ServerResponse,
   ): Promise<void> {
@@ -246,12 +254,15 @@ export class Edge {
         if (typeof type === "string") headers["content-type"] = type;
         const jwt = await stack.accessJwt("owner");
         if (jwt !== null) headers["cf-access-jwt-assertion"] = jwt;
-        const upstream = await fetch(`${stack.info.appUrl}${url.pathname}${url.search}`, {
-          method,
-          headers,
-          ...(sent.length > 0 ? { body: new Uint8Array(sent) } : {}),
+        const { inTurn = (work) => work() } = stack;
+        const [upstream, bytes] = await inTurn(async () => {
+          const answer = await fetch(`${stack.info.appUrl}${url.pathname}${url.search}`, {
+            method,
+            headers,
+            ...(sent.length > 0 ? { body: new Uint8Array(sent) } : {}),
+          });
+          return [answer, Buffer.from(await answer.arrayBuffer())] as const;
         });
-        const bytes = Buffer.from(await upstream.arrayBuffer());
         if (upstream.status >= 400) asked.refusal = bytes.toString("utf8");
         const read = method === "GET" && upstream.status === 200;
         // Not in `writeHead`: Bun would send its own `Date` as well.
@@ -341,6 +352,13 @@ export interface Look {
   readonly panel: ReadonlyArray<string>;
 }
 
+/** A marker of the map, by its accessible name; `y` counts down from the top edge. */
+export interface Marker {
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+}
+
 /** The tab: `war-room-page.mjs` under Node, one JSON line per command. */
 export class Tab {
   readonly #child: ChildProcess;
@@ -404,6 +422,12 @@ export class Tab {
 
   look(): Promise<Look> {
     return this.#send<Look>({ op: "look" });
+  }
+
+  /** The markers of the war room's map. */
+  async markers(): Promise<ReadonlyArray<Marker>> {
+    return (await this.#send<{ readonly markers: ReadonlyArray<Marker> }>({ op: "markers" }))
+      .markers;
   }
 
   /** Presses the control with this name, in the open dialog when there is one; `false` when it is not to be had. */
