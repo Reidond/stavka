@@ -641,7 +641,7 @@ walked. It checks that:
 - once the side has a pier near the next control point, two squads go to wait
   there and one stays for the next build; the side's players are told so;
 - Seize tasks take all three at once, two of them on their way, and the general is
-  told of no other squad on a task; without the tasks the two set out again;
+  told of no other squad on a task; without the tasks two set out again;
 - at the pier they wait with no further order, also when the control point is taken
   and the next one is almost 3 km away;
 - once the side has a second pier within 2 km of the next one, the next build's

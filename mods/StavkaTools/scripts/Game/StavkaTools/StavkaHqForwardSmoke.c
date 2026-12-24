@@ -313,16 +313,17 @@ class StavkaHqForwardSmoke
     return true;
   }
 
-  // An enemy squad in the control point, in plain view of the two squads.
+  // An enemy squad in the control point near the two squads, in their view or not:
+  // the game counts it either way.
   bool Pin()
   {
     lastPlace = executor.Position(last);
-    foreach (float metres : {20.0, 30.0, 12.0})
+    foreach (float metres : {20.0, 30.0, 12.0, 40.0, 55.0})
     {
       for (int turn = 0; turn < 8; turn++)
       {
         vector place = StavkaHqDropsSmoke.Ground(lastPlace + StavkaHqConstruction.Rotate("0 0 1", turn * 45) * metres);
-        if (vector.DistanceXZ(place, At(point)) > StavkaHqSquads.SeizeRadius(point) || !StavkaHqSquads.CanLeave(place) || !StavkaHqDropsSmoke.InView(lastPlace, place)) continue;
+        if (vector.DistanceXZ(place, At(point)) > StavkaHqSquads.SeizeRadius(point) || !StavkaHqSquads.CanLeave(place)) continue;
         enemyPlace = place;
         EntitySpawnParams parameters = new EntitySpawnParams();
         parameters.TransformMode = ETransformMode.WORLD;
@@ -402,18 +403,7 @@ class StavkaHqForwardSmoke
       Check(report.Contains(" 2 to " + StavkaGroups.BaseName(pier, "a base")) && report.Contains("1 waiting"), "front: the side's players are told so", report);
       if (StavkaHqConstruction.ForFaction(engine).sites.IsEmpty()) Unproven("front: one stays for the next build", "no site for one");
       else Check(went.Count() < SQUADS, "front: one stays for the next build", Went());
-      foreach (StavkaHqSquad stays : ours)
-      {
-        if (Goes(stays, pier)) continue;
-        crew = stays;
-      }
-      if (!crew || Going(pier) < SQUADS - 1) { Finish("nobody waits forward"); return; }
-      foreach (StavkaHqSquad other : ours)
-      {
-        if (other == crew) continue;
-        if (!last) last = other;
-        else robbed = other;
-      }
+      if (Going(pier) != SQUADS - 1) { Finish("nobody waits forward"); return; }
       if (!Check(MakeTasks(hq), "the side has its two Seize tasks again")) { Finish("no tasks"); return; }
       Enter("task", now);
       return;
@@ -438,8 +428,15 @@ class StavkaHqForwardSmoke
     }
     if (phase == "again")
     {
-      if ((!Goes(last, pier) || !Goes(robbed, pier)) && waited < SET_OUT_SECONDS) return;
-      if (!Check(Goes(last, pier) && Goes(robbed, pier) && !crew.waypoint, "task: without them the same two set out again", Squads())) { Finish("not set up"); return; }
+      if (Going(pier) < SQUADS - 1 && waited < SET_OUT_SECONDS) return;
+      if (!Check(Going(pier) == SQUADS - 1 && Idle() == SQUADS, "task: without them two set out again", Squads())) { Finish("not set up"); return; }
+      // The one nearest to the truck now stays, not always the one from before.
+      foreach (StavkaHqSquad sent : ours)
+      {
+        if (!Goes(sent, pier)) crew = sent;
+        else if (!last) last = sent;
+        else robbed = sent;
+      }
       foreach (string over : taskIds)
       {
         string idle = executor.ActivityOf(over);
