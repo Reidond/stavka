@@ -281,7 +281,16 @@ export function SessionControls(props: {
   );
   const parsedBudget = positiveInteger(budget);
   const parsedMinutes = positiveInteger(minutes);
+  /**
+   * The controls have one line for what went wrong, and it is about the last
+   * thing the owner did: what an earlier action left there goes as one starts.
+   */
   const failure = revoke.error ?? setMode.error;
+  const act = (start: () => Promise<boolean>) => {
+    revoke.clear();
+    setMode.clear();
+    void start();
+  };
   const dialog = revokeDialog(summary.session_id, summary.faction, summary, props.now);
   const rules = rulesDialog(summary.session_id, summary.faction, summary, props.now);
   const blocked = llmBlocked(summary, props.now);
@@ -324,7 +333,7 @@ export function SessionControls(props: {
             focusableWhenDisabled={blocked !== null}
             loading={setMode.pending}
             title={blocked ?? undefined}
-            onClick={() => void setMode.run("llm")}
+            onClick={() => act(() => setMode.run("llm"))}
           >
             Switch to AI
           </Button>
@@ -336,14 +345,14 @@ export function SessionControls(props: {
             confirmLabel={rules.action}
             disabled={busy}
             pending={setMode.pending}
-            onConfirm={() => void setMode.run("rule")}
+            onConfirm={() => act(() => setMode.run("rule"))}
           />
         ) : (
           <Button
             size="sm"
             disabled={busy}
             loading={setMode.pending}
-            onClick={() => void setMode.run("rule")}
+            onClick={() => act(() => setMode.run("rule"))}
           >
             Switch to rules
           </Button>
@@ -356,7 +365,7 @@ export function SessionControls(props: {
             confirmLabel={dialog.action}
             disabled={busy}
             pending={revoke.pending}
-            onConfirm={() => void revoke.run(null)}
+            onConfirm={() => act(() => revoke.run(null))}
           />
         )}
       </div>
@@ -379,7 +388,7 @@ export function SessionControls(props: {
             disabled={parsedBudget === undefined || parsedMinutes === undefined}
             onClick={() => {
               if (parsedBudget !== undefined && parsedMinutes !== undefined) {
-                void grant.run({ budget: parsedBudget, minutes: parsedMinutes });
+                act(() => grant.run({ budget: parsedBudget, minutes: parsedMinutes }));
               }
             }}
           >

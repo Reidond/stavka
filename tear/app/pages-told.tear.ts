@@ -38,8 +38,11 @@ interface Case extends Visit {
   readonly reads?: string;
   /** The map shows the objective, which lies north-east of the squad. */
   readonly map?: true;
-  /** The one change it asks for, and some of its body; without it there is none. */
-  readonly sends?: { readonly route: string; readonly holds: Readonly<Record<string, unknown>> };
+  /** The changes it asks for, in turn, and some of the body of each; without it there are none. */
+  readonly sends?: ReadonlyArray<{
+    readonly route: string;
+    readonly holds: Readonly<Record<string, unknown>>;
+  }>;
 }
 
 const but = (route: string, change: unknown): Told => ({ route, answers: [{ but: change }] });
@@ -53,6 +56,12 @@ const UNREAD: ReadonlyArray<Told> = [
   refused(`GET ${O}/models/usage`),
   { route: `GET ${O}/host/status`, answers: [{ status: 503, code: "PODMAN_UNAVAILABLE" }] },
 ];
+
+/** A revoke that the Commander refuses, by another code than `refused` has. */
+const UNREVOKED: Told = {
+  route: `DELETE ${S.slice(4)}/grant`,
+  answers: [{ status: 404, code: "SESSION_NOT_FOUND" }],
+};
 
 const room = (
   change: unknown,
@@ -333,14 +342,47 @@ const CASES: Readonly<Record<string, Case>> = {
   "a grant on a seat with squads": seat(
     { summary: { hq_squads: true, grant: null, mode: "rule" } },
     ["Grant AI", "Grant AI and squads"],
-    { says: [], sends: { route: `PUT ${N.slice(4)}/grant`, holds: { hq_squads: true } } },
+    { says: [], sends: [{ route: `PUT ${N.slice(4)}/grant`, holds: { hq_squads: true } }] },
   ),
   "a switch that is refused": {
     path: WAR_ROOM,
     told: [refused(`PUT ${S.slice(4)}/mode`)],
     press: ["Switch to rules"],
     says: ["(UPSTREAM_UNAVAILABLE)"],
-    sends: { route: `PUT ${S.slice(4)}/mode`, holds: { mode: "rule" } },
+    sends: [{ route: `PUT ${S.slice(4)}/mode`, holds: { mode: "rule" } }],
+  },
+  "a switch that is refused after a revoke that was": {
+    path: WAR_ROOM,
+    told: [UNREVOKED, refused(`PUT ${S.slice(4)}/mode`)],
+    press: ["Revoke AI", "Revoke AI", "Switch to rules"],
+    says: ["(UPSTREAM_UNAVAILABLE)"],
+    never: ["(SESSION_NOT_FOUND)"],
+    sends: [
+      { route: `DELETE ${S.slice(4)}/grant`, holds: {} },
+      { route: `PUT ${S.slice(4)}/mode`, holds: { mode: "rule" } },
+    ],
+  },
+  "a revoke that is refused after a switch that was": {
+    path: WAR_ROOM,
+    told: [UNREVOKED, refused(`PUT ${S.slice(4)}/mode`)],
+    press: ["Switch to rules", "Revoke AI", "Revoke AI"],
+    says: ["(SESSION_NOT_FOUND)"],
+    never: ["(UPSTREAM_UNAVAILABLE)"],
+    sends: [
+      { route: `PUT ${S.slice(4)}/mode`, holds: { mode: "rule" } },
+      { route: `DELETE ${S.slice(4)}/grant`, holds: {} },
+    ],
+  },
+  "a grant after a revoke that was refused": {
+    path: WAR_ROOM,
+    told: [UNREVOKED],
+    press: ["Revoke AI", "Revoke AI", "Renew grant", "Grant"],
+    says: ["In controlAI"],
+    never: ["(SESSION_NOT_FOUND)"],
+    sends: [
+      { route: `DELETE ${S.slice(4)}/grant`, holds: {} },
+      { route: `PUT ${S.slice(4)}/grant`, holds: { request_budget: 500 } },
+    ],
   },
   "a debrief without the model": debrief(
     {},
@@ -429,7 +471,7 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["1 session did not stop", "stuck · OPFOR", "no answer within 5 s"],
     never: ["AI stopped in", "No AI was running"],
     offers: ["Try again"],
-    sends: { route: `DELETE ${O}/sessions/grants`, holds: {} },
+    sends: [{ route: `DELETE ${O}/sessions/grants`, holds: {} }],
   },
   "sessions, spend and host that cannot be read": {
     path: "/models",
@@ -628,7 +670,7 @@ export default test<number, { done: number[] }, { pages: typeof pages }>({
     const shown = raw as ReadonlyArray<Shown>;
     inGroup(w.state.done.at(-1) as number).forEach((name, at) => {
       const { says, never = [], offers = [], withholds = [] } = CASES[name] as Case;
-      const { map, reads: wanted, sends } = CASES[name] as Case;
+      const { map, reads: wanted, sends = [] } = CASES[name] as Case;
       const { look, markers, missing, reads, writes } = shown[at] as Shown;
       const text = look.dialog?.text ?? look.text;
       expect(
@@ -641,19 +683,18 @@ export default test<number, { done: number[] }, { pages: typeof pages }>({
         },
         "page-says-what-it-was-told",
       ).toEqual({ name, missing: [], unread: null, unsaid: [], said: [] });
-      const asked = Object.keys(sends?.holds ?? {});
       expect(
         {
           name,
-          sent: writes.map(({ route, body }) => ({
+          sent: writes.map(({ route, body }, nth) => ({
             route,
             holds: Object.fromEntries(
-              Object.entries(body ?? {}).filter(([key]) => asked.includes(key)),
+              Object.entries(body ?? {}).filter(([key]) => key in (sends[nth]?.holds ?? {})),
             ),
           })),
         },
         "asks-first",
-      ).toEqual({ name, sent: sends === undefined ? [] : [sends] });
+      ).toEqual({ name, sent: [...sends] });
       const usable = (wanted: string): boolean =>
         look.controls.some((control) => control === wanted || control.startsWith(`${wanted} `));
       expect(
