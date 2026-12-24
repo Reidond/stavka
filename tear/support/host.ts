@@ -79,6 +79,9 @@ export interface Trial {
   /** What the last settle ended on; `null` once something was sent since. */
   settled: Rest | null;
   readonly openedAt: number;
+  /** The trial's seed, and how many rounds of calls it has sent (`sendAll`). */
+  readonly seed: bigint;
+  rounds: number;
   /** Whether a look opens every match of the session (`Snap.matches`). */
   readonly opensMatches: boolean;
   /** Whether a look reads what the general's tier has spent (`Snap.spentUsd`). */
@@ -164,11 +167,20 @@ const brokenBy = (trial: Trial, call: Call): Broken[] => {
   ];
 };
 
-/** The requests go out together, and what they say is broken is so until all are answered. */
+/**
+ * The requests go out together, and what they say is broken is so until all are answered. The
+ * first to leave is nearly always the first to arrive, so in about every second round the last
+ * one leaves first: the seed says in which, and a replay does the same.
+ */
 const sendAll = async (trial: Trial, calls: ReadonlyArray<Call>): Promise<HttpReply[]> => {
   const broken = calls.flatMap((call) => brokenBy(trial, call));
   if (broken.length > 0) await trial.stack.broken(broken);
-  const replies = await Promise.all(calls.map((call) => send(trial, call)));
+  const order = [...calls.keys()];
+  if (((trial.seed >> BigInt(trial.rounds % 64)) & 1n) === 1n) order.reverse();
+  trial.rounds += 1;
+  const sent: Promise<HttpReply>[] = [];
+  for (const at of order) sent[at] = send(trial, calls[at]!);
+  const replies = await Promise.all(sent);
   if (broken.length > 0) await trial.stack.broken([]);
   return replies;
 };
@@ -370,6 +382,8 @@ export const stavkaHost = (
         factions,
         settled: null,
         openedAt: stack.now(),
+        seed: ctx.seed,
+        rounds: 0,
         opensMatches: matches,
         readsSpend: spend,
         scripted: [],
