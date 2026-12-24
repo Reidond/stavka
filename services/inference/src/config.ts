@@ -127,7 +127,7 @@ const config = Config.all({
   ).pipe(Config.withDefault("prompt")),
   decideMaxOutputTokens: Config.Int("DECIDE_MAX_OUTPUT_TOKENS").pipe(Config.withDefault(8192)),
   decideEffort: Config.Literals(EFFORTS, "DECIDE_EFFORT").pipe(Config.withDefault("medium")),
-  promptCache: Config.Literals(PROMPT_CACHES, "PROMPT_CACHE").pipe(Config.withDefault("off")),
+  promptCache: Config.Literals(PROMPT_CACHES, "PROMPT_CACHE").pipe(Config.withDefault("1h")),
   classifyThinking: Config.Literals(["disabled", "model"], "CLASSIFY_THINKING").pipe(
     Config.withDefault("disabled"),
   ),

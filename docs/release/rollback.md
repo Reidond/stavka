@@ -48,6 +48,21 @@ so.
   reason roll the addon back past #332 behind this Commander only on a server
   without players.
 
+## After you deploy
+
+- **Probe the general's model, then look once whether its instructions are
+  read from the prompt cache.** With the general on
+  `anthropic/claude-opus-5.6`, `pnpm stavka models probe commander` sends the
+  cache marker: `ok` means it is accepted. `failed` with a text about the
+  request means it is refused and every decision of a general would fail: make
+  the inference version before it live again ([AGENTS.md](../../AGENTS.md),
+  "Production deployment"), or set `PROMPT_CACHE` to `"off"` in
+  `services/inference/wrangler.jsonc` and deploy. After a seat's second
+  decision, open that call in AI Gateway's log of gateway `default`:
+  `usage.cache_read_input_tokens` in its response is above zero
+  ([services/inference/README.md](../../services/inference/README.md), "Prompt
+  cache").
+
 ## Before you roll back
 
 - **Roll the app back only between matches while the game server runs a newer

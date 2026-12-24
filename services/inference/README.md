@@ -46,7 +46,7 @@ calls are I/O, so requests overlap inside it.
 | `ANTHROPIC_STRUCTURED_OUTPUT` | `prompt`            | `output_config` also sends Anthropic's `output_config.format`                                   |
 | `DECIDE_MAX_OUTPUT_TOKENS`    | `8192`              | `max_tokens` of a decision, the model's thinking included                                       |
 | `DECIDE_EFFORT`               | `medium`            | `output_config.effort` of a decision: `low`, `medium`, `high`, `xhigh` or `max`                 |
-| `PROMPT_CACHE`                | `off`               | `5m` or `1h`: the general's instructions are marked for Anthropic's prompt cache                |
+| `PROMPT_CACHE`                | `1h`                | `5m` or `1h`: the general's instructions are marked for Anthropic's prompt cache; `off`: not    |
 | `CLASSIFY_THINKING`           | `disabled`          | Classify on Haiku: `disabled` sends `thinking: disabled`, `model` lets it think                 |
 | `IDEMPOTENCY_RETENTION_HOURS` | `24`                | How long a stored result answers a repeat                                                       |
 | `PROPOSED_TIERS`              | see `src/config.ts` | JSON `TierSettings` shown before the owner saves a mapping                                      |
@@ -227,7 +227,7 @@ every `classify` and `decide` answers `failed`.
   behind another gateway code, and is `limited` with `reason: "usage"`. Its
   `rate_limit_error` (429) and `authentication_error` (401) are recognised the
   same way, as `limited` with `reason: "rate_limit"` and as `unauthenticated`.
-- **Prompt cache.** Off by default. With `PROMPT_CACHE` set to `5m` or `1h`, a
+- **Prompt cache.** On, for an hour. With `PROMPT_CACHE` set to `5m` or `1h`, a
   decision on `stavka/commander` sends its system prompt (the instructions,
   the reply rule and the schema) as one text block with
   `cache_control: {"type": "ephemeral", "ttl": …}`, the shape Cloudflare's
@@ -245,6 +245,22 @@ every `classify` and `decide` answers `failed`.
   `cache_write_1h` by the lifetime set here, per million tokens in
   `MODEL_PRICES`; a price that is not listed is the input price. For Opus 5.6
   that is $0.20 read, $5 and $8 written, against $4 input.
+  Measured 2026-12-24 over Cloudflare's REST route (`cf ai run`), three calls
+  with a seat's system prompt: the first wrote 1,448 tokens for an hour, the
+  second, about another situation, and the third, more than six minutes
+  later, each read 1,448 from the cache and paid 424 as plain input.
+  If the binding, the gateway or the provider refused the marker, every
+  marked decision would be `failed` with what was said, uncharged, and it is
+  not sent again without the marker. The Commander then plays that cycle of
+  a squad session by the rules and after three such results in a row leaves
+  the session to them (`degraded`), asking the general again after two
+  minutes and then at doubling intervals up to fifteen; a native seat
+  creates nothing meanwhile. The owner sees the failed decisions and
+  `degraded` on the session's pages and the provider as failed on the Models
+  page. The probe of a model with a `cache_read` price carries the same
+  marker, so it shows a refusal before a match does: `failed`, with the
+  text. `PROMPT_CACHE` set to `off` and a deployment of this service end the
+  marking, and so does making the version before it live again.
 - **Refusals by place.** Two failures get a plain message and an optional
   `failure` field on the result and the probe; the status stays `failed`, so
   callers do not change. `region_refused`: the provider does not serve the
@@ -443,11 +459,14 @@ still assumptions:
 - `output_config.format` is not documented for Anthropic models on this path;
   the default therefore asks for JSON in the system prompt.
 - That the binding passes `system` as text blocks with `cache_control`
-  through, and that a second call reports `cache_read_input_tokens`.
-  Cloudflare's schemas of `anthropic/claude-opus-5.6` list both (read
-  2026-12-23) and its AI Gateway page says the markers are sent as written,
-  without naming the binding. `PROMPT_CACHE` is therefore `off` until two
-  calls have shown it. A probe does not: its prompt is below the minimum.
+  through, and that a second call made through it reports
+  `cache_read_input_tokens`. The REST route does both (measured 2026-12-24,
+  "Prompt cache" above). Cloudflare's schemas of `anthropic/claude-opus-5.6`
+  list both (read 2026-12-23) and its AI Gateway page says the markers are
+  sent as written, without naming the binding. The binding is shown by the
+  first live match: the second decision of a seat reports
+  `cache_read_input_tokens` above zero in AI Gateway's log. A probe does
+  not show it: its prompt is below the minimum.
 - Whether Jev needs anything beyond Unified Billing, and its rate limits.
 - Whether the gateway uses the stored Anthropic key or falls back to Unified
   Billing. Turn on the gateway's "Require provider credentials" setting so a
