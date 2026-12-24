@@ -1510,15 +1510,16 @@ class StavkaGroups
 
   // A stray goes when nobody sees it, also after the bridge is over
   // (StavkaRuntime.Update). A player who recruits him first has him, or a Game
-  // Master who puts him into a group.
+  // Master who puts him into a group, until he is without a group again.
   void Strays()
   {
     for (int i = strays.Count() - 1; i >= 0; i--)
     {
       IEntity soldier = strays[i];
       AIAgent agent = AgentOf(soldier);
-      if (soldier && Alive(soldier) && !(agent && agent.GetParentGroup()))
+      if (soldier && Alive(soldier))
       {
+        if (agent && agent.GetParentGroup()) continue;
         array<IEntity> alone = {soldier};
         if (PlayerSees(alone)) continue;
         SCR_EntityHelper.DeleteEntityAndChildren(soldier);

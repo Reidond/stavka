@@ -133,7 +133,8 @@ four stand 90 m apart, on open dry ground. The run checks:
   squad joins once that is over. Nor does a squad in deep water join one on the
   shore.
 - One joiner is held where he is: after three minutes he leaves the squad, with
-  no loss reported, stands there while the player is near and goes afterwards.
+  no loss reported, and stands there while the player is near. A player recruits
+  him and lets him go again: he goes once no player is near.
 - One is unconscious for that long and one is held where he is under fire: both
   stay in their squads. The first wakes and walks there. The other leaves the
   squad a minute after the fire ends. Then the bridge stops: he too stands there

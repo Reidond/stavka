@@ -300,7 +300,8 @@ with `cannot_despawn_now`, and the squad stays as it is, with its order.
 A soldier who has not arrived after 180 s and has come to a stop (less than 15 m
 from where he set out, or in any further minute) leaves the squad, so that it is
 not stretched for good: it no longer counts him, no loss is reported, and he is
-removed once no player is within 300 m of him, also after the bridge is over.
+removed once no player is within 300 m of him, also after the bridge is over. A
+player who recruits him first has him until he lets him go.
 One who is unconscious or under fire stays in the squad, and has a minute from
 when that ends (`StavkaGroups.Pinned`).
 

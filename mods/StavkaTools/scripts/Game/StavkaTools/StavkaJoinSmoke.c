@@ -59,6 +59,8 @@ class StavkaJoinSmoke
   AIWaypoint post;
   SCR_AIGroup emptied;
   IEntity stuck;
+  // The group of the player who recruits him and lets him go.
+  SCR_AIGroup recruiters;
   vector stuckAt;
   // Who joined unconscious, and who joined under fire and stays where he is.
   IEntity knocked;
@@ -639,6 +641,14 @@ class StavkaJoinSmoke
     Check(Losses().IsEmpty(), "and is not reported as a loss", Losses());
     Check(Unconscious(knocked) && In("cap-other", knocked) && Squad("cap-other").state.current == 6, "one who is unconscious that long stays in the squad", Squad("cap-other").state.current.ToString() + " soldiers");
     Check(StavkaGroups.Pinned(pinned) && In("full-other", pinned) && Squad("full-other").state.current == 6, "one who is under fire that long stays in the squad", Squad("full-other").state.current.ToString() + " soldiers");
+    SCR_GroupsManagerComponent manager = SCR_GroupsManagerComponent.GetInstance();
+    if (manager) recruiters = manager.CreateNewPlayableGroup(other.entity.GetFaction());
+    if (recruiters && recruiters.GetSlave())
+    {
+      recruiters.AddPlayer(STAND_IN_PLAYER);
+      recruiters.GetSlave().AddAgentFromControlledEntity(stuck);
+    }
+    else { recruiters = null; Unproven("a stray whom a player recruited and let go again goes too", "no group of players here"); }
     Go(9, 4);
   }
 
@@ -649,6 +659,15 @@ class StavkaJoinSmoke
 
   void Gone(float now)
   {
+    if (recruiters)
+    {
+      Check(stuck && StavkaGroups.AgentOf(stuck).GetParentGroup() == recruiters.GetSlave(), "a player recruits him: he is that player's");
+      recruiters.GetSlave().RemoveAgentFromControlledEntity(stuck);
+      recruiters.RemovePlayer(STAND_IN_PLAYER);
+      recruiters = null;
+      nextAt = now + 2;
+      return;
+    }
     if (StavkaGroups.s_StavkaPretendBody)
     {
       Check(stuck != null, "he is still there while the player is");
@@ -656,7 +675,7 @@ class StavkaJoinSmoke
       nextAt = now + 2;
       return;
     }
-    Check(!stuck && bridge.registry.strays.IsEmpty(), "he goes when no player is near");
+    Check(!stuck && bridge.registry.strays.IsEmpty(), "let go again, he goes when no player is near");
     Check(longestFrame <= 30, "choosing the squad to join takes no long frame", longestFrame.ToString() + " ms at most");
     Go(10, 0.1);
   }
