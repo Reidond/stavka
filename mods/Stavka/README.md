@@ -1253,7 +1253,9 @@ file is the disclosed adaptation, and the only one:
    found no way to for the truck, nor one the truck source says no truck can
    get to (`StavkaHqTruckSource.Way`, "Logistics" below); a site still being
    judged is listed once it is. Where a point has no road near, the next one is
-   tried, and it is offered only when no other site is left. At most 4, at least 450 m apart. An option id names one
+   tried, and it is offered only when no other site is left. Where the truck's
+   way leads over mines of the map (`StavkaHqTruckSource.Mined`), the next one is
+   tried too, but that point is not offered at all while they lie there. At most 4, at least 450 m apart. An option id names one
    position, label and target for the whole match. Options are listed only
    while no Stavka Establish task lives, outside a back-off, and while the
    truck source says a stock starter engineer truck and a worker can serve it.
@@ -1647,7 +1649,32 @@ one site at a time, one a second at most. The verdict is logged: `a truck can ge
 road near to tell if a truck can get to` `the site at grid <grid>: <n> of <m>
 parking cells on the vehicle navmesh join a road ...`.
 
-The same reading says where on the ring the truck may park. The spot 20 m from
+**Mines on the way.** Everon has live anti-tank mines across the road at six
+places, two of them on main roads, and the driver AI drives into them. At one of
+the game's starts for the US the first site lay behind such a row: seven of nine
+trucks were lost on it, and a side has only one. So `Mined()` tells
+beforehand whether the way of the whole trip leads over a mine: from the base
+the truck stands at to the one it loads at, if its box is short, and on to the
+site (`StavkaHqRoads.c`). The game plans a drive only for a vehicle that has its
+order, so all roads of the map are read once per match, 2 ms a frame, each road's
+ends are joined to the roads within 6 m, and the shortest way over them counts;
+to a place off the roads it leaves them at the point nearest to it. The driver's
+own way can differ from that one.
+
+Such a site is not offered, not even when no other is left. The side then has no
+site, but it still has its truck, for the sites that the next point it takes
+opens. Offered as the last one, it would most likely cost the truck, and every
+later base with it. Only a mine the map itself brought counts, and only while it
+is live: one that went off or was disarmed no longer does, and the site is
+offered again. A mine that anybody laid in the match never counts, whoever laid
+it, so a side cannot learn of it here. The game tells the two apart:
+`IEntity.IsLoaded` is true for what came from the map's file and false for what
+was spawned later, and a mine that a minefield spawned goes by that minefield.
+A map without such mines changes nothing. Logged once per site: `the truck's way to the site at grid <grid> toward
+<name> leads over a mine of the map at <pos>: not offered while it lies there`.
+
+**Where it parks.** The reading of the trucks' navmesh around the site also says
+where on the ring the truck may park. The spot 20 m from
 the point on the truck's own side can lie on a ledge although the rest of the
 ring joins a road: every drive to one such site ended `UNREACHABLE`, at the
 foot of the ledge or hundreds of metres before it. The truck then makes for
@@ -1712,7 +1739,8 @@ place for 45 s therefore gets a Move to a point 15 m behind it (11 m, or up to
 30 degrees to a side, where a navmesh ray is clear), which the driver reverses
 to, and then the same drive order again. From the second try on it drives to a
 road in between (the nearest road point at least 20 m off, 40 and 60 m on
-later tries), since its own way to the goal may lead back into the same place.
+later tries, and none with a live mine of the map within 4 m of the straight line
+to it), since its own way to the goal may lead back into the same place.
 These are the game's Move waypoints; but for the turn above nothing else moves
 the truck. Six tries, 12 s apart at least, within 10 minutes from the first,
 counted afresh once it is 60 m clear; then the delivery ends `stuck`. For the

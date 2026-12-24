@@ -513,8 +513,8 @@ class StavkaHqTruckJam
   }
 
   // The nearest point of a road at least ROAD_METRES from the truck, twice
-  // and three times that on later tries. False on the first try, or with no
-  // such road.
+  // and three times that on later tries, and none behind mines of the map.
+  // False on the first try, or with no such road.
   bool Road(notnull IEntity truck, out vector best)
   {
     if (tries < 2) return false;
@@ -523,6 +523,8 @@ class StavkaHqTruckJam
     vector from = truck.GetOrigin();
     float least = ROAD_METRES * Math.Floor(tries / 2);
     float nearest = ROAD_REACH;
+    array<vector> mines = {};
+    StavkaHqRoads.MinesNear(from, ROAD_REACH, mines);
     array<BaseRoad> roads = {};
     aiWorld.GetRoadNetworkManager().GetRoadsInAABB(from - Vector(ROAD_REACH, 50, ROAD_REACH), from + Vector(ROAD_REACH, 50, ROAD_REACH), roads);
     foreach (BaseRoad road : roads)
@@ -533,7 +535,7 @@ class StavkaHqTruckJam
       foreach (vector point : line)
       {
         float metres = vector.DistanceXZ(point, from);
-        if (metres < least || metres >= nearest) continue;
+        if (metres < least || metres >= nearest || StavkaHqRoads.Crosses(mines, from, point)) continue;
         nearest = metres;
         best = point;
       }

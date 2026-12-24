@@ -64,6 +64,13 @@ class StavkaHqTruckSource
     return 1;
   }
 
+  // Does the whole trip there, loading on the way, lead over a live mine that
+  // the map brought? -1 not known yet, 0 no or nothing known, 1 yes, and where.
+  int Mined(string faction, vector placePos, int supplies, out vector where)
+  {
+    return 0;
+  }
+
   // Start delivering for the game's Establish task `taskId`.
   void Want(string faction, string taskId, vector sitePos, vector placePos, int supplies)
   {
@@ -113,6 +120,8 @@ class StavkaHqSite
   vector order;
   // From the own base it was computed from.
   float link;
+  // A mine of the map lies on the truck's way there: not listed while it does.
+  bool mined;
   string targetId;
   string targetName;
   float targetDistance;
@@ -803,6 +812,8 @@ class StavkaHqConstruction
           StavkaHqSite site = known.Get(id);
           if (site)
           {
+            if (site.mined) site.mined = Mined(site) > 0;
+            if (site.mined) continue;
             if (!OrderRefusal(site.order).IsEmpty() || !SiteRefusal(site.position).IsEmpty() || NoWay(site.position) || Obstructed(site.position)) continue;
             if (noRoad.Contains(id))
             {
@@ -854,7 +865,9 @@ class StavkaHqConstruction
     // listed. A site no truck can get to from a road is barred, and one with no
     // road near steps back (the next refresh tries the next point); one the
     // truck source is still judging keeps its place and is not listed yet. One
-    // with no road near is listed only when there is no other.
+    // with no road near is listed only when there is no other, and one the truck
+    // would drive over a mine to not even then: a side without a site still has
+    // its truck when the next point it takes opens new ones.
     int judging;
     array<ref StavkaHqSite> roadless = {};
     while (!found.IsEmpty() && sites.Count() + judging < MAX_OPTIONS)
@@ -875,7 +888,12 @@ class StavkaHqConstruction
       if (near) continue;
       int way = 1;
       if (s_Source) way = s_Source.Way(faction, chosen.position);
+      int mined = 0;
+      if (way > 0) mined = Mined(chosen);
+      if (mined < 0) way = 0;
+      chosen.mined = mined > 0;
       if (way < 0) barred.Set(chosen.id, true);
+      else if (chosen.mined) judging++;
       else if (way == 0) judging++;
       else if (way == 2 && !noRoad.Contains(chosen.id))
       {
@@ -892,6 +910,16 @@ class StavkaHqConstruction
       foreach (StavkaHqSite other : sites) if (vector.DistanceXZ(other.position, remote.position) < 450) beside = true;
       if (!beside && sites.Count() < MAX_OPTIONS) sites.Insert(remote);
     }
+  }
+
+  // -1 not known yet, 0 no or nothing known, 1 yes.
+  int Mined(StavkaHqSite site)
+  {
+    if (!s_Source) return 0;
+    vector where;
+    int mined = s_Source.Mined(faction, site.position, Cost(HqPrefab(), EEditableEntityBudget.CAMPAIGN), where);
+    if (mined > 0 && !site.mined) Print(string.Format("[Stavka] build %1: the truck's way to the site at grid %2 toward %3 leads over a mine of the map at %4: not offered while it lies there.", faction, SCR_MapEntity.GetGridLabel(site.position), site.targetName, where), LogLevel.NORMAL);
+    return mined;
   }
 
   // Beside a point the game found no way to.
