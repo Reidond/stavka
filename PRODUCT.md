@@ -546,7 +546,9 @@ that pulls back would find every defended base empty. The rule commander:
 - attacks an objective only with squads ordered in together that count at least
   twice its known defenders (`ASSAULT_RATIO`), and takes one with fewer than
   four known to have four (`UNSEEN_DEFENDERS`): two sound squads go together,
-  and one alone waits for another. A free squad joins an assault that is still
+  and one alone waits for another. An assault that is under way takes more
+  squads as long as all of them together at least match the known defenders
+  (`HOLD_RATIO`). A free squad joins an assault that is still
   short of soldiers before it starts another. Until there are enough they gather
   at the held objective nearest the target. Only the known defenders count for a squad
   that can reach no such objective, and for one that gets no company soon: no
