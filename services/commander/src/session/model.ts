@@ -148,6 +148,17 @@ export const newGroupMemory = (): GroupMemory => ({
 
 export const Note = Schema.Struct({ at_ms: Nat, text: Schema.String });
 
+export const World = Schema.Struct({
+  mission: Schema.NullOr(MissionState),
+  resources: Schema.NullOr(Resources),
+  groups: Schema.Array(GroupState),
+  objectives: Schema.Array(ObjectiveState),
+  contacts: Schema.Array(KnownEnemy),
+  /** The latest `hq` of an `hq_mode` epoch. */
+  hq: Schema.optionalKey(HqState),
+});
+export type World = typeof World.Type;
+
 /** Working memory that is not in a snapshot. */
 export const Tactical = Schema.Struct({
   groups: Schema.Record(Schema.String, GroupMemory),
@@ -225,6 +236,14 @@ export const Tactical = Schema.Struct({
       most: Schema.Struct({ bases: Nat, elapsed_seconds: Nat }),
     }),
   ),
+  /**
+   * The world, without its contacts, and the time of the last tick when the
+   * mission first ended in this epoch. The game may go on reporting after the
+   * owner's "End mission" or its own end; a debrief, also one written later,
+   * is of the match as it ended (`matchOf`). Absent until the end and in a
+   * session that ended before the key.
+   */
+  at_end: Schema.optionalKey(Schema.Struct({ world: World, last_tick_at_ms: NullableNumber })),
 });
 export type Tactical = typeof Tactical.Type;
 
@@ -394,17 +413,6 @@ export const Forgotten = Schema.Struct({
 });
 export type Forgotten = typeof Forgotten.Type;
 
-export const World = Schema.Struct({
-  mission: Schema.NullOr(MissionState),
-  resources: Schema.NullOr(Resources),
-  groups: Schema.Array(GroupState),
-  objectives: Schema.Array(ObjectiveState),
-  contacts: Schema.Array(KnownEnemy),
-  /** The latest `hq` of an `hq_mode` epoch. */
-  hq: Schema.optionalKey(HqState),
-});
-export type World = typeof World.Type;
-
 export const emptyWorld: World = {
   mission: null,
   resources: null,
@@ -439,8 +447,14 @@ export const KeptMatch = Schema.Struct({
       hq_mode: Meta.fields.hq_mode,
       /** The match's decisions are below this one. */
       next_decision: Meta.fields.next_decision,
-      /** The last one, without the contacts: no debrief reads them. */
+      /** The one of the mission's first end, or the last one; without the contacts: no debrief reads them. */
       world: World,
+      /**
+       * The last tick before the mission's first end, when the game went on
+       * reporting after it: `world` is of that moment, and a debrief counts
+       * its clock from there, not from the match's own last tick.
+       */
+      last_tick_at_ms: Schema.optionalKey(NullableNumber),
       /** The addon said how native tasks ended (`Tactical.ended_tasks`). */
       ends_reported: Schema.Boolean,
       /**
@@ -472,7 +486,11 @@ export const DebriefDoc = Schema.Struct({
   model_error: Schema.optionalKey(Schema.String),
   /** The limit inference answered with, when that is why the model did not write it. */
   model_limit: Schema.optionalKey(DebriefModelLimit),
-  /** The owner's one authorization to have the model write a model-less debrief again. */
+  /**
+   * The owner's one authorization to have the model write a model-less debrief
+   * again. Taken away again when no model answered that call: a limit did, or
+   * inference refused it before any provider, or it was lost with the object.
+   */
   rewrite: Schema.optionalKey(Schema.Struct({ requested_by: Schema.String, at_ms: Nat })),
 });
 export type DebriefDoc = typeof DebriefDoc.Type;

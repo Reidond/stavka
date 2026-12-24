@@ -163,7 +163,9 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   `null`. At `spend_cap`, the daily spend cap of `stavka/heavy`, no model was
   asked. `Debrief.rewritable` is true for a match that is over
   when no model wrote its debrief and the owner has not asked for it yet, also
-  for an earlier match that is `unavailable`. All four keys are optional on the
+  for an earlier match that is `unavailable`, and for an interim debrief a
+  model wrote when the game reported again after it was started (`model` is
+  then set and `rewritable` true). All four keys are optional on the
   wire. While the model writes, `markdown` is the text without a model: it is
   what stays if the model fails.
 - **`getDebrief` answers the last debrief there is.** The game starts the next
@@ -177,7 +179,10 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   the Access identity the app verified. It needs no grant and is charged to
   none; it answers the `Debrief` as it now stands (`writing`, with the text
   without a model, which an earlier match that had none gets here) and a 400 when there is nothing to
-  rewrite. A call inference refused before any provider may be asked again;
+  rewrite. A call that no model answered may be asked again: one inference
+  refused before any provider (the spend cap, no saved model, no price, a
+  call it did not send in time: `failure: "not_started"`), one a provider's
+  limit answered (`limited`), and one lost in a restart of the Commander;
   at the spend cap it is refused the same way until a higher cap is saved or
   the cap's day ends, and the debrief it leaves has `model_limit` again.
 - **`SessionDetail.decisions` is bounded per decider** (`DECISION_LIST_LIMITS`:

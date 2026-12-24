@@ -761,7 +761,18 @@ decision, 2026-12-23.* What was decided:
 debrief describes. A grant the owner revoked, or one whose budget is spent,
 gives no model; an interim debrief still needs a live grant. A debrief written
 without a model says why, and the owner may have the model rewrite it once: that
-click authorizes one heavy call outside any grant. *Away decision, 2026-12-10.*
+click authorizes one heavy call outside any grant. A call that no model
+answered does not use that one rewrite up, and the offer stays: one that
+inference refused before any provider (the tier's daily spend cap, a tier
+without a saved model or a price, a call its timer did not send in time, which
+is not charged to a grant either), one that the provider's own limit answered
+(its rate limit, an account without balance), and one that was lost because the
+Commander restarted while the model wrote, as in a deployment. Each new try is
+a new click of the owner. Anything else uses it up: a debrief, an answer that
+is none, a provider that fails, a rejected key, a call that ran out of time.
+A debrief is of the match as it ended: the map, the squads and the clock are
+those of the mission's first end, also in a rewrite asked for after the game
+went on reporting. *Away decision, 2026-12-10.*
 Before it, a debrief due after the expiry was written without a model and could
 not be replaced for the epoch. A debrief the daily spend cap of `stavka/heavy`
 refused says beside that offer that the rewrite is refused the same way, and
@@ -873,6 +884,10 @@ built:** a squad session (Arland) is not asked for the result, so it gets none.
   interim debrief it has, or none, when the next one starts. No model is asked
   then. The owner can have the model write the debrief of any match that is over
   and has no model's words: one call, once for each match, outside any grant.
+  An interim debrief that a model wrote counts as none when the game reported
+  again after it was started: the match went on, so the owner can have the
+  whole match written once. If that call fails, the log of the whole match
+  stays in place of the interim text.
 - A match takes about 12 KB, and 50 KB with 128 squads; at most 1000 are kept.
   A start of the game with no tick and no result is not kept, also under a
   grant. The log and the result of the current match hold nothing of the others.

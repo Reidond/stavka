@@ -70,6 +70,7 @@ import {
   playerHeldCount,
   playerHold,
   playersLine,
+  REWRITE_INTERIM_TEXT,
   REWRITE_TEXT,
   rewriteAtCapText,
   squadControl,
@@ -462,7 +463,8 @@ function DebriefBar(props: {
     props.onRewritten,
   );
   const cause = debriefCauseText(debrief, props.match !== undefined);
-  const rewritable = epoch !== undefined && model === null && debrief.rewritable === true;
+  // The Commander's own word: also for an interim text of a model that the match outlived.
+  const rewritable = epoch !== undefined && debrief.rewritable === true;
   // Read again as time passes: what it says ends when the cap's day does.
   const atCap = rewriteAtCapText(debrief, useNow(10_000));
   const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export${epoch === undefined ? "" : `?mission_epoch=${epoch}`}`;
@@ -476,7 +478,9 @@ function DebriefBar(props: {
           {cause === null ? "" : `. ${cause}`}
           {rewritable ? (
             <span className="mt-1 block">
-              {none ? "" : "The model can rewrite it. "}
+              {none
+                ? ""
+                : `${model === null ? "" : `${REWRITE_INTERIM_TEXT} `}The model can rewrite it. `}
               {REWRITE_TEXT}
               {atCap === null ? "" : ` ${atCap}`}
             </span>

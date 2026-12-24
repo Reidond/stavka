@@ -18,7 +18,8 @@ so.
   - The restart ends a model call that is open. It is charged at the most it can
     cost and made again at once.
   - A debrief being written is replaced by the one from the rules three minutes
-    later. The owner can have it written again.
+    later. The owner can have it written again, also when it was their one
+    rewrite: a rewrite lost this way is not used up.
   - Ticks go on. The addon sends a tick that got no answer again after 2 s and
     gets the stored answer.
 - **Do not deploy while a debrief is being written**, also with nobody playing.

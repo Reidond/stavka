@@ -1,7 +1,9 @@
 // Pass 1. The owner's one rewrite of a debrief (`PRODUCT.md` section 5.3, "The
 // debrief and the grant") is one that a provider got: one that inference
 // refused before calling any, here because the debrief tier's daily cap is
-// reached, may be asked for again once the owner has raised the cap.
+// reached, may be asked for again once the owner has raised the cap. Here a
+// provider answers with a debrief or fails; its limits and a lost call are in
+// `rewrite-comes-back`.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";

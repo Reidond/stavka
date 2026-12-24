@@ -64,12 +64,15 @@ export type Call =
    * Lets wall-clock time pass (a grant's expiry) and the Commander's alarms run: nothing is sent.
    * `provider` first scripts what the provider answers the trial's next model calls
    * (`ai-script.mjs`), for a tier whose deadline is shorter than a step: a sergeant's call is
-   * cancelled after 2 s.
+   * cancelled after 2 s. `lateAlarmsMs`: from now the platform runs the inference service's alarms
+   * that much late, as Cloudflare says its own can be (`stack-process.mjs`, "Alarm"): a call the
+   * Commander makes meanwhile waits for one and is not sent.
    */
   | {
       readonly as: "wait";
       readonly ms: number;
       readonly provider?: ReadonlyArray<ScriptEntry>;
+      readonly lateAlarmsMs?: number;
     };
 
 export interface Trial {
@@ -211,7 +214,15 @@ const request = async (trial: Trial, call: Call): Promise<HttpReply> => {
         : trial.stack.scriptModelCalls(call.provider).then((ids) => {
             trial.scripted.push(...ids);
           });
-    return scripted.then(() => sleep(call.ms)).then(() => ({ status: 0, body: null }));
+    const held =
+      call.lateAlarmsMs === undefined
+        ? Promise.resolve()
+        : trial.stack
+            .inference("GET", "/v1/tiers", undefined, undefined, call.lateAlarmsMs)
+            .then(() => undefined);
+    return Promise.all([scripted, held])
+      .then(() => sleep(call.ms))
+      .then(() => ({ status: 0, body: null }));
   }
   const auth = {
     ...(call.identity === undefined ? {} : { identity: call.identity }),
