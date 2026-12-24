@@ -88,15 +88,10 @@ export function DoctorPanel(props: { readonly now: number }) {
                   <tbody>
                     {report.containers.map((container) => (
                       <tr key={container.name}>
-                        {/* The cell takes what State and Created leave, and cuts what does not fit. */}
+                        {/* The cell takes what State and Created leave; a long name goes on to the next line, whole. */}
                         <td className="w-full max-w-0 font-mono">
-                          <span className="block truncate text-fg" title={container.name}>
-                            {container.name}
-                          </span>
-                          <span
-                            className="block truncate text-xs text-fg-subtle"
-                            title={container.image}
-                          >
+                          <span className="block wrap-anywhere text-fg">{container.name}</span>
+                          <span className="block text-xs wrap-anywhere text-fg-subtle">
                             {container.image}
                           </span>
                         </td>
