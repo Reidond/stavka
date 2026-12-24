@@ -414,6 +414,8 @@ class StavkaHqConstruction
   bool placementDisabled;
   string disabledWhy;
   ref array<ref StavkaHqSite> sites = {};
+  // How many sites a mine held back at the last refresh.
+  int minedSites;
   ref array<ref StavkaHqBuild> builds = {};
   ref map<string, bool> barred = new map<string, bool>();
   // Sites with no road near to tell if a truck can get there.
@@ -792,6 +794,9 @@ class StavkaHqConstruction
     array<SCR_CampaignMilitaryBaseComponent> all = {};
     campaign.GetBaseManager().GetBases(all);
     array<ref StavkaHqSite> found = {};
+    // Not all of them in one frame.
+    int ask = 1 + minedSites / MINED_SECONDS;
+    minedSites = 0;
     foreach (SCR_CampaignMilitaryBaseComponent target : all)
     {
       if (!target || !target.IsInitialized() || !target.IsControlPoint()) continue;
@@ -817,8 +822,16 @@ class StavkaHqConstruction
           StavkaHqSite site = known.Get(id);
           if (site)
           {
-            if (site.mined && StavkaHqSquads.Now() - site.minedAt >= MINED_SECONDS) site.mined = Mined(site) > 0;
-            if (site.mined) continue;
+            if (site.mined && ask > 0 && StavkaHqSquads.Now() - site.minedAt >= MINED_SECONDS)
+            {
+              ask--;
+              site.mined = Mined(site) > 0;
+            }
+            if (site.mined)
+            {
+              minedSites++;
+              continue;
+            }
             if (!OrderRefusal(site.order).IsEmpty() || !SiteRefusal(site.position).IsEmpty() || NoWay(site.position) || Obstructed(site.position)) continue;
             if (noRoad.Contains(id))
             {

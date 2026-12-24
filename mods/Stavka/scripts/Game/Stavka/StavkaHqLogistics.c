@@ -660,7 +660,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   // The truck stands, or will be sold, beside a base of its side and drives by
   // the roads from there: to the base it loads at when its box is short, then
-  // to the site.
+  // to the site. One left on the way drives from where it stands.
   override int Mined(string faction, vector placePos, int supplies, out vector where)
   {
     Vehicle truck = FindTruck(faction);
@@ -674,12 +674,13 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (!m_Roads) m_Roads = new StavkaHqRoads();
     SCR_CampaignMilitaryBaseComponent start = FindLoadBase(faction, at, 0, null, 0);
     if (!start) return 0;
-    vector from = start.GetOwner().GetOrigin();
+    vector from = at;
+    if (vector.DistanceXZ(at, start.GetOwner().GetOrigin()) <= HOME_METRES) from = start.GetOwner().GetOrigin();
     float have = Supplies(truck);
     if (have < supplies)
     {
       SCR_CampaignMilitaryBaseComponent load = FindLoadBase(faction, at, supplies - have, null, 0, depot);
-      if (load && load != start)
+      if (load && load.GetOwner().GetOrigin() != from)
       {
         int mined = m_Roads.Mined(from, load.GetOwner().GetOrigin(), where);
         if (mined != 0) return mined;

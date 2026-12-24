@@ -1668,7 +1668,8 @@ places, two of them on main roads, and the driver AI drives into them. At one of
 the game's starts for the US the first site lay behind such a row: seven of nine
 trucks were lost on it, and a side has only one. So `Mined()` tells
 beforehand whether the way of the whole trip leads over a mine: from the base
-the truck stands at to the one it loads at, if its box is short, and on to the
+the truck stands at (from the truck itself when it was left more than 150 m from
+one) to the one it loads at, if its box is short, and on to the
 site (`StavkaHqRoads.c`). The game plans a drive only for a vehicle that has its
 order, so all roads of the map are read once per match, 2 ms a frame, each road's
 ends are joined to the roads within 6 m, and the shortest way over them counts;
@@ -1680,7 +1681,8 @@ site, but it still has its truck, for the sites that the next point it takes
 opens. Offered as the last one, it would most likely cost the truck, and every
 later base with it. Only a mine the map itself brought counts, and only while it
 is live: one that went off or was disarmed no longer does, and the site is
-offered again within 10 s (`MINED_SECONDS`). A mine that anybody laid in the match never counts, whoever laid
+offered again within 10 s (`MINED_SECONDS`; each second a tenth of the sites
+held back is asked about). A mine that anybody laid in the match never counts, whoever laid
 it, so a side cannot learn of it here. The game tells the two apart:
 `IEntity.IsLoaded` is true for what came from the map's file and false for what
 was spawned later, and a mine that a minefield spawned goes by that minefield.
