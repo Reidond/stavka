@@ -149,24 +149,34 @@ interface State {
 
 export default test<Act, State, { agent: typeof agent }>({
   id: "host-agent-retention",
-  maxSteps: 8,
+  maxSteps: 10,
   hosts: { agent },
   state: () => ({ before: null, asked: null }),
-  choices: (w): Choice<Act>[] => [
-    generated<Act>("upload", g.object({ op: "upload" as const, minute: g.int(0, 9) }) as never, 3),
-    generated<Act>(
-      "install",
-      g.object({ op: "install" as const, place: g.int(0, 4), crashes: g.bool() }) as never,
-      3,
-    ),
-    // A check that runs is mostly left to run, so that the rule is applied beside it.
-    generated<Act>(
-      "check",
-      g.object({ op: "check" as const, place: g.int(0, 4) }) as never,
-      w.snapshots.agent.checked === null ? 4 : 1,
-    ),
-    choice<Act>({ op: "prune" }, 2),
-  ],
+  choices(w): Choice<Act>[] {
+    const { listed, installed, checked } = w.snapshots.agent;
+    // The newest build that goes at the next prune, unless a check or an install keeps it.
+    const spare = listed.findIndex(
+      (build, place) => place >= KEEP && ![installed, checked].includes(build),
+    );
+    return [
+      generated<Act>(
+        "upload",
+        g.object({ op: "upload" as const, minute: g.int(0, 9) }) as never,
+        3,
+      ),
+      generated<Act>(
+        "install",
+        g.object({ op: "install" as const, place: g.int(0, 4), crashes: g.bool() }) as never,
+        installed === null ? 6 : 2,
+      ),
+      generated<Act>("check", g.object({ op: "check" as const, place: g.int(0, 4) }) as never),
+      choice<Act>({ op: "prune" }),
+      ...(spare < 0 || checked !== null ? [] : [choice<Act>({ op: "check", place: spare }, 3)]),
+      ...(spare < 0 || installed === null
+        ? []
+        : [choice<Act>({ op: "install", place: spare, crashes: true }, 5)]),
+    ];
+  },
   act(w, action) {
     const applies = action.op === "install" || action.op === "prune";
     const { held, listed } = w.snapshots.agent;
