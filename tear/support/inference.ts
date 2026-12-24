@@ -504,6 +504,7 @@ export const inferenceHost = (
   host<Trial, Call, Reply, Snap>({
     async open() {
       const stack = await stavka({}, false, options.vars);
+      await stack.withinOneDay();
       await Promise.all([stack.clearScript(), stack.modelCallsTo(null)]);
       // The mapping the stack booted with; models a trial changed are probed
       // again here, answered by the stand-in's default.

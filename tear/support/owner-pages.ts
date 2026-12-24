@@ -453,6 +453,7 @@ export const ownerPages = (
   host<Trial, Call, Pressed | Answered | null, Snap>({
     async open(ctx) {
       const stack = await stavka();
+      await stack.withinOneDay();
       const session = stack.nextSession();
       await stack.clearScript();
       await stack.saveTiers();

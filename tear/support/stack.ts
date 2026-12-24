@@ -118,6 +118,7 @@ const base64url = (bytes: Uint8Array | string): string => {
 const RS256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" } as const;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+const DAY_MS = 86_400_000;
 
 /** `Stack.lostTime`: the pause between two beats, and what one takes on a machine that keeps up. */
 const BEAT_MS = 50;
@@ -163,6 +164,16 @@ export class Stack {
   /** The time in the stack, in milliseconds. */
   now(): number {
     return this.clock?.now() ?? Date.now();
+  }
+
+  /**
+   * In the last minute of a UTC day, waits for the next one. A trial that sets a
+   * cap from today's spend, or reads today's usage, has to end on the day it
+   * began on, and none takes a minute.
+   */
+  async withinOneDay(): Promise<void> {
+    const left = DAY_MS - (this.now() % DAY_MS);
+    if (left < 60_000) await sleep(left + 10);
   }
 
   /** A session id no earlier trial of this process used. */
