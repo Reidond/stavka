@@ -41,6 +41,11 @@ export interface Invocation {
   /** `cloudflared` cannot reach the origin. */
   readonly offline?: true;
   /**
+   * The stand-in origin by an address over plain `http` that is no loopback
+   * one: Linux takes 0.0.0.0 to this computer, so a request sent there arrives.
+   */
+  readonly plainHttp?: true;
+  /**
    * What stdout is, when not a pipe that is read to its end. `closed`: a pipe
    * whose reader is gone before the first byte (`| head -1`, at its worst).
    * `redirected`: a file, with stdin and stderr on a terminal where somebody
@@ -203,7 +208,10 @@ const execute = async (current: Bench, invocation: Invocation): Promise<Outcome>
   const before = current.origin.seen.length;
   const env = {
     ...process.env,
-    STAVKA_ORIGIN: current.origin.url,
+    STAVKA_ORIGIN:
+      invocation.plainHttp === true
+        ? current.origin.url.replace("127.0.0.1", "0.0.0.0")
+        : current.origin.url,
     STAVKA_CLOUDFLARED: current.cloudflared,
     TEAR_ACCESS_TOKEN: invocation.signedIn ? token : "",
     TEAR_OFFLINE: invocation.offline === true ? "1" : "",

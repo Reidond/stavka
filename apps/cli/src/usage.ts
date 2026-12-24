@@ -7,15 +7,22 @@ import { printFailure } from "./output";
 /** The parser's message on one line, its "Did you mean this?" included. */
 const oneLine = (message: string): string => message.replace(/\s*\n\s*/g, " ");
 
-const usageFailure = (error: CliError.CliError): CliFailure =>
-  error._tag === "ShowHelp"
-    ? failure(
-        "usage",
-        "USAGE",
-        error.errors.map((mistake) => oneLine(mistake.message)).join(" "),
-        `See: ${error.commandPath.join(" ")} --help`,
-      )
-    : failure("usage", "USAGE", oneLine(error.message));
+const usageFailure = (error: CliError.CliError): CliFailure => {
+  if (error._tag !== "ShowHelp") return failure("usage", "USAGE", oneLine(error.message));
+  const { errors } = error;
+  const command = error.commandPath.join(" ");
+  // The game server's settings choose the ids, so what reads as an unknown flag may be one.
+  const mayBeAnId =
+    error.commandPath[1] === "session" && errors.some(({ _tag }) => _tag === "UnrecognizedOption");
+  return failure(
+    "usage",
+    "USAGE",
+    errors.map((mistake) => oneLine(mistake.message)).join(" "),
+    mayBeAnId
+      ? `See: ${command} --help\nIf a session id starts with -, put -- before it: ${command} [flags] -- <session> <faction>`
+      : `See: ${command} --help`,
+  );
+};
 
 /**
  * Runs the command line with its mistakes reported like any other failure.

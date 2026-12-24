@@ -20,10 +20,16 @@ const config = Config.all({
   cloudflared: Config.String(CLOUDFLARED_VARIABLE).pipe(Config.withDefault("cloudflared")),
 });
 
+/** The hosts of this computer itself, where a request leaves it on no network. */
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** `https` only, except to this computer: every request carries the owner's Access token. */
 const parseOrigin = (text: string): string | undefined => {
   if (!URL.canParse(text)) return undefined;
   const url = new URL(text);
-  return url.protocol === "https:" || url.protocol === "http:" ? url.origin : undefined;
+  return url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname))
+    ? url.origin
+    : undefined;
 };
 
 /** Read from the environment once per run. */
@@ -42,8 +48,8 @@ export const readSettings: Effect.Effect<CliSettings, CliFailure> = Effect.gen(f
     return yield* failure(
       "usage",
       "BAD_SETTINGS",
-      `${ORIGIN_VARIABLE} is not an http(s) origin: ${stated}`,
-      `Unset it to use ${DEFAULT_ORIGIN}.`,
+      `${ORIGIN_VARIABLE} is not an https:// origin: ${stated}`,
+      `http:// is for this computer only (localhost): it would send your sign-in unencrypted. Unset it to use ${DEFAULT_ORIGIN}.`,
     );
   }
   return { origin, cloudflared: cloudflared.trim() === "" ? "cloudflared" : cloudflared.trim() };

@@ -42,8 +42,8 @@ export const accessToken = (settings: CliSettings) =>
     if (exitCode !== 0 && said.includes(ORIGIN_UNREACHABLE)) {
       return yield* failure(
         "failure",
-        "REQUEST_FAILED",
-        `cloudflared could not reach ${settings.origin}, so there is no Access token to send.`,
+        "SIGN_IN_UNREACHABLE",
+        `The sign-in helper (cloudflared) could not reach the deployment at ${settings.origin}, so nothing was sent.`,
         NETWORK_HINT,
       );
     }
