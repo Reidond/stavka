@@ -1,7 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { statfs } from "node:fs/promises";
 
-import { BridgeSide, BridgeStatus, CheckRun, InstallState, Slug } from "@stavka/host-api";
+import {
+  BridgeSide,
+  BridgeStatus,
+  CheckRun,
+  InstallState,
+  ScriptErrors,
+  Slug,
+} from "@stavka/host-api";
 import {
   Clock,
   Context,
@@ -19,6 +26,7 @@ import type { PlatformError } from "effect/PlatformError";
 import type { BridgeScan } from "./bridge";
 import { AgentConfig } from "./config";
 import type { RawLogLine } from "./podman";
+import { NO_ERRORS } from "./script-errors";
 
 export class StoreError extends Data.TaggedError("StoreError")<{ readonly message: string }> {}
 
@@ -104,6 +112,16 @@ const StoredBridgeScan = Schema.Struct({
   bridge: BridgeStatus,
   /** An agent older than 0.6.0 did not read the sides. */
   bridges: Schema.optionalKey(Schema.Array(BridgeSide)),
+  /** An agent older than 0.7.0 did not read the script errors, nor count the lines of one time. */
+  scanned_lines: Schema.optionalKey(Schema.Number),
+  script_errors: Schema.optionalKey(
+    Schema.Struct({
+      ...ScriptErrors.fields,
+      open: Schema.NullOr(
+        Schema.Struct({ at_ms: Schema.NullOr(Schema.Number), reason: Schema.String }),
+      ),
+    }),
+  ),
 });
 
 const StoredLog = Schema.Array(
@@ -417,11 +435,17 @@ export const StoreLive = Layer.effect(
       bridgeScan: Effect.gen(function* () {
         if (!(yield* exists(bridgeFile))) return null;
         return yield* readJson(StoredBridgeScan, bridgeFile).pipe(
-          Effect.map(({ bridges, ...scan }) =>
+          Effect.map(({ bridges, scanned_lines, script_errors, ...scan }) =>
             // What the older agent knew stands until the log, read once more, says otherwise.
-            bridges === undefined
-              ? { ...scan, scanned_to_ms: null, bridges: [] }
-              : { ...scan, bridges },
+            bridges === undefined || scanned_lines === undefined || script_errors === undefined
+              ? {
+                  ...scan,
+                  scanned_to_ms: null,
+                  bridges: bridges ?? [],
+                  scanned_lines: 0,
+                  script_errors: NO_ERRORS,
+                }
+              : { ...scan, bridges, scanned_lines, script_errors },
           ),
           Effect.orElseSucceed(() => null),
         );
