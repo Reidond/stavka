@@ -1636,7 +1636,9 @@ its road planner leaves the road at the point nearest the goal even when a
 cliff lies between: the drive then ends `UNREACHABLE` at its foot
 (`StavkaHqTruckRoute.c`). So before a site is offered, `Way()` reads the
 trucks' navmesh (`BTRlike`) around it once: 160 m each way in 4 m cells,
-joined from the road cells outwards wherever a navmesh ray is clear. A site
+joined from the road cells outwards wherever a navmesh ray is clear. That
+navmesh goes on over the ground of a lake, but the driver AI stops at the shore,
+so what is under water does not count. A site
 is refused when a road is near but under a tenth of the ring a truck parks on
 (12 to 28 m from the point) joins it, or when that ring has no navmesh. With
 no road in that square nothing is known, and construction lists the site only

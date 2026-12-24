@@ -61,8 +61,9 @@ class StavkaHqSiteWay
   protected ref array<IEntity> m_Vehicles = {};
   protected ref array<vector> m_Trees = {};
   // The grid so far, read for Judge or for Explore, never for both: every
-  // cell's place, its mark (0: off the mesh, 1: on it, 2: on it and a road's, or
-  // for Judge joined to one; or SHUT), and the cells to go on from.
+  // cell's place, its mark (0: off the mesh or under water, 1: on it, 2: on it
+  // and a road's, or for Judge joined to one; or SHUT), and the cells to go on
+  // from.
   protected ref array<vector> m_Spots = {};
   protected ref array<int> m_Marks = {};
   protected ref array<int> m_Open;
@@ -118,7 +119,8 @@ class StavkaHqSiteWay
       spot[1] = world.GetSurfaceY(spot[0], spot[2]);
       vector snapped = spot;
       int mark = 0;
-      if (paths.GetClosestPositionOnNavmesh(spot, "1 4 1", snapped)) mark = 1;
+      // The navmesh goes on over the ground of a lake; the driver AI does not.
+      if (paths.GetClosestPositionOnNavmesh(spot, "1 4 1", snapped) && !ChimeraWorldUtils.TryGetWaterSurfaceSimple(world, snapped)) mark = 1;
       m_Marks.Insert(mark);
       m_Spots.Insert(snapped);
     }
