@@ -141,6 +141,31 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["Debrief without a model", "stavka session rewrite"],
     never: ["Debrief tab"],
   },
+  "a debrief by the model": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, {
+      model: "anthropic/claude-x-1",
+      without_model: undefined,
+      rewritable: false,
+    }),
+    says: ["Written by the model anthropic/claude-x-1"],
+    never: ["stavka session rewrite"],
+  },
+  // The Commander offers this one although a model wrote it: the game reported after it.
+  "an interim debrief by the model that the match outlived": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, {
+      model: "anthropic/claude-x-1",
+      without_model: undefined,
+      cause: "timed_out",
+    }),
+    says: [
+      "Written by the model anthropic/claude-x-1",
+      "The match went on after this interim debrief was written",
+      "stavka session rewrite",
+    ],
+    never: ["No model was used"],
+  },
   "a debrief the cap refused": {
     args: ["session", "debrief", ...ONE],
     told: answer(`${S}/debrief`, {
