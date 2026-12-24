@@ -47,15 +47,20 @@ const RESULT: Readonly<Record<MissionOutcome["own_result"], string>> = {
   none: "No winner.",
 };
 
+/** A plan in its line; `null` when the players have no line of it. */
+const planLine = (label: string, plan: string): string | null =>
+  playersLine(plan) === null ? null : playersLine(`${label}: ${plan}`);
+
 const bases = (number: number) => `${number} ${number === 1 ? "base" : "bases"}`;
 
 /**
  * What the players of both sides read on the game's end screen
  * (`commander_status.players_debrief`), built without a model: the first and
  * the last plan the model stated in the seat, in its own words, and between
- * them how the ground its side held moved. `null` when no choice of the model
- * was applied in the match: then Stavka did not command it, and nothing is
- * said.
+ * them how the ground its side held moved. A plan that has no line for players
+ * (`playersLine`) is left out, and no other plan stands in its place. `null`
+ * when no choice of the model was applied in the match: then Stavka did not
+ * command it, and nothing is said.
  */
 export const playersDebrief = (input: PlayersDebriefInput): ReadonlyArray<string> | null => {
   const { story, basesHeld } = input;
@@ -69,11 +74,9 @@ export const playersDebrief = (input: PlayersDebriefInput): ReadonlyArray<string
         : `It held ${bases(start)} at its first decision and at the end.`;
 
   const lines = [
-    playersLine(`Opening plan: ${story.first}`),
+    planLine("Opening plan", story.first),
     playersLine(`${RESULT[input.outcome.own_result]} ${ground}`),
-    playersLine(story.last) === playersLine(story.first)
-      ? null
-      : playersLine(`Last plan: ${story.last}`),
+    playersLine(story.last) === playersLine(story.first) ? null : planLine("Last plan", story.last),
   ].filter((line) => line !== null);
   return lines.slice(0, MAX_PLAYERS_DEBRIEF_LINES);
 };

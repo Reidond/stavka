@@ -174,7 +174,11 @@ On the native seat the intent of the last applied decision goes back in the
 tick's answer (`commander_status.intent`, "What the seat wants" in the
 protocol's README). `playersLine` in `src/brain/hq.ts` makes it one plain line,
 `Meta.hq_intent` keeps it with the grant it was decided under, and
-`toldPlayers` in `src/session/engine.ts` says when it is sent.
+`toldPlayers` in `src/session/engine.ts` says when it is sent. Accents and
+typographic marks are written plainly. A plan with a letter or a digit that has
+no plain form, such as one in another script, gives no line, and the players
+read none until the next plan: what would be left of it is scraps. The owner
+reads every intent as the model wrote it.
 
 When the game itself ends the match, the answer to that tick carries what the
 seat's model wanted, for the players of both sides
@@ -186,7 +190,7 @@ with the game's clock. So the lines do not depend on how many decisions the log
 still lists, and a base taken and lost between two decisions is counted.
 `startEpoch` empties the working memory, so the next match starts with none of it.
 `playersDebrief` in `src/brain/players-debrief.ts` builds the lines from that
-without a model, and `toldAfterEnd` in `src/session/engine.ts` says when they
+without a model, leaves out a plan that gives no plain line, and `toldAfterEnd` in `src/session/engine.ts` says when they
 are sent. The owner's debrief is another text and stays the owner's.
 
 ## When the general is called

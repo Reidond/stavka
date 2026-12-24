@@ -76,17 +76,19 @@ export interface HqSituationInput {
 /**
  * An intent as the side's players read it in the game (`PlayersLine` of the
  * protocol): the model's own words, without what the game's text widgets could
- * read as anything but text, cut at a word. `null` when nothing is left.
+ * read as anything but text, cut at a word. `null` when nothing is left, and
+ * when a letter or a digit has no plain form, as in a plan in another script:
+ * what is left of that is scraps, or another plan.
  */
 export const playersLine = (intent: string): string | null => {
-  const plain = intent
+  const written = intent
     .normalize("NFKD")
     .replaceAll(/\p{M}/gu, "")
-    .replaceAll(/[\u2018\u2019]/g, "'")
+    .replaceAll(/[\u2018\u2019\u02BC]/g, "'")
     .replaceAll(/[\u201C\u201D]/g, '"')
-    .replaceAll(/[\u2010-\u2015]/g, "-")
-    .replaceAll(/[^A-Za-z0-9.,;:!?'"()/+-]+/g, " ")
-    .trim();
+    .replaceAll(/[\u2010-\u2015]/g, "-");
+  if (/(?![A-Za-z0-9])[\p{L}\p{Nd}]/u.test(written)) return null;
+  const plain = written.replaceAll(/[^A-Za-z0-9.,;:!?'"()/+-]+/g, " ").trim();
   if (!/[A-Za-z0-9]/.test(plain)) return null;
   if (plain.length <= MAX_PLAYERS_LINE_LENGTH) return plain;
   const cut = plain.slice(0, MAX_PLAYERS_LINE_LENGTH - 3);

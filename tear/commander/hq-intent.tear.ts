@@ -3,7 +3,8 @@
 // carries the intent of the model's last answer, in plain characters and at
 // most 160 of them, and only while the model commands: never to a seat a player
 // holds, and never what was decided under an earlier grant or in the match
-// before, also when one grant covers both.
+// before, also when one grant covers both. An intent with letters that have no
+// plain form gives no line at all: not its scraps, and not the intent before.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -29,13 +30,19 @@ interface State {
   /** What the last tick reported; another seat is another revision. */
   hq: { revision: number; seat: "vacant" | "player" };
   /** Of each tick: the seat it reports, and the answer that is surely applied. */
-  sent: Record<number, { seat: "vacant" | "player"; stands: string | null }>;
+  sent: Record<number, { seat: "vacant" | "player"; stands: Intent | null }>;
   /** Ticks, grants and answers of one round would race: the first decides which it is. */
   round: { step: number; op: Act["op"] };
 }
 
+interface Intent {
+  readonly written: string;
+  /** `null`: nothing. */
+  readonly read: string | null;
+}
+
 /** What a model may write as its intent, and what the players read of it. */
-const INTENTS = [
+const INTENTS: ReadonlyArray<Intent> = [
   { written: "Take Farm before the enemy does.", read: "Take Farm before the enemy does." },
   { written: "Hold Régina — it’s “ours”.", read: `Hold Regina - it's "ours".` },
   {
@@ -43,10 +50,9 @@ const INTENTS = [
     read: 'Take color rgba "1" Farm /color at 50 AR-Map now',
   },
   { written: "Hold on ".repeat(30).trim(), read: `${"Hold on ".repeat(19)}Hold...` },
-] as const;
-
-const readOf = (written: string): string | null =>
-  INTENTS.find((intent) => intent.written === written)?.read ?? null;
+  { written: "Взяти Ферму за 3 хвилини.", read: null },
+  { written: "Leave Ферма and hold.", read: null },
+];
 
 const shownIn = (call: OpenCall, nonce: string): Situation | null => {
   const shown = documentOf(call) as (Situation & { options?: { label: string }[] }) | null;
@@ -94,7 +100,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const send = (call: Call) => w.hosts.stavka.send(call);
     if (action.op === "answer") {
       const { written, read } = INTENTS[action.says]!;
-      state.said.push(read);
+      if (read !== null) state.said.push(read);
       w.services["llm"]?.reply(action.call, answered({ intent: written }));
       return;
     }
@@ -125,7 +131,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     const last = open?.recent_decisions[0]?.intent;
     state.sent[state.game.next] = {
       seat: action.seat,
-      stands: state.turns === 1 && last !== undefined ? readOf(last) : null,
+      stands:
+        state.turns === 1 ? (INTENTS.find((intent) => intent.written === last) ?? null) : null,
     };
     if (state.hq.seat !== action.seat) {
       state.hq = { revision: state.hq.revision + 1, seat: action.seat };
@@ -152,9 +159,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       `seat ${seat}, ${JSON.stringify(status)}; since the last grant or match it said ${JSON.stringify(state.said)}`,
     );
     assert(
-      stands === null || !commands || status.intent === stands,
+      stands === null || !commands || (status.intent ?? null) === stands.read,
       "the-last-answer-is-told",
-      `the model's last applied answer reads "${stands}"; the tick's answer has ${JSON.stringify(status)}`,
+      `the model's last applied answer is ${JSON.stringify(stands)}; the tick's answer has ${JSON.stringify(status)}`,
     );
   },
 });

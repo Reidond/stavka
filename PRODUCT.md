@@ -766,9 +766,10 @@ tick with at most three plain lines of 160 characters: the first plan the model
 stated, the game's result with the bases it held at its high point and at the
 end, and its last plan. They are built without a model from what the session
 kept of the match (the first plan, the last, and the most bases any tick showed
-since the first), so they cost nothing and need no grant at that moment. Nothing
-of it is sent while a match runs, also not after the owner's "End mission". A
-match the model decided nothing in has none. **Not built:** the addon does not show it yet, and
+since the first), so they cost nothing and need no grant at that moment. A plan
+with letters that have no plain ASCII form is left out. Nothing of it is sent
+while a match runs, also not after the owner's "End mission". A match the
+model decided nothing in has none. **Not built:** the addon does not show it yet, and
 a squad session (Arland) is not asked for the result, so it gets none.
 
 - The mission ends when the addon says so or when the owner ends it from the
@@ -1177,6 +1178,8 @@ direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
 the model's intent in one line under it, and below that, in the addon's own
 words, where its squads and truck are going and what a squad it bought just now cost.
+The line is plain ASCII. An intent with letters that have no such form, as in
+another script, shows no line until the next one.
 The side's players get a popup when Stavka takes, hands over or takes back the
 seat, and at a spawn with what the general wants if that is new. The other side
 is told once that Stavka commands its enemy, and never what the general wants.

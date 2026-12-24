@@ -4,8 +4,9 @@
 // one while the match runs, also after the owner ended the mission. It is at
 // most three plain lines of at most 160 characters: the first plan the model
 // stated in the seat, the game's result for the side with the bases its map
-// showed, and the last plan when it is another. A match the model decided
-// nothing in has none. The second line never says less than the map showed:
+// showed, and the last plan when it is another. A plan with letters that have no
+// plain form is left out, and no other is told in its place. A match the model
+// decided nothing in has none. The second line never says less than the map showed:
 // the most bases of any tick since the first plan, also of one between two
 // decisions, and the bases of the tick that ended the game.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
@@ -42,10 +43,10 @@ interface State {
   result: Result | null;
   /** The owner ended the mission; the game goes on. */
   ownerEnded: boolean;
-  /** What the model answered, as the players may read it. */
-  said: string[];
+  /** What the model answered, as the players may read it; `null` for a plan they may not. */
+  said: (string | null)[];
   /** Of each tick with the result: the plans that were surely applied by then, oldest first. */
-  known: Record<number, ReadonlyArray<string> | null>;
+  known: Record<number, ReadonlyArray<string | null> | null>;
   /** Of each tick sent: the bases its map showed as the faction's. */
   sent: Record<number, Bases>;
   /** Of each tick the Commander applied: whether its answer already carried a plan of the model. */
@@ -60,6 +61,7 @@ const INTENTS = [
   { written: "Hold Régina — it’s “ours”.", read: `Hold Regina - it's "ours".` },
   { written: "Push <b>north</b> at 50% #AR-Map\nnow", read: "Push b north /b at 50 AR-Map now" },
   { written: "Hold on ".repeat(30).trim(), read: "Hold on ".repeat(30).trim() },
+  { written: "Взяти Ферму за 3 хвилини.", read: null },
 ] as const;
 
 const readOf = (written: string): string | null =>
@@ -217,7 +219,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       state.known[tickId] =
         applied === undefined || applied.length === 0 || applied.length >= 6
           ? null
-          : (applied.filter((read) => read !== null) as string[]).reverse();
+          : applied.reverse();
     }
     // Every tick says where the two bases stand and what the game's clock shows.
     const key = "snapshot" in built.body ? "snapshot" : "changes";
@@ -264,17 +266,18 @@ export default test<Act, State, { stavka: typeof stack }>({
       return;
     }
     const result = state.result!;
-    const plans = state.said.flatMap((read) => [
-      line(`Opening plan: ${read}`),
-      line(`Last plan: ${read}`),
-    ]);
-    const [opening, second, last, ...more] = lines ?? [];
+    const plans = state.said.flatMap((read) =>
+      read === null ? [] : [line(`Opening plan: ${read}`), line(`Last plan: ${read}`)],
+    );
+    const opening = lines?.find((one) => one.startsWith("Opening plan: "));
+    const [second, last, ...more] = lines?.slice(opening === undefined ? 0 : 1) ?? [];
     assert(
       lines === undefined ||
         (more.length === 0 &&
           lines.every((one) => one.length <= 160 && one === one.trim() && PLAIN.test(one)) &&
-          opening?.startsWith("Opening plan: ") === true &&
-          plans.includes(opening) &&
+          (opening === undefined
+            ? state.said.includes(null)
+            : lines[0] === opening && plans.includes(opening)) &&
           second?.startsWith(`${RESULT[result]} `) === true &&
           (last === undefined || (last.startsWith("Last plan: ") && plans.includes(last)))),
       "only-the-model's-own-plans-in-plain-lines",
@@ -316,8 +319,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     const newest = known.at(-1)!;
     assert(
       lines !== undefined &&
-        opening === line(`Opening plan: ${first}`) &&
-        last === (newest === first ? undefined : line(`Last plan: ${newest}`)),
+        opening === (first === null ? undefined : line(`Opening plan: ${first}`)) &&
+        last === (newest === null || newest === first ? undefined : line(`Last plan: ${newest}`)),
       "the-first-and-the-last-applied-plan-are-told",
       `applied, oldest first: ${JSON.stringify(known)}; tick ${tickId} was answered with ${JSON.stringify(lines)}`,
     );
