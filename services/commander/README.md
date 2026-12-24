@@ -124,7 +124,8 @@ Models read that as a lost fight, so neither document says it:
   (`src/brain/setbacks.ts`), `standing_still_s` says for how long a group has
   not moved although its order sends it elsewhere (`src/brain/standstill.ts`,
   `GroupMemory.stood`), and `reinforcements_left` is what the planner
-  would accept now, spawns on the way counted.
+  would accept now, spawns on the way counted; with the cap reached one, when a
+  spent squad can go for it (`src/brain/replacement.ts`).
 - A squad session's debrief (`buildDebriefInput` in `src/brain/debrief.ts`)
   gives an order's outcome as `completed`, `replaced`, `open` (accepted, and
   nothing more reported), `unanswered` or `failed`, and puts decisions and mode

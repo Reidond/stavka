@@ -5,6 +5,7 @@ import type { Tactical, World } from "../session/model";
 import { distance } from "../session/world";
 import { captureRunning, type CurrentOrder } from "./orders";
 import { SPAWN_COST } from "./planner";
+import { squadToReplace } from "./replacement";
 import { standsStillMs } from "./standstill";
 import { DEFENDED_RADIUS_METERS, defendersOf, isWeak } from "./strength";
 
@@ -55,7 +56,7 @@ const byId = <A extends { readonly id: string }>(left: A, right: A): number =>
  *   known enemy soldiers in all (`enemyBand`); not their ids, where they are
  *   or how old;
  * - manpower as two thresholds: at or above the reserve, and whether a squad
- *   can be afforded and spawned now;
+ *   can be afforded and spawned now, also in the place of a spent one;
  * - doctrine, and the count of recalls.
  *
  * Positions, elapsed time, capture progress, contact ages, player count and
@@ -108,7 +109,8 @@ export const situationFacts = (input: DigestInput) => {
             at_reserve: resources.manpower >= input.reserveManpower,
             can_reinforce:
               resources.manpower - SPAWN_COST >= input.reserveManpower &&
-              world.groups.length < resources.max_active_units &&
+              (world.groups.length < resources.max_active_units ||
+                squadToReplace(input) !== undefined) &&
               resources.reinforcement_cooldown_seconds === 0,
           },
   };
