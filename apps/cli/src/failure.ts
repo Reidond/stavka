@@ -77,7 +77,7 @@ const NEXT_STEP: Readonly<Record<string, string>> = {
 
 /** The command that shows whether a write was done, by the path it was sent to; the first that fits. */
 const SHOWN_BY: ReadonlyArray<readonly [path: RegExp, command: string]> = [
-  [/\/debrief\/rewrite$/, "stavka session debrief <session> <faction>"],
+  [/\/debrief\/rewrite$/, "stavka session match <session> <faction> <epoch>"],
   [/\/(grant|mode|end)$/, "stavka session show <session> <faction>"],
   [/\/sessions\//, "stavka sessions list"],
   [/\/host\/server\/addon/, "stavka host install-status"],
