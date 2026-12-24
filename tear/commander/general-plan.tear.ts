@@ -8,7 +8,10 @@
 // wherever it is sent. Ground the faction holds stays held under attack: the
 // addon then reports the headquarters `contested`, without `capturable` as
 // for every base of the faction's own, and a reinforcement there is not
-// refused as off held ground.
+// refused as off held ground. That also holds when the headquarters is the only
+// base the game tells of, so that no objective says `capturable`: the addon
+// does not tell of the enemy's headquarters, which the faction's map never
+// draws (`mods/Stavka/README.md`).
 import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -70,8 +73,11 @@ type Plan = keyof typeof PLANS;
 
 type Act =
   | Base
-  /** A full snapshot in which an enemy stands near the headquarters. */
-  | { readonly op: "attacked" }
+  /**
+   * A full snapshot in which an enemy stands near the headquarters: with the
+   * other bases, or with none that is not the faction's.
+   */
+  | { readonly op: "attacked"; readonly told: "every base" | "the headquarters" }
   | { readonly op: "plan"; readonly call: string; readonly plan: Plan };
 
 /** The objectives while the headquarters is under attack. */
@@ -95,7 +101,8 @@ export default test<Act, Granted, { stavka: typeof stack }>({
   choices(w): Choice<Act>[] {
     const out: Choice<Act>[] = [
       ...baseChoices(w, { hows: [], budgets: [4] }),
-      choice<Act>({ op: "attacked" }, 2),
+      choice<Act>({ op: "attacked", told: "every base" }, 2),
+      choice<Act>({ op: "attacked", told: "the headquarters" }, 2),
     ];
     for (const call of w.calls) {
       for (const plan of Object.keys(PLANS) as Plan[]) {
@@ -125,7 +132,11 @@ export default test<Act, Granted, { stavka: typeof stack }>({
       const tickId = game.next;
       game.next += 1;
       const body = fullTick({ epoch: game.epoch, tickId, groups: SQUADS });
-      const snapshot = { ...body.snapshot, objectives: UNDER_ATTACK };
+      const objectives =
+        action.told === "every base"
+          ? UNDER_ATTACK
+          : UNDER_ATTACK.filter((objective) => objective.id === "base-HQWest");
+      const snapshot = { ...body.snapshot, objectives };
       return send({ as: "game", call: "tick", body: { ...body, snapshot } });
     }
     drive(w, action, send, () => undefined);

@@ -66,8 +66,8 @@ class StavkaGroups
   // When a base that had no clear ground for its antenna is looked at again.
   ref map<string, float> antennaRetry = new map<string, float>();
   ref map<string, float> baseRanges = new map<string, float>();
-  // The built bases the faction's map does not draw now (OffMap): the
-  // operator's record says when one leaves the objectives and when it joins.
+  // The bases the faction's map does not draw now (OffMap): the operator's
+  // record says when one leaves the objectives and when it joins.
   ref array<string> offMap = {};
   // The antenna the campaign's own building mode puts in a base's antenna
   // composition (Prefabs/Compositions/Slotted/SlotFlatSmall/Antenna_S_*_01.et):
@@ -1192,17 +1192,17 @@ class StavkaGroups
   }
 
   // Whether the commander's faction's map leaves this base out, by the game's
-  // own test for a base built in the match
-  // (SCR_CampaignMilitaryBaseMapDescriptorComponent.MapSetup,
-  // SCR_MapCampaignUI.IterateBaseInit): the base is not the faction's and the
-  // faction's radio does not reach it. The game marks every base that comes
+  // own test (SCR_CampaignMilitaryBaseMapDescriptorComponent.MapSetup,
+  // SCR_MapCampaignUI.IterateBaseInit): the base is not the faction's, and it
+  // is a headquarters, in radio reach or not, or it was built in the match and
+  // the faction's radio does not reach it. The game marks every base that comes
   // after the world's own as built
   // (SCR_CampaignMilitaryBaseManager.OnBaseInitialized), whoever built it.
   bool OffMap(SCR_CampaignMilitaryBaseComponent base)
   {
     SCR_CampaignFaction faction = SCR_CampaignFaction.Cast(GetGame().GetFactionManager().GetFactionByKey(config.engineFaction));
-    if (!base || !faction || !base.GetBuiltByPlayers()) return false;
-    return base.GetFaction() != faction && !base.IsHQRadioTrafficPossible(faction);
+    if (!base || !faction || base.GetFaction() == faction) return false;
+    return base.IsHQ() || (base.GetBuiltByPlayers() && !base.IsHQRadioTrafficPossible(faction));
   }
 
   // Whether the engine would start the commander's faction's seizing timer on
@@ -1378,7 +1378,9 @@ class StavkaGroups
       bool off = OffMap(base);
       if (off != offMap.Contains(id))
       {
-        if (off) Print("[Stavka] Base " + id + ": built in the match and out of " + config.engineFaction + "'s radio; not on its map, so no objective.", LogLevel.NORMAL);
+        string hiddenAs = "built in the match and out of " + config.engineFaction + "'s radio";
+        if (base.IsHQ()) hiddenAs = "a headquarters that is not " + config.engineFaction + "'s";
+        if (off) Print("[Stavka] Base " + id + ": " + hiddenAs + "; not on its map, so no objective.", LogLevel.NORMAL);
         else Print("[Stavka] Base " + id + ": on " + config.engineFaction + "'s map now; an objective.", LogLevel.NORMAL);
       }
       if (off)

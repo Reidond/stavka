@@ -91,6 +91,17 @@ task a player had named it. The log says both changes:
 [Stavka] Base base-0x0x4000000000002e44: on USSR's map now; an objective.
 ```
 
+The other side's main base is no objective either, in both modes and from the
+first tick (*the owner's open decision, 2026-12-24*). The same test of the game
+never draws a headquarters that is not the faction's, in radio reach or not, on
+Everon and on Arland alike. On Everon the main bases are placed anew each match,
+so its place would be something no player of the side knows. It stays among the
+bases the addon's own work reads, and the log names it once:
+
+```text
+[Stavka] Base base-StartingPos15: a headquarters that is not USSR's; not on its map, so no objective.
+```
+
 The radio network follows captured bases (`StavkaGroups.EnsureAntenna`). A base
 is in a faction's network when a chain of radios with the faction's encryption
 key reaches it from the headquarters, each link within the sending base's range
@@ -476,7 +487,8 @@ A base outside the faction's radio range, other than a headquarters, reads as
 (`SCR_CampaignMapUIBase`), as in the direct-squad bridge. That bridge also
 reports a base one of its squads stands at; HQ mode has no such squads. A base
 another side built in the match, out of the faction's radio, is no objective at
-all, in either mode ("A base built in the match" above).
+all, in either mode ("A base built in the match" above), and neither is the
+other side's main base.
 
 **Wire.** The Commander owns the wire; this is the addon's side.
 

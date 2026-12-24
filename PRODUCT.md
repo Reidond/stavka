@@ -820,7 +820,9 @@ at all while the faction's radio does not reach it, as the faction's map does
 not draw it; it is told from the moment the map draws it, and no longer when
 the map takes it away again. In a squad session the general, the sergeants and the
 debrief are told `unknown` for such a base, and `neutral` only for one that
-nobody holds. The general is given the number of players on its own side only.
+nobody holds. The enemy's main base is never told, as the faction's map never
+draws it. *The owner's open decision, 2026-12-24.* The general is given the
+number of players on its own side only.
 
 ## 6. Stavka app
 

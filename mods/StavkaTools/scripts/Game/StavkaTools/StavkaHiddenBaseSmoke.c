@@ -1,4 +1,4 @@
-// The run of which built bases the Commander is told of, enabled only by the
+// The run of which bases the Commander is told of, enabled only by the
 // authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHiddenBase 1 [-stavkaSmokeHqFaction US|USSR]
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent), where the
@@ -18,6 +18,8 @@
 // of that base (SCR_MapCampaignUI.IterateBaseInit), what the bridge's
 // objectives hold and what its ticks carried. On the seat's path it also makes
 // the game's Seize task on that base while the radio reaches it.
+// The two main bases are read the same way: the side's own is told, the other
+// side's, which the map never draws, is in no tick of the run.
 // The result is $profile:stavka-hidden-base-smoke-result.json.
 class StavkaHiddenBaseSmoke
 {
@@ -51,6 +53,10 @@ class StavkaHiddenBaseSmoke
   SCR_CampaignMilitaryBaseComponent home;
   float homeRange;
   SCR_CampaignMilitaryBaseComponent theirs;
+  // Their ids on the wire; the first kept tick that carried the other side's.
+  string homeId;
+  string mainId;
+  string mainTold;
   // The bases before the compositions, the places of the two, the bases the
   // game made there and their ids on the wire.
   ref array<SCR_CampaignMilitaryBaseComponent> before = {};
@@ -172,16 +178,23 @@ class StavkaHiddenBaseSmoke
     return wire.Last("/api/tick").Contains("{\"id\":" + StavkaWire.Quote(id));
   }
 
-  // The objective as the last tick carried it, or that it carried none.
-  string Told(string id)
+  // The objective as a request carried it; empty when it carried none.
+  static string ToldIn(string body, string id)
   {
-    string body = wire.Last("/api/tick");
     int at = body.IndexOf("{\"id\":" + StavkaWire.Quote(id));
-    if (at < 0) return "not in the tick";
+    if (at < 0) return "";
     string rest = body.Substring(at, body.Length() - at);
     int end = rest.IndexOf("}");
     if (end < 0) return rest;
     return rest.Substring(0, end + 1);
+  }
+
+  // The objective as the last tick carried it, or that it carried none.
+  string Told(string id)
+  {
+    string told = ToldIn(wire.Last("/api/tick"), id);
+    if (told.IsEmpty()) return "not in the tick";
+    return told;
   }
 
   // What the bridge holds of the base and what its last tick said of it.
@@ -197,6 +210,14 @@ class StavkaHiddenBaseSmoke
   // say the Seize task ended.
   void Watch()
   {
+    if (mainTold.IsEmpty() && !mainId.IsEmpty())
+    {
+      foreach (string tick : wire.bodies)
+      {
+        mainTold = ToldIn(tick, mainId);
+        if (!mainTold.IsEmpty()) break;
+      }
+    }
     if (theirId.IsEmpty() || !theirBase) return;
     string quoted = StavkaWire.Quote(theirId);
     foreach (string body : wire.bodies)
@@ -403,6 +424,8 @@ class StavkaHiddenBaseSmoke
       Check(!offered && !live && endedSeen.Contains("\"outcome\":\"cancelled\""),
         "the game's Seize task on it ends when the radio no longer reaches it, and no option or live task names the base after", "a tick said " + endedSeen);
     }
+    Check(!Drawn(theirs) && !bridge.registry.objectives.Contains(mainId) && mainTold.IsEmpty(),
+      "the other side's main base is no objective and in no tick of the run: the side's map never draws it", Held(mainId) + "; a tick said: " + mainTold);
     Finish("complete");
   }
 
@@ -412,10 +435,11 @@ class StavkaHiddenBaseSmoke
     foreach (string id, SCR_CampaignMilitaryBaseComponent base : bridge.registry.bases)
     {
       if (!base || !base.IsHQ()) continue;
-      if (StavkaHqSquads.OwnerOf(base) == engine) home = base;
-      else if (StavkaHqSquads.OwnerOf(base) == other) theirs = base;
+      if (StavkaHqSquads.OwnerOf(base) == engine) { home = base; homeId = id; }
+      else if (StavkaHqSquads.OwnerOf(base) == other) { theirs = base; mainId = id; }
     }
     if (!Check(home != null && theirs != null && home.GetRadioRange() > 1, "both sides have a main base, and the side's has a radio")) return false;
+    Check(Drawn(home) && InTick(homeId), "the side's own main base is told, as its map draws it", Held(homeId));
     SCR_GameModeCampaign.GetInstance().GetBaseManager().GetBases(before);
     if (!Check(Spot(theirs, theirSpot) && Spot(home, ownSpot), "there is land " + AWAY.ToString() + " m from each main base")) return false;
     return Check(Place(other, theirSpot) && Place(engine, ownSpot), "the game's headquarters compositions of both sides are placed", "the other side's at grid " + SCR_MapEntity.GetGridLabel(theirSpot) + ", the side's own at grid " + SCR_MapEntity.GetGridLabel(ownSpot));

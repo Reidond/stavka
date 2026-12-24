@@ -144,14 +144,17 @@ export const canBeTaken = (objective: Pick<ObjectiveState, "capturable">): boole
  * while an enemy of the owner is within the base's area, and says `capturable`
  * only on a base the faction does not hold, so a contested base without the
  * key is the faction's own. That reading needs an addon that reports the key,
- * which shows by any objective carrying it (an enemy headquarters always
- * does). With one that never does, a contested base may as well be the
- * enemy's with the faction's squads in it, and is not counted.
+ * which shows by any objective carrying it, or by none being left that should:
+ * the faction holds every base its map draws, and the enemy's headquarters is
+ * not among them. With an addon that never does, a contested base may as well
+ * be the enemy's with the faction's squads in it, and is not counted.
  */
 export const heldObjectives = (
   objectives: ReadonlyArray<ObjectiveState>,
 ): ReadonlyArray<ObjectiveState> => {
-  const reported = objectives.some((objective) => objective.capturable !== undefined);
+  const reported =
+    objectives.some((objective) => objective.capturable !== undefined) ||
+    objectives.every(({ status }) => status === "friendly" || status === "contested");
   return objectives.filter(
     (objective) =>
       objective.status === "friendly" ||
