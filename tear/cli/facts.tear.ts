@@ -166,6 +166,17 @@ const CASES: Readonly<Record<string, Case>> = {
     ],
     never: ["No model was used"],
   },
+  "a saved mapping whose usage cannot be read": {
+    args: ["models", "save", "--heavy-cap", "0"],
+    told: [
+      {
+        route: `GET ${O}/models/usage`,
+        answers: [{ status: 502, code: "UPSTREAM_UNAVAILABLE" }],
+      },
+    ],
+    says: ["The mapping was saved.", "unknown of $"],
+    never: ["$0.00 of"],
+  },
   "a debrief the cap refused": {
     args: ["session", "debrief", ...ONE],
     told: answer(`${S}/debrief`, {

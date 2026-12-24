@@ -75,8 +75,9 @@ const spentToday = (usage: UsageReport, today: string): Record<Tier, number> => 
   return spent;
 };
 
-const tiersText = (mapping: TierMapping, usage: UsageReport, now: number): string => {
-  const spent = spentToday(usage, utcDay(now));
+/** `usage`: `null` when it was not read; unknown is not zero. */
+const tiersText = (mapping: TierMapping, usage: UsageReport | null, now: number): string => {
+  const spent = usage === null ? null : spentToday(usage, utcDay(now));
   return blocks(
     ...TIERS.map((tier) => {
       const state = mapping.tiers[tier];
@@ -87,14 +88,14 @@ const tiersText = (mapping: TierMapping, usage: UsageReport, now: number): strin
           ["Does", about[tier]],
           ["Exact model", state === null ? "Unmapped" : state.model],
           ["Daily cap, USD", String(cap)],
-          ["Spend", `${usd(spent[tier])} of ${usd(cap)} today (UTC)`],
-          ["Calls", state === null ? null : capText(cap, spent[tier])],
+          ["Spend", `${spent === null ? "unknown" : usd(spent[tier])} of ${usd(cap)} today (UTC)`],
+          ["Calls", state === null ? null : capText(cap, spent?.[tier] ?? 0)],
           ["Last probe", probeText(state?.last_probe ?? null, now)],
         ]),
       );
     }),
-    probesTodayText(usage, utcDay(now)),
-    lostCallsText(usage),
+    usage === null ? null : probesTodayText(usage, utcDay(now)),
+    usage === null ? null : lostCallsText(usage),
     mapping.updated_at_ms === null
       ? "Nothing is saved yet: these are the proposals. `stavka models save` saves them."
       : `Mapping saved ${ago(mapping.updated_at_ms, now)}.`,
@@ -232,6 +233,7 @@ export const modelsSave = define({
     "If the mapping is saved from somewhere else between this command's read and its save, nothing is saved (MAPPING_CHANGED, exit 5): the save would have put the older models and caps back.",
     "Prints what the save will do before sending it: a tier whose model changed is probed first (a live model call), and if a probe fails nothing is saved (PROBE_REJECTED, exit 5).",
     "--dry-run prints that and sends nothing.",
+    "With --json, { mapping, usage }: the saved mapping and today's usage, null when it could not be read after the save.",
   ],
   config: {
     sergeant: tierFlags("sergeant"),
@@ -298,10 +300,13 @@ export const modelsSave = define({
               : error,
           ),
         );
-      const usage = yield* operator.call((api) => {
-        const today = utcDay(serverNow());
-        return api.models.usage({ query: { from: today, to: today } });
-      });
+      // The save is done: a usage that cannot be read is unknown, and no failure of it.
+      const usage = yield* operator
+        .call((api) => {
+          const today = utcDay(serverNow());
+          return api.models.usage({ query: { from: today, to: today } });
+        })
+        .pipe(Effect.catch(() => Effect.succeed(null)));
       yield* emit({ mapping: next, usage }, (value) =>
         blocks("The mapping was saved.", tiersText(value.mapping, value.usage, serverNow())),
       );
