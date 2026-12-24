@@ -7,7 +7,7 @@ import { assert, choice, type Choice, expect, host, test } from "@anomaly/tear/m
 
 import { Agent } from "../host-agent/support/agent.ts";
 import { type Stack, stavka } from "../support/stack.ts";
-import { Follow, type Link } from "../support/stavka-follow.ts";
+import { Follow, LIMIT_MS, type Link } from "../support/stavka-follow.ts";
 
 type Outcome = "passed" | "failed";
 
@@ -36,8 +36,11 @@ const check = host<Trial, Act, null, Snap>({
     const agent = await Agent.start(ctx.seed, { bearer: stack.info.hostBearer });
     await stack.hostAgentAt(agent.url);
     const follow = await Follow.start(stack, ["host", "check", "smoke", "--json"]);
-    const deadline = Date.now() + 8000;
-    while (agent.podman.runningChecks().length === 0 && Date.now() < deadline) await sleep(50);
+    const deadline = Date.now() + LIMIT_MS;
+    while (agent.podman.runningChecks().length === 0 && follow.exit === null) {
+      if (Date.now() > deadline) break;
+      await sleep(50);
+    }
     return { stack, agent, follow };
   },
   async act(trial, action) {
@@ -50,7 +53,12 @@ const check = host<Trial, Act, null, Snap>({
     return null;
   },
   // Once the check has ended, the command ends by itself.
-  settle: (trial) => trial.follow.settle(async () => trial.agent.podman.runningChecks().length > 0),
+  settle: (trial) =>
+    trial.follow.settle(async () => ({
+      caughtUp: trial.agent.podman.runningChecks().length > 0,
+      // The app learns of the end from the host, later than the test.
+      state: null,
+    })),
   observe: async ({ follow }) => ({
     exit: follow.exit,
     stdout: follow.stdout,

@@ -93,6 +93,7 @@ and 409, anything else), read from the contract itself.
   war room: `LLM`, `RULES` or `DEGRADED`, and on a native commander seat `PLAYER` while a human holds
   it, else `LLM`, `GAME AI` or `WAITING`; `LAST KNOWN` while the game is gone and `ENDED` once the
   mission is over. When nobody reads its stdout any more it ends at the next decision it would print.
+  On a native seat in the model's hands, a game that has sent no tick for 15 s reads `SILENT` instead.
 - `host check` and `host install` read the host until the check or the install has ended.
 
 All three wait out a network that is gone for less than two minutes and say so on stderr. After that

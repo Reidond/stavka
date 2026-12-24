@@ -3,8 +3,9 @@
 // and the network between the command and the deployment comes and goes, it
 // keeps running and prints every decision the operator API lists, each as it
 // last stands, and says on stderr who commands: by the mode, or on a native
-// commander seat by who holds it, which the mode does not tell. It ends with
-// exit 0 when the mission ends, and only then, and its last notice says ENDED.
+// commander seat by who holds it, which the mode does not tell, or that the
+// game has fallen silent. It ends with exit 0 when the mission ends, and only
+// then, and its last notice says ENDED.
 import { assert, choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { FACTION, type Stack, stavka } from "../support/stack.ts";
@@ -20,6 +21,8 @@ type Act =
   | { readonly op: "tick" }
   /** A tick with which a player takes the native seat, or leaves it. */
   | { readonly op: "seat"; readonly seat: Seat }
+  /** The game sends nothing for a while: the stack's clock goes on. */
+  | { readonly op: "silence" }
   /** The owner grants one model request, which the general spends on a decision. */
   | { readonly op: "grant" }
   | { readonly op: "link"; readonly link: Link }
@@ -34,10 +37,16 @@ interface Trial {
   next: number;
   receipts: Receipt[];
   ended: boolean;
+  /** What the command had shown when the wait for it ended, and what the API listed. */
+  seen: Seen;
 }
 
-interface Snap {
+interface Snap extends Seen {
   readonly exit: number | null;
+  readonly stderr: string;
+}
+
+interface Seen {
   /** The last line printed of each decision, by id, or `null` when a line is not one decision. */
   readonly printed: Readonly<Record<string, unknown>> | null;
   /** Lines that say what the line before of the same decision said. */
@@ -48,7 +57,6 @@ interface Snap {
   readonly said: string | null;
   /** The words for who commands now, from the operator API. */
   readonly commands: ReadonlyArray<string>;
-  readonly stderr: string;
 }
 
 interface Decision {
@@ -60,12 +68,25 @@ interface Detail {
     readonly mode: "llm" | "rule" | "degraded";
     readonly hq_mode?: boolean;
     readonly mission_ended: boolean;
+    readonly connected: boolean;
+    readonly last_tick_at_ms: number | null;
   };
   readonly hq?: { readonly seat: Seat };
   readonly decisions: ReadonlyArray<Decision>;
 }
 
 const MISSION = 1;
+const NOTHING: Seen = { printed: {}, repeats: 0, listed: {}, said: null, commands: [] };
+
+/** On a native seat the model commands no game that has sent no tick for so long. */
+const SILENT_MS = 15_000;
+/**
+ * How much earlier it may be for the command: it takes the time from the `Date`
+ * of the answers, in whole seconds, and lets it be 2 s off.
+ */
+const CLOCK_ERROR_MS = 4000;
+/** Silent for certain, and after three of them no longer connected (60 s). */
+const SILENCE_S = 20;
 
 const path = (trial: Pick<Trial, "session">): string =>
   `/sessions/${trial.session}/factions/${FACTION}`;
@@ -98,6 +119,18 @@ const wordsOf = ({ summary, hq }: Detail): ReadonlyArray<string> => {
   return summary.mode === "llm" ? ["LLM"] : ["GAME AI", "WAITING"];
 };
 
+/** The same at a time, which tells whether the game is still there. */
+const wordsAt = (detail: Detail, at: number): ReadonlyArray<string> => {
+  const words = wordsOf(detail);
+  const { mode, hq_mode, mission_ended, connected, last_tick_at_ms } = detail.summary;
+  if (mission_ended) return words;
+  if (!connected) return ["LAST KNOWN"];
+  if (hq_mode !== true || mode !== "llm" || detail.hq?.seat === "player") return words;
+  const quiet = last_tick_at_ms === null ? 0 : at - last_tick_at_ms;
+  if (quiet < SILENT_MS) return words;
+  return quiet < SILENT_MS + CLOCK_ERROR_MS ? [...words, "SILENT"] : ["SILENT"];
+};
+
 /** The notices among the lines of stderr that say who commands; others are about the network. */
 const lastSaid = (stderr: string, session: string): string | null => {
   const said = [...stderr.matchAll(/"note":"([^ "]+) \/ [^:"]+: ([A-Z ]+),/g)];
@@ -107,20 +140,12 @@ const lastSaid = (stderr: string, session: string): string | null => {
 const byId = (decisions: ReadonlyArray<Decision>): Readonly<Record<string, unknown>> =>
   Object.fromEntries(decisions.map((decision) => [decision.id, decision]));
 
-const observe = async (trial: Trial): Promise<Snap> => {
-  if (trial.follow === null) {
-    return {
-      exit: null,
-      printed: {},
-      repeats: 0,
-      listed: {},
-      said: null,
-      commands: [],
-      stderr: "",
-    };
-  }
-  const detail = (await trial.stack.operator("GET", path(trial))).body as Detail;
-  const { exit, stdout, stderr } = trial.follow;
+const detailOf = async (trial: Trial): Promise<Detail> =>
+  (await trial.stack.operator("GET", path(trial))).body as Detail;
+
+const look = async (trial: Trial, follow: Follow): Promise<Seen> => {
+  const detail = await detailOf(trial);
+  const { stdout, stderr } = follow;
   let printed: Record<string, unknown> | null = {};
   let repeats = 0;
   for (const line of stdout.split("\n").slice(0, -1)) {
@@ -134,20 +159,18 @@ const observe = async (trial: Trial): Promise<Snap> => {
     }
   }
   return {
-    exit,
     printed,
     repeats,
     listed: byId(detail.decisions),
     said: lastSaid(stderr, trial.session),
-    commands: wordsOf(detail),
-    stderr,
+    commands: wordsAt(detail, trial.stack.now()),
   };
 };
 
-const saysWhoCommands = (snap: Snap): boolean =>
+const saysWhoCommands = (snap: Seen): boolean =>
   snap.said !== null && snap.commands.includes(snap.said);
 
-const same = (snap: Snap): boolean =>
+const same = (snap: Seen): boolean =>
   snap.printed !== null &&
   saysWhoCommands(snap) &&
   Object.keys(snap.listed).length === Object.keys(snap.printed).length &&
@@ -155,17 +178,35 @@ const same = (snap: Snap): boolean =>
     ([id, decision]) => JSON.stringify(decision) === JSON.stringify(snap.printed?.[id]),
   );
 
-/** After the mission's end there is one thing to wait for: the command's own end. */
+/**
+ * Until the Commander has done with the step, and then until the command has
+ * shown it. What is compared is what stood at that moment: a decision made
+ * after it is the next step's. After the mission's end there is one thing to
+ * wait for: the command's own end.
+ */
 const settle = async (trial: Trial): Promise<void> => {
-  await trial.follow?.settle(async () => !trial.ended && same(await observe(trial)));
+  const { stack, follow, ended } = trial;
+  if (follow === null) return;
+  if (!ended) {
+    await stack.quiet(async () => {
+      const { summary, decisions } = await detailOf(trial);
+      return JSON.stringify([summary.mode, decisions]);
+    });
+  }
+  await follow.settle(async () => {
+    trial.seen = await look(trial, follow);
+    const { listed, commands } = trial.seen;
+    return { caughtUp: !ended && same(trial.seen), state: JSON.stringify([listed, commands]) };
+  });
+  if (follow.exit !== null || follow.edge.link !== "up") trial.seen = await look(trial, follow);
 };
 
 const decisions = host<Trial, Act, null, Snap>({
   async open() {
-    const stack = await stavka({
-      GENERAL_INTERVAL_SECONDS: "0.1",
-      GENERAL_MAX_SILENCE_SECONDS: "0.1",
-    });
+    const stack = await stavka(
+      { GENERAL_INTERVAL_SECONDS: "0.1", GENERAL_MAX_SILENCE_SECONDS: "0.1" },
+      true,
+    );
     return {
       stack,
       session: stack.nextSession(),
@@ -174,6 +215,7 @@ const decisions = host<Trial, Act, null, Snap>({
       next: 0,
       receipts: [],
       ended: false,
+      seen: NOTHING,
     };
   },
   async act(trial, action) {
@@ -195,11 +237,14 @@ const decisions = host<Trial, Act, null, Snap>({
       case "tick":
         await tick(trial);
         break;
+      case "silence":
+        trial.stack.clock?.forward(SILENCE_S);
+        break;
       case "grant":
         await trial.stack.operator("PUT", `${path(trial)}/grant`, {
           mission_epoch: MISSION,
           request_budget: 1,
-          expires_at_ms: Date.now() + 600_000,
+          expires_at_ms: trial.stack.now() + 600_000,
         });
         break;
       case "link":
@@ -212,7 +257,8 @@ const decisions = host<Trial, Act, null, Snap>({
     return null;
   },
   settle,
-  observe,
+  observe: ({ seen, follow }) =>
+    Promise.resolve({ ...seen, exit: follow?.exit ?? null, stderr: follow?.stderr ?? "" }),
   async close(trial) {
     await trial.follow?.close();
   },
@@ -223,6 +269,7 @@ interface State {
   /** `null` before the game has connected. */
   native: boolean | null;
   seat: Seat;
+  granted: boolean;
   link: Link;
   ended: boolean;
 }
@@ -231,9 +278,9 @@ export default test<Act, State, { decisions: typeof decisions }>({
   id: "cli-follow-decisions",
   maxSteps: 8,
   hosts: { decisions },
-  state: () => ({ native: null, seat: "vacant", link: "up", ended: false }),
+  state: () => ({ native: null, seat: "vacant", granted: false, link: "up", ended: false }),
   choices(w): Choice<Act>[] {
-    const { native, seat, link, ended } = w.state;
+    const { native, seat, granted, link, ended } = w.state;
     if (native === null) {
       return [
         choice<Act>({ op: "start", native: false }),
@@ -244,10 +291,12 @@ export default test<Act, State, { decisions: typeof decisions }>({
     if (ended) return link === "up" ? [] : [mend];
     return [
       choice<Act>({ op: "tick" }, 2),
-      choice<Act>({ op: "grant" }, 2),
+      choice<Act>({ op: "grant" }, native && !granted ? 4 : 2),
       ...(native
         ? [choice<Act>({ op: "seat", seat: seat === "vacant" ? "player" : "vacant" }, 3)]
         : []),
+      // Only the model's hold on the seat is in doubt then.
+      ...(native && granted && seat === "vacant" ? [choice<Act>({ op: "silence" }, 4)] : []),
       ...(link === "up"
         ? [
             choice<Act>({ op: "link", link: "reset" }),
@@ -260,6 +309,7 @@ export default test<Act, State, { decisions: typeof decisions }>({
   act(w, action) {
     if (action.op === "start") w.state.native = action.native;
     if (action.op === "seat") w.state.seat = action.seat;
+    if (action.op === "grant") w.state.granted = true;
     if (action.op === "link") w.state.link = action.link;
     if (action.op === "end") w.state.ended = true;
     w.hosts.decisions.send(action);
