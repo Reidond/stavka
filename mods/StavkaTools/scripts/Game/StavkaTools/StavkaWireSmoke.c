@@ -228,6 +228,8 @@ class StavkaWireSmoke
     Check(!StavkaWire.DecodeTick(Reply("{}", Status(), "[]"), 8) && !StavkaWire.DecodeTick("", 7) && !StavkaWire.DecodeTick("<html></html>", 7), "a reply to another tick, no body and a page are not taken");
     Check(StavkaWire.RetryBody(400, "{\"error\":{\"code\":\"EMPTY_REQUEST_BODY\",\"message\":\"the request has no body\"}}", "{}", 0)
       && !StavkaWire.RetryBody(400, "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"EMPTY_REQUEST_BODY\"}}", "{}", 0), "only the app's word for an empty body is retried");
+    Check(StavkaWire.ErrorCode("{\"error\":{\"code\":\"STALE_EPOCH\",\"message\":\"old\"}}") == "STALE_EPOCH" && StavkaWire.ErrorCode("{\"error\":\"no such page\"}").IsEmpty() && StavkaWire.ErrorCode("{\"error\":{\"code\":1010}}").IsEmpty()
+      && StavkaWire.ErrorCode("502").IsEmpty() && StavkaWire.ErrorCode("<html></html>").IsEmpty(), "a refusal's code is read, and an answer that is not the service's has none");
     string cut = "{\"error\":{\"code\":\"MALFORMED_BODY\",\"message\":\"The request body is not strict UTF-8 JSON\"}}";
     Check(StavkaWire.RetryBody(400, cut, Reply("{}", Status(), "[]"), 2) && !StavkaWire.RetryBody(400, cut, Reply("{}", Status(), "[]"), 3), "a body that is JSON and arrives cut is sent again, three times at most");
     Check(!StavkaWire.RetryBody(400, cut, "{\"protocol_version\":1,", 0) && !StavkaWire.RetryBody(400, cut, "", 0) && !StavkaWire.RetryBody(400, "{\"error\":{\"code\":\"INVALID_MESSAGE\",\"message\":\"cut\"}}", "{}", 0),
@@ -298,7 +300,7 @@ class StavkaWireSmoke
   {
     FactionManager factions = GetGame().GetFactionManager();
     array<string> engines = {"US", "USSR"};
-    array<string> names = {"BLUFOR", "OPFOR", "Red"};
+    array<string> names = {"BLUFOR", "OPFOR", "Red Army"};
     foreach (string engine : engines)
     {
       foreach (string name : names)

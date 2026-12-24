@@ -11,9 +11,11 @@
 // had accepted, does not, and the session goes on when it answers again;
 // keys refused for ten minutes stop it. Keys accepted before are waited out at
 // the connect of a later bridge too, others are not, nor are those once they
-// were refused for ten minutes. A connect, a map and a tick that arrive cut off
-// are sent again as they were, three times at most, but a tick the Commander
-// may have for as long as it takes.
+// were refused for ten minutes, one refusal after the other with nothing
+// between them. A connect and a tick that arrive cut off are sent again as they
+// were, three times at most, but a tick the Commander may have for as long as it
+// takes. A map that does not get through does not keep the ticks back. A bridge
+// refused after the end of its match still says goodbye, with the result.
 // Orders that come long after their tick, and a spawn at a base of the other
 // side, are refused. The result is $profile:stavka-off-smoke-result.json.
 //
@@ -187,6 +189,11 @@ class StavkaOffSmoke
     return wire.Count("/api/connect").ToString() + " connects, " + bridge.failures.ToString() + " failures in a row";
   }
 
+  string Maps()
+  {
+    return wire.Count("/api/map").ToString() + " maps, " + wire.Count("/api/tick").ToString() + " ticks";
+  }
+
   // What a refusal at the first connect leaves: a bridge that stopped after
   // one request, and the game's own rule at the bases.
   void CheckRefused(int status)
@@ -197,6 +204,7 @@ class StavkaOffSmoke
 
   // The line for a profile with this text, or for none when the text is
   // empty: read from the run's own file, never from $profile:stavka.json.
+  protected static string s_sUnknown;
   static string ProfileLine(string text)
   {
     string path = "$profile:stavka-off-smoke-profile.json";
@@ -210,6 +218,8 @@ class StavkaOffSmoke
     StavkaConfig probe = new StavkaConfig();
     string line = "loads";
     if (!probe.LoadFrom(path)) line = probe.Off();
+    s_sUnknown = "";
+    if (!probe.unknownKeys.IsEmpty()) s_sUnknown = probe.Unknown();
     if (!text.IsEmpty()) FileIO.DeleteFile(path);
     return line;
   }
@@ -232,7 +242,10 @@ class StavkaOffSmoke
     Check(wrong.StartsWith("Profile refused: doctrine in $profile:stavka.json is missing or not acceptable; bridge disabled"), "a profile with a wrong value: the line names the key", wrong);
     string all = none + disabled + broken + field + wrong + StavkaConfig.Stopped(401) + StavkaConfig.Stopped(403) + StavkaConfig.Stopped(401, 10) + StavkaConfig.KeysRefused(403, 10);
     Check(!all.Contains("-value"), "no line holds a value of the profile");
-    Check(ProfileLine("{\"enabled\":true,\"session_id\":\"off-smoke\",\"mission_id\":\"off-smoke\",\"mission_epoch\":1," + keys + "}") == "loads", "a whole profile loads");
+    string whole = "{\"enabled\":true,\"session_id\":\"off-smoke\",\"mission_id\":\"off-smoke\",\"mission_epoch\":1," + keys;
+    Check(ProfileLine(whole + "}") == "loads" && s_sUnknown.IsEmpty(), "a whole profile loads, and no key of it is unknown", s_sUnknown);
+    string misspelt = ProfileLine(whole + ",\"hq_mode\":true,\"hq_squad\":\"off-smoke-squad-value\",\"Manpower\":9}");
+    Check(misspelt == "loads" && s_sUnknown.Contains(": \"hq_squad\" \"Manpower\". ") && !s_sUnknown.Contains("-value"), "a profile with misspelt keys loads, and a line names them", s_sUnknown);
   }
 
   // What the game gives a bridge to send with in this process: a server
@@ -400,7 +413,7 @@ class StavkaOffSmoke
       Check(!bridge.active && wire.Count("/api/connect") == 4, "one that arrives cut off every time stops the bridge after three more tries", Asked());
       Begin(200, "", true);
       Cut("/api/map", 1);
-      Go(18, 15);
+      Go(18, 40);
       return;
     }
     if (phase == 18)
@@ -521,8 +534,78 @@ class StavkaOffSmoke
       Go(32, 3);
       return;
     }
-    Check(Answer("off-taken") == "failed:spawn_not_at_held_objective" && bridge.registry.groups.Count() == 1 && bridge.config.manpower == manpowerBefore && Told("off-taken", "spawn_not_at_held_objective"),
-      "a squad is not raised at a base the other side holds, and it costs nothing", enemyBase + ": " + Answer("off-taken"));
+    if (phase == 32)
+    {
+      Check(Answer("off-taken") == "failed:spawn_not_at_held_objective" && bridge.registry.groups.Count() == 1 && bridge.config.manpower == manpowerBefore && Told("off-taken", "spawn_not_at_held_objective"),
+        "a squad is not raised at a base the other side holds, and it costs nothing", enemyBase + ": " + Answer("off-taken"));
+      Begin(200, "", true);
+      wire.mapStatus = 413;
+      Go(33, 10);
+      return;
+    }
+    if (phase == 33)
+    {
+      Check(bridge.active && wire.Count("/api/map") == 1 && wire.Count("/api/tick") > 0, "a map the service refuses does not stop the bridge, which sends its snapshots", Maps());
+      Begin(200, "", true);
+      wire.mapStatus = 503;
+      Go(34, 100);
+      return;
+    }
+    if (phase == 34)
+    {
+      Check(bridge.active && wire.Count("/api/map") == 3 && wire.Count("/api/tick") > 100, "a map the service never answers is tried three times in the match, with snapshots between them", Maps());
+      Begin(200);
+      Go(35, 5);
+      return;
+    }
+    if (phase == 35)
+    {
+      wire.tickStatus = 401;
+      hurry = true;
+      Go(36, 2);
+      return;
+    }
+    if (phase == 36)
+    {
+      Check(bridge.active && bridge.keysRefused, "the keys are refused again", Asked());
+      // The service is away for the rest of the ten minutes.
+      bridge.keysRefusedAt -= StavkaRuntime.KEYS_WAIT_MINUTES * 60;
+      wire.tickStatus = 503;
+      Go(37, 2);
+      return;
+    }
+    if (phase == 37)
+    {
+      wire.tickStatus = 401;
+      Go(38, 2);
+      return;
+    }
+    if (phase == 38)
+    {
+      Check(bridge.active && bridge.keysRefused, "a key refused before and after an outage of ten minutes was not refused for ten minutes, and the bridge goes on", Asked());
+      wire.tickStatus = 200;
+      Go(39, 3);
+      return;
+    }
+    if (phase == 39)
+    {
+      Check(bridge.active && bridge.failures == 0, "when the service accepts it the same session goes on", Asked());
+      Begin(200);
+      wire.reportOutcome = true;
+      Go(40, 5);
+      return;
+    }
+    if (phase == 40)
+    {
+      Check(bridge.active && bridge.reportOutcome, "a new bridge is asked for the result", Asked());
+      wire.tickStatus = 409;
+      array<int> winners = {};
+      winners.Insert(GetGame().GetFactionManager().GetFactionIndex(GetGame().GetFactionManager().GetFactionByKey("USSR")));
+      bridge.End(SCR_GameModeEndData.Create(EGameOverTypes.FACTION_VICTORY_SCORE, null, winners));
+      Go(41, 3);
+      return;
+    }
+    Check(!bridge.active && wire.Last("/api/disconnect").Contains("\"reason\":\"mission_ended\",\"outcome\":{\"winner_factions\":[\"OPFOR\"]"), "a bridge refused after the end of its match says goodbye, with the result", wire.Last("/api/disconnect"));
     Finish();
   }
 
