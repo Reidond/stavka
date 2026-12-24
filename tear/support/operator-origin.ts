@@ -31,8 +31,11 @@ export interface Told {
   /** `<method> <path>`. */
   readonly route: string;
   readonly answers: ReadonlyArray<
-    /** `aheadMs`: how far its clock is ahead of the owner's computer (`Date`, as Cloudflare adds it). */
-    | { readonly but: unknown; readonly aheadMs?: number }
+    /**
+     * `aheadMs`: how far its clock is ahead of the owner's computer (`Date`, as Cloudflare adds it).
+     * `like`: the path whose fixed answer it is, for a session the stand-in does not have.
+     */
+    | { readonly but: unknown; readonly aheadMs?: number; readonly like?: string }
     | { readonly status: number; readonly code: string; readonly probes?: true }
     | { readonly redirect: string }
   >;
@@ -510,7 +513,7 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
       request.on("end", () => {
         const method = request.method ?? "";
         const url = new URL(request.url ?? "/", "http://stand-in");
-        const path = url.pathname;
+        let path = url.pathname;
         const sent = parsed(Buffer.concat(chunks).toString("utf8"));
         const token = header(request, "cf-access-token");
         seen.push({
@@ -524,6 +527,7 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
         });
         const own = told.get(token ?? "")?.find((entry) => entry.route === `${method} ${path}`);
         const next = own !== undefined && own.left.length > 1 ? own.left.shift() : own?.left[0];
+        if (next !== undefined && "but" in next) path = next.like ?? path;
         if (next !== undefined && "redirect" in next) {
           response.writeHead(302, { location: next.redirect });
           response.end();
