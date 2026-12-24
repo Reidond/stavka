@@ -1312,6 +1312,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
       // what the truck jammed at, do not count against the leg to the site.
       delivery.reboards = 0;
       delivery.jam.Forget();
+      // Nor does a STUCK the game reported as the truck came to the load: left
+      // standing, it would name an order other than the next one, and the
+      // truck would back off at the start of the leg to the site with nothing
+      // in its way.
+      delivery.putOut = -1;
       // The load is over: the reason ends with it (progressAt untouched).
       if (delivery.why == "loading") delivery.why = "-";
       DriveToPark(delivery);
