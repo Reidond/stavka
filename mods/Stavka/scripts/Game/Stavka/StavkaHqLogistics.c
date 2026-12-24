@@ -643,6 +643,28 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return Judged(faction, placePos, FindTruck(faction));
   }
 
+  // For a side without a truck: any vehicle at a headquarters, whosoever's, that
+  // drives on the trucks' navmesh can read it.
+  protected static AIPathfindingComponent Reader(notnull NavmeshWorldComponent mesh)
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    if (!campaign || !campaign.GetBaseManager()) return null;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases);
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || !base.IsHQ()) continue;
+      array<IEntity> vehicles = {};
+      base.StavkaStartingVehicles(vehicles);
+      foreach (IEntity entity : vehicles)
+      {
+        AIPathfindingComponent paths = Paths(Vehicle.Cast(entity));
+        if (paths && paths.GetNavmeshComponent() == mesh) return paths;
+      }
+    }
+    return null;
+  }
+
   protected int Judged(string faction, vector placePos, Vehicle truck)
   {
     StavkaHqSiteWay way = SiteWay(placePos);
@@ -657,6 +679,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (way.state != 0) return way.state;
     NavmeshWorldComponent mesh = StavkaHqSiteWay.Mesh();
     AIPathfindingComponent paths = Paths(truck);
+    if (!paths && mesh) paths = Reader(mesh);
     // Nothing to judge with: the truck the side buys will tell (Step).
     if (!mesh || !paths) return 1;
     if (!way.Loaded(mesh, now) || m_Judging || now - m_JudgedAt < TICK_SECONDS) return 0;
