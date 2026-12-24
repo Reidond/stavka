@@ -9,7 +9,7 @@
 // - sent-as-filled: a form sends one request with what the owner typed, and
 //   none while a field is not a valid number.
 // - refusal-shown: a refusal's message and code are on the page, and nothing
-//   of the kind when the form was taken.
+//   of the kind when the form was taken. A refused save names the model.
 // - ready-again: once there is an answer, good or bad, the form can be used
 //   again.
 // - a-button-says-which-build: each build has its own install button, and its
@@ -285,7 +285,10 @@ export default test<Act, State, { page: typeof page }>({
     expect(
       {
         refusal: said?.code ?? null,
-        shown: said === null || look.text.includes(`${said.message} (${said.code})`),
+        shown:
+          said === null ||
+          (look.text.includes(`${said.message} (${said.code})`) &&
+            (act.op !== "save" || said.message.includes(OTHER_MODEL[act.tier]))),
         failures: look.alerts.length > 0,
       },
       "refusal-shown",

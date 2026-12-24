@@ -90,7 +90,7 @@ export default test<Act, State, { page: typeof page }>({
     }
     if (action.op === "company") {
       state.companies += 1;
-      return void tab.send({ as: "company" });
+      return void tab.send({ as: "companies", count: 1 });
     }
     if (action.op === "tab") {
       const name = snap.look.controls.find((each) => each.startsWith(`${action.name} `));

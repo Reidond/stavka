@@ -19,7 +19,11 @@ export interface Unconfigured {
 export const deployWithout = async (variable: string): Promise<Unconfigured> => {
   const child = spawn("node", [PROGRAM], {
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, APP_WITHOUT: variable, STACK_VERBOSE: "1" },
+    env: {
+      ...process.env,
+      APP_VARS: JSON.stringify({ [variable]: null }),
+      STACK_VERBOSE: "1",
+    },
   });
   const gone = new Promise<void>((done) => child.once("exit", () => done()));
   let log = "";

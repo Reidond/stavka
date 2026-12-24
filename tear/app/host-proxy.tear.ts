@@ -4,8 +4,9 @@
 // between them able to go down or carry a stale bearer. Nobody but the owner
 // reaches the host, and what the host did becomes the documented answer: the
 // agent's answers and errors keep their status and code, a tunnel that is down
-// is `HOST_UNREACHABLE` and a refused bearer `HOST_REFUSED`. What the owner
-// asks a log for reaches the host as asked.
+// is `HOST_UNREACHABLE` and a refused bearer `HOST_REFUSED`. The host is asked
+// for what the owner asked for, by the table of `packages/host-api/README.md`,
+// and a log with the same query.
 import { type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { Agent, BUILDS, SCENARIOS, type Scenario } from "../host-agent/support/agent.ts";
@@ -142,6 +143,12 @@ const proxy = host<Trial, Act, Answer, Snap>({
   },
 });
 
+/** The agent's own endpoint for one of the app's. */
+const agentRoute = ({ method, path }: Request): string => {
+  const { pathname } = new URL(path, "http://app");
+  return `${method} /v1${pathname === `${H}/status` ? "/server" : pathname.slice(H.length)}`;
+};
+
 const ok = (status: number): boolean => status >= 200 && status < 300;
 const agentCode = (body: unknown): string | null => {
   const code = (body as { code?: unknown } | null)?.code;
@@ -174,6 +181,16 @@ export default test<Act, Record<string, never>, { proxy: typeof proxy }>({
           "restart",
         ] as const),
       }) as never,
+    ),
+    // Drawn often: a server that restarts for `Start` or stays down for `Restart` ends an evening.
+    generated<Act>(
+      "lifecycle",
+      g.object({
+        op: "host" as const,
+        who: g.constant<Who>("owner"),
+        endpoint: g.element(["start", "stop", "restart"] as const),
+      }) as never,
+      3,
     ),
     generated<Act>(
       "check",
@@ -228,9 +245,14 @@ export default test<Act, Record<string, never>, { proxy: typeof proxy }>({
     const last = carried.at(-1);
     // The app refuses a body it cannot accept itself, before the host.
     if (last === undefined && answer.status === 400) return;
-    if (action.op === "logs" && last !== undefined) {
-      const asked = new URL(last.path, "http://host-agent").searchParams;
-      expect(Object.fromEntries(asked), "log-query-carried").toEqual(action.query);
+    if (last !== undefined) {
+      const asked = new URL(last.path, "http://host-agent");
+      expect(`${last.method} ${asked.pathname}`, "host-asked-as-the-owner-did").toEqual(
+        agentRoute(request),
+      );
+      if (action.op === "logs") {
+        expect(Object.fromEntries(asked.searchParams), "log-query-carried").toEqual(action.query);
+      }
     }
     const isStatus = request.path === `${H}/status`;
     const body = answer.body as { reachable?: unknown; reason?: unknown } | null;
