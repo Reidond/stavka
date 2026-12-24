@@ -957,7 +957,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     Print(string.Format("[Stavka] Logistics: %1 task %2: starter truck %3 with %4 supplies, %5 m from the placement point; squad %6 boards it once a member of it is alive.", faction, taskId, delivery.truck.GetPrefabData().GetPrefabName(), Amounts(delivery.truck), vector.DistanceXZ(delivery.truck.GetOrigin(), placePos), delivery.squadId), LogLevel.NORMAL);
     // No order yet: the first one goes out from Step once the squad has a
     // living member (a recruit may still be in the engine's spawn queue).
-    PutOutDead(delivery.truck);
+    ClearSeats(delivery.truck);
     delivery.stage = "crew";
   }
 
@@ -3197,33 +3197,56 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
   }
 
+  // A living AI soldier no group has. The game leaves a soldier so when the
+  // player who recruited him lets him go or leaves the server
+  // (SCR_PlayerControllerGroupComponent.RemoveAiFromSlaveGroup): nobody orders
+  // him again, and he sits where he sat for the rest of the match.
+  protected static bool Stray(IEntity occupant)
+  {
+    if (!Alive(occupant) || GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(occupant) != 0) return false;
+    AIControlComponent control = AIControlComponent.Cast(occupant.FindComponent(AIControlComponent));
+    return control && control.GetControlAIAgent() && !control.GetControlAIAgent().GetParentGroup();
+  }
+
   // Somebody living sits in it. The game leaves the dead in their seats for ten
-  // minutes and more.
-  protected static bool Manned(Vehicle truck)
+  // minutes and more. `strays` false: a soldier nobody has does not count, so
+  // the truck can be chosen (ClearSeats puts him out); a truck with him in it
+  // is still not moved to another place or left to the game's clean-up.
+  protected static bool Manned(Vehicle truck, bool strays = true)
   {
     array<IEntity> occupants = {};
     Occupants(truck, occupants);
-    foreach (IEntity occupant : occupants) if (Alive(occupant)) return true;
+    foreach (IEntity occupant : occupants) if (Alive(occupant) && (strays || !Stray(occupant))) return true;
     return false;
   }
 
-  // The dead in its seats are put out at the door, as a soldier does it
-  // (SCR_RemoveCasualtyUserAction); its new crew could not sit there.
-  protected static void PutOutDead(Vehicle truck)
+  // Before its new crew comes. The dead in its seats are put out at the door,
+  // as a soldier does it (SCR_RemoveCasualtyUserAction); the crew could not
+  // sit there. A living soldier nobody has (Stray) gets out as a player's
+  // get-out action does it, or is set beside the truck when the game refuses.
+  protected static void ClearSeats(Vehicle truck)
   {
     array<IEntity> occupants = {};
     Occupants(truck, occupants);
-    int dead;
+    int dead, strays;
     foreach (IEntity occupant : occupants)
     {
       ChimeraCharacter body = ChimeraCharacter.Cast(occupant);
-      if (!body || Alive(body)) continue;
+      if (!body) continue;
       CompartmentAccessComponent access = body.GetCompartmentAccessComponent();
       if (!access || !access.GetCompartment()) continue;
+      if (Stray(body))
+      {
+        if (!access.GetOutVehicle(EGetOutType.ANIMATED, -1, ECloseDoorAfterActions.INVALID, false)) access.GetOutVehicle(EGetOutType.TELEPORT, -1, ECloseDoorAfterActions.INVALID, false);
+        strays++;
+        continue;
+      }
+      if (Alive(body)) continue;
       access.KickFromVehicle(access.GetCompartment().PickDoorIndexForPoint(body.GetOrigin()));
       dead++;
     }
     if (dead > 0) Print("[Stavka] Logistics: " + dead.ToString() + " dead soldier(s) put out of the truck at " + truck.GetOrigin().ToString() + " for its new crew.", LogLevel.NORMAL);
+    if (strays > 0) Print("[Stavka] Logistics: " + strays.ToString() + " soldier(s) no group has put out of the truck at " + truck.GetOrigin().ToString() + " for its new crew.", LogLevel.NORMAL);
   }
 
   protected static bool PlayerOwned(Vehicle truck)
@@ -3363,7 +3386,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       {
         Vehicle truck = Vehicle.Cast(entity);
         if (!truck || BoxFault(truck, false) != "" || Claimed(truck) || Destroyed(truck)) continue;
-        if (Manned(truck) || PlayerOwned(truck) || GivenUp(truck)) continue;
+        if (Manned(truck, false) || PlayerOwned(truck) || GivenUp(truck)) continue;
         if (transport && transport.IsVehicleSelected(truck)) continue;
         if (PlayerNear(truck) || DrivenOff(truck, base)) continue;
         return truck;

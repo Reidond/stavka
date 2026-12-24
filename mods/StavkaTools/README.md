@@ -855,7 +855,9 @@ other squad be recruited (about seven minutes). With `emptied` he recruits two
 and then a third: two must keep the lease, and with one left it must end (two
 minutes). With `driver` he recruits the soldier at the wheel of the moving truck:
 the delivery must end within 15 s as a player's action, with nothing counted
-against the site (three minutes).
+against the site (three minutes). With `letgo` he then lets that soldier go:
+the game leaves him at the wheel in no group, and the build must get the same
+truck again, with him out of it and a crew driving (four minutes).
 
 ## Seize tasks a player commander leaves
 

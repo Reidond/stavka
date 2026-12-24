@@ -1588,9 +1588,18 @@ Everything comes from the game:
   game has it back once it is destroyed, a player owns it or drove it off, or it
   is given up as stuck (below).
 - The dead stay in their seats for ten minutes and more. They do not make a truck
-  taken, and are put out at the door before the new crew comes (`PutOutDead`, as
+  taken, and are put out at the door before the new crew comes (`ClearSeats`, as
   the game's own action for a soldier does it). Logged:
   `<n> dead soldier(s) put out of the truck at <pos> for its new crew`.
+- Nor does a living AI soldier no group has (`Stray`): the game leaves a
+  recruited soldier so when the player lets him go or leaves the server, and
+  nobody orders him again. At the wheel he would keep the side's only engineer
+  truck for the rest of the match. The truck is chosen with him in it, and he
+  gets out before the new crew comes, as a player's get-out action does it
+  (set beside the truck if the game refuses). Logged:
+  `<n> soldier(s) no group has put out of the truck at <pos> for its new crew`.
+  A truck he sits in is still not moved to a better place and not left to the
+  game's clean-up.
 - Supplies are what the truck's box holds: the resource container of the
   building provider construction places from (`SERVICE_HQ` trait), read the
   same way construction reads it, with the pool the game's budget charges

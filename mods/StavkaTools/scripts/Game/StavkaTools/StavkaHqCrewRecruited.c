@@ -1,5 +1,5 @@
 // For the logistics run (StavkaHqLogisticsSmoke.c), the cases `recruited`,
-// `emptied` and `driver`: a player recruits soldiers out of the crew that is on
+// `emptied`, `driver` and `letgo`: a player recruits soldiers out of the crew that is on
 // its way to the truck, or the one at the wheel on the road. No client is connected: the player is an id no client holds, and
 // the group, its slave group and the calls are those a client's Recruit command
 // ends in on the server (as in StavkaHqLimitsSmoke.c).
@@ -12,12 +12,28 @@
 //              delivery must end within 15 s as a player's action (the build
 //              asks for another truck and crew; nothing counts against the
 //              site), not minutes later as stuck. The run ends there.
+//   letgo      as driver, and once the build has asked again the player lets
+//              him go (the server's end of the Dismiss command). The game
+//              leaves him at the wheel in no group. The build must get the
+//              same truck again, he must be out of it, and a crew must drive
+//              it. The run ends there.
+modded class StavkaHqLogistics
+{
+  // Read-only evidence: a delivery that started now would take this truck.
+  static bool StavkaWouldTake(string faction, IEntity truck)
+  {
+    return s_Instance && truck && s_Instance.FindTruck(faction) == truck;
+  }
+}
+
 class StavkaHqCrewRecruited
 {
   // The squads look once a second.
   static const float SEEN_SECONDS = 3;
   // driver: the delivery has ended as a player's action by then.
   static const float DRIVER_SECONDS = 15;
+  // letgo: a crew drives the truck again by then (the build asks for 60 s).
+  static const float AGAIN_SECONDS = 240;
 
   SCR_AIGroup playerGroup;
   ref array<SCR_ChimeraCharacter> taken = {};
@@ -29,6 +45,9 @@ class StavkaHqCrewRecruited
   int recruitsThen;
   // driver: how often players had ended the delivery before.
   int interruptedThen;
+  // letgo: where he was recruited, when the player spoke, the last log line.
+  vector tookAt;
+  float wordAt, saidAt;
 
   // While logistics has the lease, once a second. True: the run ended here.
   bool Step(notnull StavkaHqLogisticsSmoke smoke, float now)
@@ -95,13 +114,14 @@ class StavkaHqCrewRecruited
       smoke.caseTriggered = true;
       smoke.caseAt = now;
       smoke.caseTruck = vehicle;
+      tookAt = vehicle.GetOrigin();
       interruptedThen = build.interrupted;
       takenAt = now;
       stage = 1;
       bool leads = StavkaGroups.AgentOf(atWheel) == crew.group.GetLeaderAgent();
       string scene = crew.id + " on " + leg + " at " + Math.Round(StavkaHqLogisticsSmoke.Speed(vehicle)).ToString() + " m/s, " + crew.alive.ToString() + " were in the squad, he led it: " + leads.ToString();
       if (smoke.CaseCheck(Recruit(atWheel), "a player recruits the soldier at the wheel of the moving truck", scene)) return false;
-      smoke.Finish("case driver: no recruitment");
+      smoke.Finish("case " + smoke.caseName + ": no recruitment");
       return true;
     }
     bool asked = build.interrupted > interruptedThen;
@@ -120,6 +140,79 @@ class StavkaHqCrewRecruited
     smoke.CaseCheck(StavkaGroups.AgentOf(taken[0]).GetParentGroup() == playerGroup.GetSlave(), "the recruited driver stays the player's");
     smoke.Finish("case driver");
     return true;
+  }
+
+  // letgo, once a second from the recruitment on, until the run ends.
+  void Watch(notnull StavkaHqLogisticsSmoke smoke, float now)
+  {
+    StavkaHqBuild build = StavkaHqConstructionChecks.Build(smoke.engine, smoke.taskId);
+    Vehicle truck = Vehicle.Cast(smoke.caseTruck);
+    if (!build || !truck || taken.IsEmpty() || !taken[0])
+    {
+      End(smoke, false, "the build, the truck and the recruited driver stay");
+      return;
+    }
+    SCR_ChimeraCharacter him = taken[0];
+    AIAgent agent = StavkaGroups.AgentOf(him);
+    bool grouped = agent && agent.GetParentGroup();
+    bool atWheel = truck.GetPilotCompartmentSlot() && truck.GetPilotCompartmentSlot().GetOccupant() == him;
+    string state = Math.Round(now - takenAt).ToString() + " s after the recruitment: he sits in a vehicle " + him.IsInVehicle().ToString() + ", at the wheel " + atWheel.ToString() + ", is in a group " + grouped.ToString();
+    state += "; the truck stands " + Math.Round(vector.DistanceXZ(truck.GetOrigin(), tookAt)).ToString() + " m from where he was recruited, a delivery would take it now: " + StavkaHqLogistics.StavkaWouldTake(smoke.engine, truck).ToString();
+    state += "; build done " + build.done.ToString() + " " + build.doneWhy + " (" + build.doneDetail + "), players ended its delivery " + (build.interrupted - interruptedThen).ToString() + " time(s)";
+    if (stage == 1)
+    {
+      bool asked = build.interrupted > interruptedThen;
+      if (!asked && !build.done && now - takenAt < DRIVER_SECONDS) return;
+      if (!asked || build.done)
+      {
+        End(smoke, false, "the delivery ends as a player's action and the build asks again", state);
+        return;
+      }
+      smoke.CaseCheck(true, "the delivery ends as a player's action and the build asks again", state);
+      Dismiss(him);
+      agent = StavkaGroups.AgentOf(him);
+      wordAt = now;
+      stage = 2;
+      if (smoke.CaseCheck(agent && !agent.GetParentGroup() && atWheel, "the player lets him go: the game leaves him at the wheel, in no group")) return;
+      smoke.caseClosed = true;
+      smoke.Finish("case " + smoke.caseName + ": not let go");
+      return;
+    }
+    string leg;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    bool drives = !build.done && StavkaHqLogistics.Drive(smoke.engine, smoke.taskId, leg, vehicle, group, current, crewed, offered, held) && vehicle == truck && crewed && StavkaHqLogisticsSmoke.Speed(truck) >= 3;
+    if (!drives && !build.done && now - wordAt <= AGAIN_SECONDS)
+    {
+      if (now - saidAt < 10) return;
+      saidAt = now;
+      Print("[StavkaHqLogisticsSmoke] case " + smoke.caseName + ": " + state + ".", LogLevel.NORMAL);
+      return;
+    }
+    smoke.caseClosed = true;
+    smoke.CaseCheck(drives, "the truck whose driver the player let go is taken again and a crew drives it", state);
+    smoke.CaseCheck(drives && !him.IsInVehicle(), "the soldier no group has is out of the truck its new crew drives", state);
+    smoke.Finish("case " + smoke.caseName);
+  }
+
+  protected void End(notnull StavkaHqLogisticsSmoke smoke, bool passed, string label, string detail = "")
+  {
+    smoke.caseClosed = true;
+    smoke.CaseCheck(passed, label, detail);
+    smoke.Finish("case " + smoke.caseName);
+  }
+
+  // The player lets the soldier go, as his Dismiss command ends on the server
+  // (SCR_PlayerControllerGroupComponent.RemoveAiFromSlaveGroup).
+  protected void Dismiss(SCR_ChimeraCharacter soldier)
+  {
+    SCR_AIGroup slave = playerGroup.GetSlave();
+    if (slave.GetAgentsCount() == 1) slave.Deactivate();
+    slave.RemoveAgentFromControlledEntity(soldier);
+    SCR_GroupsManagerComponent.GetInstance().AskRemoveAiMemberFromGroup(RplComponent.Cast(slave.FindComponent(RplComponent)).Id(), soldier.GetRplComponent().Id());
   }
 
   // The run of `recruited` built its base.
