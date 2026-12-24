@@ -59,6 +59,11 @@ const window = new Window({
 // checks a body against its own `ArrayBuffer`: one realm for both, as in a
 // browser.
 window.ArrayBuffer = ArrayBuffer;
+// Of an answer it cannot read, the page's HTTP client looks through all that the
+// answer has, up to the page's own `Object.prototype`. What happy-dom made is of
+// Node's realm and never comes to that end: the search went on through
+// `__proto__` to prototypes, whose accessors throw. A browser has one realm.
+delete Object.prototype.__proto__;
 
 let answering = false;
 const wall = Date.now.bind(Date);

@@ -25,7 +25,8 @@ export interface Seen {
  * fixed answer: each entry once, in order, the last one from then on. Either
  * the fixed answer with some fields changed (`but`; the entries of a list are
  * each made from the fixed list's first; `{ ago_ms }` is the time that long
- * before the answer), a refusal in the error envelope, or a redirect.
+ * before the answer), a refusal in the error envelope, a redirect, or the page
+ * with this status that Cloudflare sends while the deployment does not answer.
  */
 export interface Told {
   /** `<method> <path>`. */
@@ -35,6 +36,7 @@ export interface Told {
     | { readonly but: unknown; readonly aheadMs?: number }
     | { readonly status: number; readonly code: string; readonly probes?: true }
     | { readonly redirect: string }
+    | { readonly page: number }
   >;
 }
 
@@ -527,6 +529,11 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
         if (next !== undefined && "redirect" in next) {
           response.writeHead(302, { location: next.redirect });
           response.end();
+          return;
+        }
+        if (next !== undefined && "page" in next) {
+          response.writeHead(next.page, { "content-type": "text/html" });
+          response.end(`<html><body>error code: ${next.page}</body></html>`);
           return;
         }
         const route = routes.find((entry) => entry[0] === method && entry[1] === path);

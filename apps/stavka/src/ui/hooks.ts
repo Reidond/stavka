@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BROKEN, type Failure, type OperatorClient, request, TIMED_OUT } from "./client";
 import { serverNow, serverTime } from "./format";
+import { DEPLOYMENT_DOWN } from "./outage-view";
 
 export interface PollOptions {
   /**
@@ -259,7 +260,7 @@ const MAY_BE_MADE =
 const writeFailure = (error: Failure): Failure =>
   error === TIMED_OUT
     ? { ...error, title: UNANSWERED, message: `No answer in time. ${MAY_BE_MADE}` }
-    : error === BROKEN
+    : error === BROKEN || error.code === DEPLOYMENT_DOWN
       ? { ...error, title: UNANSWERED, message: `${error.message} ${MAY_BE_MADE}` }
       : error;
 

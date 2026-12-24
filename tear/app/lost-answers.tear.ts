@@ -1,9 +1,10 @@
 // Pass 1. The war room when requests get no answer (`apps/stavka/README.md`,
 // "Actions on a mission" and "Live view"): a write has a time limit like a
 // read, 30 s, after which its controls can be used again; a write whose answer
-// was lost, by that limit or by a broken connection, may have been made and is
-// not called failed; and an alert, which a screen reader reads out at every
-// change, does not change with the clock while nothing else does.
+// was lost, by that limit, by a broken connection or because Cloudflare answered
+// in the deployment's place, may have been made and is not called failed; and an
+// alert, which a screen reader reads out at every change, does not change with
+// the clock while nothing else does.
 //
 // The tab is the built client in happy-dom (`../support/owner-tab.ts`) with
 // its clock ten times as fast as the wall, so that its limits come in a test.
@@ -17,6 +18,9 @@
 // - cut-is-told: the View cell then says DISCONNECTED, does not call the last
 //   good read younger than the cut, and tries again within 8 s, however long
 //   the cut.
+// - outage-is-told: when Cloudflare answers 502 in the deployment's place, the
+//   page says that the deployment does not answer and that the game server
+//   connects again by itself, and not to sign in again.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, ownerTabHost, type Snap } from "../support/owner-tab.ts";
@@ -26,14 +30,16 @@ type Write = "revoke" | "renew";
 type Act =
   | { readonly op: "start" }
   | { readonly op: "write"; readonly write: Write }
-  /** From now on writes get no answer: they hang, or their connection breaks. */
-  | { readonly op: "lose-writes"; readonly how: "hold" | "refuse" }
-  | { readonly op: "cut" }
+  /** From now on writes get no answer: they hang, their connection breaks, or Cloudflare answers. */
+  | { readonly op: "lose-writes"; readonly how: "hold" | "refuse" | "down" }
+  | { readonly op: "cut"; readonly how: "refuse" | "down" }
   | { readonly op: "heal" }
   | { readonly op: "wait" };
 
 interface State {
-  link: "up" | "hold" | "refuse" | "cut";
+  link: "up" | "hold" | "refuse" | "down" | "cut";
+  /** Cloudflare answers what the link does not pass on. */
+  outage: boolean;
   /** The write that got no answer, and for how long at least, by the tab's clock. */
   lost: { readonly write: Write; readonly ms: number } | null;
   /** How long every request has been refused at least, by the tab's clock, when the last action was a wait. */
@@ -67,7 +73,7 @@ const BUTTONS: Readonly<Record<Write, readonly [open: string, confirm: string]>>
 
 /** The page must have given up on the write: soon when its connection broke, else after the limit. */
 const givenUp = ({ link, lost }: State): boolean =>
-  lost !== null && lost.ms >= (link === "refuse" ? 0 : WRITE_LIMIT_MS) + MARGIN_MS;
+  lost !== null && lost.ms >= (link === "hold" ? WRITE_LIMIT_MS : 0) + MARGIN_MS;
 
 const page = ownerTabHost("{session}", 10);
 
@@ -75,7 +81,7 @@ export default test<Act, State, { page: typeof page }>({
   id: "app-lost-answers",
   maxSteps: 7,
   hosts: { page },
-  state: () => ({ link: "up", lost: null, waitedCut: 0 }),
+  state: () => ({ link: "up", outage: false, lost: null, waitedCut: 0 }),
   choices(w): Choice<Act>[] {
     const snap = w.snapshots.page as Snap | undefined;
     if (snap === undefined || snap.epoch === 0) return [choice<Act>({ op: "start" })];
@@ -90,7 +96,9 @@ export default test<Act, State, { page: typeof page }>({
       return [
         choice<Act>({ op: "lose-writes", how: "hold" }, 2),
         choice<Act>({ op: "lose-writes", how: "refuse" }),
-        choice<Act>({ op: "cut" }),
+        choice<Act>({ op: "lose-writes", how: "down" }),
+        choice<Act>({ op: "cut", how: "refuse" }),
+        choice<Act>({ op: "cut", how: "down" }),
       ];
     }
     return [
@@ -110,14 +118,17 @@ export default test<Act, State, { page: typeof page }>({
         return send({ as: "grant" });
       case "lose-writes":
         state.link = action.how;
+        state.outage = action.how === "down";
         return send({ as: "fault", requests: "writes", link: action.how });
       case "cut":
         state.link = "cut";
-        return send({ as: "fault", requests: "all", link: "refuse" });
+        state.outage = action.how === "down";
+        return send({ as: "fault", requests: "all", link: action.how });
       case "heal":
         // The dialog of a renewal stays open over its failure.
         if (state.lost?.write === "renew") send({ as: "press", name: "Cancel" });
         state.link = "up";
+        state.outage = false;
         state.lost = null;
         return send({ as: "fault", requests: "all", link: "up" });
       case "write":
@@ -134,6 +145,16 @@ export default test<Act, State, { page: typeof page }>({
   check(w) {
     const { look } = w.snapshots.page;
     const { state } = w;
+    if (state.outage && (state.waitedCut > 0 || (state.lost !== null && givenUp(state)))) {
+      const said = look.dialog?.text ?? look.text;
+      assert(
+        said.includes("The deployment does not answer (HTTP 502)") &&
+          said.includes("connects again by itself") &&
+          !said.includes("sign in again"),
+        "outage-is-told",
+        `Cloudflare answered 502, and the page says "${/[^.]*(does not answer|did not complete).*/.exec(said)?.[0].slice(0, 300) ?? "nothing"}"`,
+      );
+    }
     if (state.waitedCut > 0) {
       assert(
         look.alerts.length <= MAX_ALERTS,

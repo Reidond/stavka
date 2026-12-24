@@ -67,6 +67,9 @@ working directory, terminal and exit code.
 - A failure is printed on stderr with its code and, when the CLI knows it, the command to run next.
   That includes a command line it does not understand: stdout stays empty and the message names the
   `--help` to read.
+- While the deployment is down Cloudflare answers in its place, with 502 to 504 or 520 to 530. The CLI
+  then says that the deployment does not answer, in the words of the pages, and what to do
+  (`DEPLOYMENT_DOWN`, exit 1). Another status the contract does not have is `UNEXPECTED_STATUS`.
 - With `--json` stderr is JSON too, one document per line: `{ "note" }` for a hint, and for a failure
   a last line `{ "error": { "code", "message", "kind", "hint"?, "detail"? } }`. `detail` holds the
   probes of a rejected save.
@@ -159,7 +162,8 @@ never part of `pnpm verify` or CI.
   origin and a stand-in `cloudflared`: every command the help lists reaches its endpoint with the
   token and exits 0, the token is never printed, an unconfirmed destructive command changes
   nothing, and without a login nothing is sent. A new command needs an entry in its table. Beside
-  it, `output.tear.ts` holds what a failed command prints, `states.tear.ts` what the text says of a
+  it, `output.tear.ts` holds what a failed command prints, `outage.tear.ts` what one prints while the
+  deployment is down, `states.tear.ts` what the text says of a
   grant, a cap, a decision and an earlier mission, `asks-first.tear.ts` what is typed at a question
   on a terminal, and `follow-decisions.tear.ts` and `follow-check.tear.ts` run the commands that
   follow against the built stack.

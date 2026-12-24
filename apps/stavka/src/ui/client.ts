@@ -1,9 +1,10 @@
 import { Cause, Duration, Effect, Exit, Option } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
 import { OperatorApi } from "../api";
 import { heardAt } from "./format";
+import { DEPLOYMENT_DOWN, OUTAGE_NEXT, outageText } from "./outage-view";
 
 const makeClient = HttpApiClient.make(OperatorApi, {
   baseUrl: window.location.origin,
@@ -55,9 +56,16 @@ const isEnvelope = (error: unknown): error is { readonly error: Failure } =>
   "message" in error.error &&
   typeof error.error.message === "string";
 
-/** A declared error keeps its code and message. Anything else is the network or Access. */
-export const toFailure = (error: unknown): Failure =>
-  isEnvelope(error) ? { code: error.error.code, message: error.error.message } : BROKEN;
+/**
+ * A declared error keeps its code and message. Anything else is Cloudflare in
+ * the deployment's place, the network or Access.
+ */
+export const toFailure = (error: unknown): Failure => {
+  if (isEnvelope(error)) return { code: error.error.code, message: error.error.message };
+  const status = HttpClientError.isHttpClientError(error) ? error.response?.status : undefined;
+  const outage = status === undefined ? null : outageText(status);
+  return outage === null ? BROKEN : { code: DEPLOYMENT_DOWN, message: `${outage} ${OUTAGE_NEXT}` };
+};
 
 export interface RequestOptions {
   /** Give up after this long: the fetch is aborted and the outcome is `REQUEST_TIMEOUT`. */

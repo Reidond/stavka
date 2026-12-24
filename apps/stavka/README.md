@@ -97,8 +97,8 @@ and for a match that has none.
 Everything the operator UI shows and does is also a command of the `stavka` CLI (`apps/cli`), over
 the same operator API: `pnpm stavka --help` lists the commands by page. `pnpm verify` fails when
 the contract, the UI and the CLI stop covering the same endpoints (`tools/tasks/src/parity.ts`).
-The view modules `src/ui/{format,host-view,models-view,revision-view,session-view,stop-view}.ts` are exported
-as `@stavka/app/view/*` so the CLI prints the texts the pages and dialogs show.
+The view modules `src/ui/{format,host-view,models-view,outage-view,revision-view,session-view,stop-view}.ts` are
+exported as `@stavka/app/view/*` so the CLI prints the texts the pages and dialogs show.
 
 The CLI signs in as the owner through Cloudflare Access, never with the game's service token. Once
 per machine, run `cloudflared access login https://stavka.sands.red`; after that each command asks
@@ -255,6 +255,9 @@ is open:
 - Every read has a timeout (30 s by default; the war room 8 s), after which its fetch is aborted
   and it counts as failed. `request` (`src/ui/client.ts`) always resolves, whatever the call does.
 - After a failed read the next one waits 1, 2, 4 s and so on, up to 30 s (the war room 8 s).
+- While the deployment is down Cloudflare answers in its place, with 502 to 504 or 520 to 530. The page
+  then says that the deployment does not answer and what to do (`DEPLOYMENT_DOWN`,
+  `src/ui/outage-view.ts`), as the CLI does.
 - A heartbeat every second starts a read whose timer a background tab lost, and replaces a read
   that outlived its timeout without settling.
 - Reads stop while the page is hidden. When it is shown again, restored from the back-forward
