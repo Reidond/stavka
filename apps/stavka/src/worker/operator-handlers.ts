@@ -20,6 +20,21 @@ import { Commander, describeFailure, Inference } from "./upstream";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
+ * The debrief as a file. A model wrote it, or the names on a map did, and the
+ * file is read in whatever opens Markdown, which would load an image and show
+ * a link as its words. A backslash leaves each the characters it is written
+ * as: after the `]` that a link, an image or a link's definition goes on from,
+ * and before a `<` that could open HTML or an address, unless one is there
+ * already. No word is taken out.
+ */
+const followsNothing = (markdown: string): string =>
+  markdown
+    .replace(/\](?=[([:])/g, "]\\")
+    .replace(/(\\*)<(?=\S)/g, (found: string, slashes: string) =>
+      slashes.length % 2 === 0 ? `${slashes}\\<` : found,
+    );
+
+/**
  * Owner-only, by the `OWNER_EMAILS` allow-list. A write whose `Origin` is not
  * this origin is refused, so another site cannot ride the owner's Access cookie.
  */
@@ -276,7 +291,7 @@ export const SessionsHandlersLive = HttpApiBuilder.group(AppApi, "sessions", (ha
               /[^A-Za-z0-9._-]+/g,
               "_",
             );
-          return HttpServerResponse.text(debrief.markdown, {
+          return HttpServerResponse.text(followsNothing(debrief.markdown), {
             contentType: "text/markdown; charset=utf-8",
             headers: {
               "content-disposition": `attachment; filename="${name}.md"`,

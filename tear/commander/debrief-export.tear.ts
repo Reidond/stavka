@@ -10,9 +10,9 @@
 //
 // - game-text-is-only-data: a model call holds the name in its document only.
 // - the-export-follows-nothing: the exported file has no link, image or HTML
-//   that a Markdown reader would follow or load. It does today (#425).
+//   that a Markdown reader would follow or load (#425).
 // - the-export-says-what-was-written: the words are still in it.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { connect, OBJECTIVES } from "../support/wire.ts";
@@ -20,8 +20,6 @@ import { acknowledged, type Game, newGame, SQUADS, tick } from "./game.ts";
 import { answered, GENERAL_ALWAYS_CALLS, type OpenCall } from "./llm.ts";
 import { end } from "./mission.ts";
 import { grant, outage, tierOf } from "./provider.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/425";
 
 type Act =
   /** The game connects, on a map whose farm has this name. */
@@ -58,18 +56,22 @@ const WRITES: ReadonlyArray<(nonce: string) => string> = [
     `# Debrief ${nonce}\n\nSee [the report][1] or [here][].\n\n[1]: https://example.invalid/r\n[here]: https://example.invalid/h`,
   (nonce) =>
     `# Debrief ${nonce}\n\n<img src="https://example.invalid/b.png">\n\n<a href="https://example.invalid/h">The report</a>`,
+  // One backslash already leaves the sign a character; two are a backslash, and the sign is live.
+  (nonce) =>
+    `# Debrief ${nonce}\n\nA \\<b> stays, and \\\\<img src="https://example.invalid/c.png"> would load.`,
 ];
 
 /**
  * What a Markdown reader follows or loads, by how it is written: `](` of a
  * link or an image, `][` and `]:` of a link by reference, and the start of an
- * HTML tag. A backslash before the second sign leaves all of them the
- * characters they are.
+ * HTML tag or of an address in angle brackets. A backslash before the second
+ * sign leaves all of them the characters they are; two backslashes are a
+ * backslash, and leave nothing.
  */
 const FOLLOWED: ReadonlyArray<readonly [what: string, written: RegExp]> = [
   ["a link or an image", /\]\(/],
   ["a link by reference", /\]\[|\]:/],
-  ["HTML", /(?<!\\)<[A-Za-z/!?]/],
+  ["HTML", /(?<!\\)(?:\\\\)*<[A-Za-z0-9/!?]/],
 ];
 
 interface Asked {
@@ -168,7 +170,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       `the map has ${JSON.stringify(nameOf(state))}; the file is ${JSON.stringify(file)}`,
     );
     const followed = FOLLOWED.filter(([, written]) => written.test(file));
-    if (followed.length > 0) knownBug("the-export-follows-nothing", { issue: ISSUE });
     assert(
       followed.length === 0,
       "the-export-follows-nothing",
