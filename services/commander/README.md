@@ -207,6 +207,10 @@ the look finds something new (`PRODUCT.md` section 5.3).
 - A decision that failed, was discarded or never came back leaves no digest:
   the next look is a call. A call the object was awaiting when it was evicted
   never comes back: the object that starts next closes its decision as failed.
+  An open call keeps the object in memory for up to 15 minutes
+  (`durable_object_io_tasks_prevent_eviction` in `wrangler.jsonc`, charged as
+  the object's duration), so a silent game and a late alarm do not cost the
+  call; a deployment or a reset of the object still does.
 - An early trigger (`event:…`, `sergeant:…`) is never compared.
 - In a native-seat epoch (`hq_mode`) nothing else acts for the faction, so
   whatever adds to `general_recalls` also asks for an early look (`hq:look`),

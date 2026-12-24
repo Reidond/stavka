@@ -260,8 +260,9 @@ What the bridge does about it:
   `INVALID_MESSAGE`), as with an empty text in it. Three failures in a row lend
   the seat, as for a Commander that does not answer; the log then says `HQ: no
   valid tick after 3 attempts` in place of `HQ: Commander unreachable`.
-- An order without an answer is answered `failed` (`hq_native_refused`) and is
-  not carried out again.
+- An order without an answer is answered `failed` and is not carried out again:
+  `script_error` for an order to a squad, `hq_native_refused` for the seat's,
+  since its general is told to choose another option after that one.
 
 The engine writes an error with its stack to `console.log` as `Virtual Machine
 Exception`; the addon cannot see or count them. It adds one line for each order
@@ -1717,9 +1718,10 @@ however far. So this grid leaves out the ground within 1.5 m of a vehicle and,
 off the road, within 2.8 m of a tree, as far as 60 m from the truck. If no way
 leads out, the truck changes places with the first of the other starting
 vehicles from whose place one does. Both must stand empty where the game put
-them, Stavka must be in control of the side, and no player may own one or be
-within 300 m; if that does not hold it is tried again until the first delivery
-takes the truck. One that is deleted, destroyed or driven off meanwhile is
+them, Stavka must be in control of the side, no player may own one or be
+within 300 m, and no other vehicle and nobody on foot may stand where one of
+the two would go; if that does not hold it is tried again until the first
+delivery takes the truck. One that is deleted, destroyed or driven off meanwhile is
 passed over for the next. The game itself put each of them where nothing stood
 within 6 m, so either fits in the other's place. These vehicles come from the
 headquarters (`SpawnStartingVehicles`), not from the map's ambient vehicle
@@ -1745,6 +1747,16 @@ one that ended `stuck` twice within 20 m of one place, for any reason, is left
 alone (`no_truck`: no Establish is offered) until it stands
 more than 20 m from there. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
+
+**A closed gate.** Where a gate closes the road, the game itself stops the
+truck, sends one soldier out to open it, waits until he sits again, and drives
+on (`HandleFailedNavlinkDoor.bt`). That takes longer than the 8 s above, and a
+new order in the middle of it leaves the soldier behind, so the truck counts as
+neither jammed nor stalled in that time, for at most 120 s a gate: the game
+prefers a soldier on foot, who may come from 400 m away. If he dies, the game
+sends another. If the 120 s run out, the rule for a jammed truck applies again,
+up to its end `stuck`. Logged: `the truck waits at <pos> for a soldier to open a
+gate, <n> m from the goal`.
 
 A parked truck needs about 10 s to start: the driver plans its way, releases
 the handbrake and starts the engine first. So after every drive order, the ones
@@ -1865,8 +1877,13 @@ member of the squad at the wheel and the leader within 20 m of the truck but
 not in it, the driver becomes the squad's leader
 (`AIGroup.SetNewLeader`, as `SCR_AIGroup.SetNewConsciousLeader` calls it when a
 leader falls), the same get-in order completes on the leader, and the drive
-starts. Whoever is left outside follows on foot, as the fourth soldier always
-does.
+starts. When it is the driver who cannot get in, two of the squad sit in the cab
+beside an empty wheel; after 30 s of that one of them moves over to it, by the
+call with which the game's own AI changes seats
+(`CompartmentAccessComponent.GetInVehicle`, as in `SCR_AIChangeCompartment`),
+and the get-in order completes on the leader (`moves over to it from his seat`
+in the log). Whoever is left outside follows on foot, as the fourth soldier
+always does.
 
 Every new drive order (after boarding, a load, a replan, a stall's new move or
 a repark) needs a squad member at the wheel and the real group leader in this
