@@ -12,7 +12,7 @@ export const alarm = define({
   control: "the alarm above the live sessions",
   summary: "What keeps the models from commanding the sessions you granted",
   details: [
-    "Watches the sessions with a grant that has not expired: the host, the game server, its bridges, the disk, the grant's budget and the models.",
+    "Watches the sessions with a grant that has not expired: the host, the game server, its bridges, the addon's scripts, the disk, the grant's budget and the models.",
     "Exit 0 when the check could be made, whatever it found; `troubles` in the answer lists what is wrong.",
   ],
   config: {},

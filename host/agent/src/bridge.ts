@@ -1,6 +1,7 @@
 import type { BridgeSide, BridgeStatus } from "@stavka/host-api";
 
 import type { RawLogLine } from "./podman";
+import { applyErrorLine, type ErrorScan, NO_ERRORS, withGap } from "./script-errors";
 
 /**
  * The addon's own log lines (`mods/Stavka/scripts/Game/Stavka/StavkaRuntime.c`),
@@ -156,14 +157,19 @@ export interface BridgeScan extends Bridges {
   readonly started_at_ms: number;
   /** The time of the newest line read so far. */
   readonly scanned_to_ms: number | null;
+  /** How many lines of that time were read; the log may get more of the same millisecond. */
+  readonly scanned_lines: number;
+  readonly script_errors: ErrorScan;
 }
 
 /**
  * Continue a scan with the newest `tail` lines of the same process, oldest
  * first. Lines at or after the last one read are applied; applying the lines
- * of that same millisecond again changes nothing. When the window is full and
+ * of that same millisecond again changes nothing in a bridge, and for the
+ * script errors those already read are left out. When the window is full and
  * starts after the last line read, lines were missed: the state is then only
- * what this window shows, and `unknown` if it shows nothing.
+ * what this window shows, and `unknown` if it shows nothing. The errors of
+ * the lines that were missed are not in the count, which says so.
  */
 export const continueScan = (
   previous: BridgeScan | null,
@@ -174,7 +180,8 @@ export const continueScan = (
   const same = previous !== null && previous.started_at_ms === startedAtMs;
   const cursor = same ? previous.scanned_to_ms : null;
   const oldest = lines.find((line) => line.atMs !== null)?.atMs ?? null;
-  const missed = cursor !== null && lines.length >= tail && oldest !== null && oldest > cursor;
+  const full = lines.length >= tail;
+  const missed = cursor !== null && full && oldest !== null && oldest > cursor;
   let known: Bridges = !same
     ? UNKNOWN_BRIDGES
     : !missed
@@ -185,11 +192,26 @@ export const continueScan = (
             bridge: { ...UNKNOWN_BRIDGE, mission_epoch: previous.bridge.mission_epoch },
             bridges: [],
           };
+  const read = same && cursor !== null ? previous.scanned_lines : 0;
+  let errors = same && cursor !== null ? previous.script_errors : NO_ERRORS;
+  if (full && (cursor === null || oldest === null || oldest >= cursor)) errors = withGap(errors);
   let scannedTo = cursor;
+  let atScannedTo = 0;
   for (const line of lines) {
     if (cursor !== null && (line.atMs === null || line.atMs < cursor)) continue;
     known = applyBridgeLine(known, line);
-    if (line.atMs !== null && (scannedTo === null || line.atMs > scannedTo)) scannedTo = line.atMs;
+    if (line.atMs !== null && (scannedTo === null || line.atMs > scannedTo)) {
+      scannedTo = line.atMs;
+      atScannedTo = 0;
+    }
+    if (line.atMs === scannedTo) atScannedTo += 1;
+    if (scannedTo !== cursor || atScannedTo > read) errors = applyErrorLine(errors, line);
   }
-  return { started_at_ms: startedAtMs, scanned_to_ms: scannedTo, ...known };
+  return {
+    started_at_ms: startedAtMs,
+    scanned_to_ms: scannedTo,
+    ...known,
+    scanned_lines: scannedTo === cursor ? Math.max(read, atScannedTo) : atScannedTo,
+    script_errors: errors,
+  };
 };

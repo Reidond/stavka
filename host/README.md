@@ -541,6 +541,20 @@ prints why and exits 0, and the container is `stopped`. Only two starts skip
 that test, because they cannot reach a backend: `-noBackend`, and the
 check-only capture mode.
 
+### Errors in the addon's scripts
+
+An error in a script ends the function it happens in, and the game goes on, so
+the match can look well while a part of the addon does not work. The Host page
+and `pnpm stavka host status` show how many errors of `scripts/Game/Stavka/`
+the running server process wrote to its log, and of the last one the time, the
+reason and the place in the script (`agent/README.md`, "Script errors"). While
+the last one is not older than five minutes, the alarm names it too
+(`apps/stavka/README.md`, "The alarm"). The whole stack is in the server log:
+
+```
+podman logs --since 10m reforger-server 2>&1 | grep -A 20 'Virtual Machine Exception'
+```
+
 ### What grows on the host
 
 Measured on 2026-12-23, after two weeks. Nothing that grows by itself can fill the
