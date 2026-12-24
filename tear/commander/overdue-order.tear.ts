@@ -6,7 +6,10 @@
 // sat idle for two minutes, and not before. It is seen somewhere else at every
 // report, so it never counts as stuck. A sergeant's order names no base: once
 // the owner has taken the grant back, the rules leave the squad with it for
-// five minutes and then send it to the base.
+// five minutes and then send it to the base. Now and then the game reports, with
+// the news that the squad carried its order out, that the order before it had
+// run out of time: that says nothing of the newer one, which is not given again
+// for two minutes.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -27,6 +30,8 @@ type Act =
       /** The time that passes before the game reports. */
       readonly seconds: number;
       readonly status: "moving" | "idle";
+      /** The squad has carried its order out, and only now the game says how the one before ended. */
+      readonly late?: true;
     }
   /** Every sergeant will answer "hold". */
   | { readonly op: "script" }
@@ -52,6 +57,10 @@ interface State {
   had: { readonly id: string; readonly at: number; readonly keep: number } | null;
   /** That order is over by now. */
   due: boolean;
+  /** The order before that one, until the game says how it ended. */
+  older: string | null;
+  /** The orders the game said the end of. */
+  ended: string[];
 }
 
 // A sergeant round with every report.
@@ -85,24 +94,39 @@ export default test<Act, State, { stavka: typeof stack }>({
     sent: [],
     had: null,
     due: false,
+    older: null,
+    ended: [],
   }),
   choices(w): Choice<Act>[] {
-    const { sent, lent, game } = w.state;
+    const { sent, lent, game, had, older, clock } = w.state;
+    const order = newest(w.snapshots.stavka.detail as Detail | null);
     const first = choice<Act>({ op: "report", seconds: 0, status: "moving" });
     if (lent === "soon") return [game.acked === null ? first : choice<Act>({ op: "grant" })];
     if (lent === null && sent.length === 0) {
       return game.acked === null ? [first, choice<Act>({ op: "script" })] : [first];
     }
     if (lent === "now") {
-      const order = newest(w.snapshots.stavka.detail as Detail | null);
       const held = order !== undefined && baseOf(order) === null;
       if (held && sent.includes(order.command_id)) return [choice<Act>({ op: "revoke" })];
       return [choice<Act>({ op: w.state.met && !held ? "wait" : "fight" })];
     }
+    // A newer order leaves with the game's next report.
+    const newer = order?.command_id !== had?.id;
+    const ends =
+      lent === null &&
+      !newer &&
+      older !== null &&
+      had !== null &&
+      sent.includes(had.id) &&
+      clock - had.at < IDLE_SECONDS;
     return [
       choice<Act>({ op: "report", seconds: 100, status: "idle" }, 2),
       choice<Act>({ op: "report", seconds: 100, status: "moving" }),
       choice<Act>({ op: "report", seconds: 400, status: "moving" }, 4),
+      ...(newer && lent === null
+        ? [choice<Act>({ op: "report", seconds: 0, status: "moving" }, 8)]
+        : []),
+      ...(ends ? [choice<Act>({ op: "report", seconds: 0, status: "idle", late: true }, 8)] : []),
     ];
   },
   act(w, action) {
@@ -110,6 +134,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const order = newest(w.snapshots.stavka.detail as Detail | null);
     if (order !== undefined && order.command_id !== state.had?.id) {
       const keep = baseOf(order) === null ? NO_BASE_SECONDS : OVERDUE_SECONDS;
+      state.older = state.had?.id ?? null;
       state.had = { id: order.command_id, at: state.clock, keep };
     }
     if (action.op === "script") {
@@ -138,8 +163,25 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.clock += seconds;
     if (!fights) state.metres += 100;
     const age = state.had === null ? 0 : state.clock - state.had.at;
-    state.due = state.had !== null && age >= (status === "idle" ? IDLE_SECONDS : state.had.keep);
-    const receipts: Receipt[] = state.sent.map((id) => ({ command_id: id, status: "accepted" }));
+    const receipts: Receipt[] = [];
+    if (
+      action.op === "report" &&
+      action.late === true &&
+      state.older !== null &&
+      state.had !== null
+    ) {
+      receipts.push(
+        { command_id: state.older, status: "failed", reason: "order_timeout" },
+        { command_id: state.had.id, status: "completed" },
+      );
+      state.ended.push(state.older, state.had.id);
+      state.older = null;
+    }
+    for (const id of state.sent) {
+      if (!state.ended.includes(id)) receipts.push({ command_id: id, status: "accepted" });
+    }
+    const over = status === "idle" || state.ended.includes(state.had?.id ?? "");
+    state.due = state.had !== null && age >= (over ? IDLE_SECONDS : state.had.keep);
     const only = group("g-only");
     const [x, y, z] = only.position;
     const position: Vector3 = [x + state.metres, y, z];

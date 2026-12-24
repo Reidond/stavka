@@ -10,7 +10,8 @@
 //   the provider received, at no less than it charged, and says how many of them
 //   were lost; without those it is exactly what the provider charged for the rest.
 // - answered: a call says how it ended; one that no alarm has sent after half its
-//   deadline ends there, as `not_started`.
+//   deadline ends there, as `not_started`, and by then the alarm was set more than
+//   once: again after 250 ms, in case the first was lost.
 // - counted-at-most: a call that was lost counts as no more than its attempts
 //   can have cost: what was learned of an answered one, and the bytes and
 //   `max_tokens` of the one without an answer. One not sent costs nothing.
@@ -223,13 +224,21 @@ export default test<Act, State, { inference: typeof inference }>({
     const attempts = upstream.length;
     const sent = attempts > 0 ? 1 : 0;
     const charged = act.end === "error" ? 0 : attempts * charge(act.model, act.output);
-    const { status: said, failure } = (body ?? {}) as { status?: string; failure?: string };
+    const {
+      status: said,
+      failure,
+      message = "",
+    } = (body ?? {}) as { status?: string; failure?: string; message?: string };
     const tally = act.op === "ask" ? ask : probe;
     if (
       sent === 0 &&
       ((act.end === "unsent" && said === "timeout") ||
         (act.end === "unstarted" && failure === "not_started"))
     ) {
+      if (act.end === "unstarted") {
+        const times = Number(/timer was set (\d+) times?/.exec(message)?.[1] ?? 0);
+        expect([message, times > 1], "the-alarm-is-set-again").toEqual([message, true]);
+      }
       // It is a call of the tier's all the same, and cost nothing.
       tally.calls += 1;
       w.state.most = 0;

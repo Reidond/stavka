@@ -85,6 +85,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     const detail = w.snapshots.stavka.detail as Detail | null;
     if (detail === null) return;
+    const { notes } = detail as Detail & { readonly notes: ReadonlyArray<{ text: string }> };
+    const ends = notes.filter(({ text }) => text.startsWith("mission ended by ")).length;
+    assert(ends <= 1, "the-log-tells-of-one-end", `the log says ${ends} times that it ended`);
     const ended = state.ended;
     if (ended !== null && w.step > ended.step) {
       const last = lastDecision(detail, state.game.epoch);

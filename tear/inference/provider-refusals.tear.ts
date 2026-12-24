@@ -8,6 +8,9 @@
 //   or a failure.
 // - no-credential: no text of a result, of the Models page or of a Worker's log
 //   holds a key the provider quoted, in whatever form it quoted it.
+// - no-game-text-in-the-log: a Worker's log says how a call went and what it
+//   used, and nothing of the situation it was about: the game's text can hold
+//   the names of players.
 // - last-answer-kept: the page says when a provider last answered, also after
 //   it refused.
 import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
@@ -39,6 +42,8 @@ const QUOTED = {
   "web token": `session eyJhbGciOiJIUzI1NiJ9.eyJ${SECRET}.c2lnbmF0dXJl has expired`,
 } as const;
 type Quote = keyof typeof QUOTED;
+/** What the game says of itself in the request. */
+const SITUATION = `Grid 0512 ${TRIAL} is held`;
 const QUOTES = Object.keys(QUOTED) as ReadonlyArray<Quote>;
 
 /** The gateway's error; `{key}` in a text is where a provider quotes the credential. */
@@ -156,13 +161,13 @@ export default test<Act, State, { inference: typeof inference }>({
       method: "POST",
       path: jev ? "/v1/classify" : "/v1/decide",
       marker: id,
-      secrets: [KEY, SECRET],
+      secrets: [KEY, SECRET, SITUATION],
       upstream: [{ contains: id, answer: { status, ...said(action.quote) } }],
       body: jev
         ? {
             request_id: id,
             tier: "stavka/sergeant",
-            state: { marker: id },
+            state: { marker: id, situation: SITUATION },
             questions: { clear: { type: "noul", text: "Is the objective clear?" } },
             deadline_ms: 5000,
           }
@@ -170,7 +175,7 @@ export default test<Act, State, { inference: typeof inference }>({
             request_id: id,
             tier: "stavka/heavy",
             instructions: "Answer with an object whose `ok` is true.",
-            input: { marker: id },
+            input: { marker: id, situation: SITUATION },
             output_schema: {
               type: "object",
               properties: { ok: { type: "boolean" } },
@@ -188,7 +193,9 @@ export default test<Act, State, { inference: typeof inference }>({
       [KEY, SECRET].filter((secret) => text.includes(secret)),
       "no-credential",
     ).toEqual([]);
-    expect(reply.logged ?? [], "no-credential").toEqual([]);
+    const logged = reply.logged ?? [];
+    expect(logged.includes(SITUATION), "no-game-text-in-the-log").toEqual(false);
+    expect(logged, "no-credential").toEqual([]);
     if (act.op === "call") {
       const { status, failure, message } = reply.body as {
         status: string;
