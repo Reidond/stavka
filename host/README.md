@@ -940,6 +940,18 @@ from a build that does not work"): `status` is `failed`, `server` shows the
 older build, and the task exits non-zero with the reason. `--wait 0` keeps the
 new build whatever happens.
 
+The task exits 0 only when the agent says the bridge connected. The agent goes
+back by itself only where it can compare: when the bridge of the build before
+was not connected at the start (or the server was down, or there was no other
+build, or `--wait` is 0), a build whose bridge stays silent is left in place
+and the result is `installed`. The task then exits non-zero and says what is
+known: the server's state and its bridge now, what ran before, and the command
+that puts that build back (`pnpm stavka host install <build> --wait-seconds
+180`, with nobody on the server). It reads the agent's `status` first and
+warns before the upload when the bridge is not connected at that moment. It
+also warns, without refusing, when the commit is not on `origin/main` as far
+as the checkout has fetched.
+
 The agent lists builds (`host-agent builds`, the Host page) and, at every
 install, keeps the installed build and the newest `STAVKA_KEEP_BUILDS`
 (default 5) and removes the rest; see `agent/README.md`. A build is about

@@ -19,7 +19,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { type Choice, expect, g, generated, host, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import {
   type Bench,
@@ -113,8 +113,6 @@ interface Trial {
 }
 
 const ADDON = "mods/Stavka";
-/** No issue could be filed: GitHub's sign-in was down on 2026-12-24. The fix follows on this branch. */
-const ISSUE = "not filed (branch tasks/mod-deploy-tells)";
 
 const git = (root: string, ...args: ReadonlyArray<string>): string => {
   const run = spawnSync(
@@ -261,13 +259,6 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
       noWayBack: reached && action.before !== "connected",
       unmerged: reached && action.commit === "ahead",
     };
-    if (
-      (!said.noWayBack && toSay.noWayBack) ||
-      (!said.unmerged && toSay.unmerged) ||
-      (ended.exit === 0 && arrives(action) && ["silent", "down"].includes(action.install))
-    ) {
-      knownBug("mod-deploy-passes-a-bridge-that-did-not-connect", { issue: ISSUE });
-    }
     expect(ended, "deploy-says-how-it-ended").toEqual(
       arrives(action)
         ? { exit: action.install === "connected" ? 0 : 1, status: PRINTED[action.install] }
