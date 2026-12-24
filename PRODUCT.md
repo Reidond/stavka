@@ -461,16 +461,35 @@ twelve requests in ten minutes answering "hold". To undo it, set
 
 **Sergeants are a small classify model.** For each group, on an urgent or
 notable event and on a slow heartbeat, the Commander asks the sergeant tier a
-few typed questions: press, hold, fall back, flank or call for support; is this
-contact a threat to the objective; how urgent is it. The state it sees is a
+few typed questions: press, hold, fall back, flank, call for support or keep the
+order; is this contact a threat to the objective; how urgent is it. The state it sees is a
 short list of facts computed in code — strength ratio, distances, time since
 contact — never raw snapshots. An answer is acted on only above a confidence
 threshold and inside the general's standing order; otherwise the group keeps
 its order.
 
+A sergeant is offered only what the general allows and the squad can do now, and
+always to keep its order. A squad with nothing else to choose is not asked.
+
+- A press or a flank leads no farther than the leash from the base of the
+  squad's last order that was not a sergeant's, however often its sergeant has
+  pressed since.
+- A hold is for a squad that is not at the post it defends. At the post it would
+  put a 30 m ring round the leader in place of the base.
+- A fall back leads to the nearest base the side holds, a quiet one before one
+  under attack. Without one, or at one, there is none.
+- A press, hold or flank ends by itself (`contact_gone`) once it is five minutes
+  old and no known enemy is within 600 m of the squad: the age at which the rule
+  commander takes such a squad back. The squad is then free in the general's
+  eyes too.
+
+*Away decision, 2026-12-24.* Before it, a squad could fall back into the enemy
+base it was ordered to take, a hold took a squad off the defence of its base for
+good, and an answer the leash refused left the squad without a reaction.
+
 The threshold is 0.6 (`SERGEANT_CONFIDENCE`). A sergeant's confidence is the
-probability the model gives the label it chose among five, so 0.6 means that
-label is more likely than the other four together. *Away decision,
+probability the model gives the label it chose among those offered, so 0.6 means
+that label is more likely than all the others together. *Away decision,
 2026-12-11.* In a live match 8 of 19 answers fell below it, all `press` or
 `call_support`; each kept the general's order, which is the safe outcome.
 Whether Jev's probabilities can be trusted as thresholds is still open (S11).
@@ -998,8 +1017,9 @@ longer keeps.
 `packages/protocol/src/commands.ts` lists every reason the addon writes; a
 reason outside the list is accepted and shown as written. `attack_stalled` is
 the Commander's own: it closes an attack or sweep held within 300 m of its
-objective for five minutes with no capture running (section 5). On success the
-`reason` is absent or names what the command made: the group of a
+objective for five minutes with no capture running (section 5). So is
+`contact_gone`, on a sergeant's order it closes as completed. On success the
+addon's `reason` is absent or names what the command made: the group of a
 `spawn_group`, the native task of a `select_hq_task`. It is never empty.
 
 **Events.** `group_spawned`, `group_despawned`, `group_destroyed`,

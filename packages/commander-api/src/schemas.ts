@@ -305,7 +305,11 @@ export const DecisionEntry = Schema.Struct({
   actor: Schema.Literals(["general", "sergeant", "rule"]),
   /** The group a sergeant decided for; `null` for the general and the rules. */
   group_id: Schema.NullOr(Text),
-  /** Why it ran: `alarm`, `heartbeat`, or the event id that triggered it. */
+  /**
+   * Why it ran: `alarm`, `heartbeat`, the id of the event that made a
+   * sergeant due, or what woke the general early (`destroyed:<group>`,
+   * `<event type>:<group>`, `sergeant:<group>`, `lost:<objective>`).
+   */
   trigger: Text,
   status: Schema.Literals(["pending", "applied", "discarded", "failed"]),
   /** The decision's overall stated intent. */

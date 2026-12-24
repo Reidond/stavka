@@ -66,6 +66,17 @@ export const Assignment = Schema.Struct({
   at_ms: Nat,
   /** Cleared when the addon reports the order failed, so it can be reissued. */
   active: Schema.Boolean,
+  /**
+   * Only on a sergeant's order: the objective and place of the last order that
+   * was not, or where the group stood without one. The leash is measured from
+   * there, so a sergeant does not lead its group on from press to press.
+   */
+  before_sergeant: Schema.optionalKey(
+    Schema.Struct({
+      objective_id: Schema.NullOr(Schema.String),
+      position: Schema.Tuple([Schema.Number, Schema.Number, Schema.Number]),
+    }),
+  ),
 });
 export type Assignment = typeof Assignment.Type;
 

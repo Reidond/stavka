@@ -213,7 +213,8 @@ the look finds something new (`PRODUCT.md` section 5.3).
   (`durable_object_io_tasks_prevent_eviction` in `wrangler.jsonc`, charged as
   the object's duration), so a silent game and a late alarm do not cost the
   call; a deployment or a reset of the object still does.
-- An early trigger (`event:…`, `sergeant:…`) is never compared.
+- An early trigger is never compared. The general reads it: `destroyed:<group>`,
+  `lost:<objective>`, `<event type>:<group>` or `sergeant:<group>`.
 - In a native-seat epoch (`hq_mode`) nothing else acts for the faction, so
   whatever adds to `general_recalls` also asks for an early look (`hq:look`),
   and so do a new revision (`hq:revision:…`) and a live task that is gone
@@ -258,6 +259,16 @@ The scripted session `under-fire` (`eval/scenarios.ts`) is the measure: ten
 minutes, an urgent event in every 5 s tick, a model that always escalates. It
 records 8 general calls and 10 sergeant rounds; before the pacing the same
 script spent its 60 requests in 3 min 25 s.
+
+A sergeant is offered the actions of the standing order for which
+`possibleActions` (`src/brain/sergeant.ts`) finds an order that the leash and
+the planner pass and that changes something, and `keep_order`. The leash is
+measured from `Assignment.before_sergeant`, the last order of the group that was
+not its sergeant's. `reactionOver` ends a sergeant's order without an objective at
+dispatch as completed, `contact_gone`, after `UNANCHORED_ORDER_KEEP_MS` (five
+minutes, the limit of the rules) with no contact within `contactRangeMeters`. The
+Tear models are `tear/commander/sergeant-refuge`, `-post`, `-offer` and
+`-reaction`.
 
 An accepted attack or sweep whose squad has stood within 300 m of its
 objective for `ATTACK_STALL_MS` (five minutes, `src/brain/orders.ts`) with no

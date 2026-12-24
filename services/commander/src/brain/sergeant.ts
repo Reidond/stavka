@@ -2,15 +2,31 @@ import type { Answer, ClassifyRequest, Question } from "@stavka/inference-api";
 import type { GameEvent, GroupState, Vector3 } from "@stavka/protocol";
 
 import type { CommanderSettings } from "../config";
-import type { GroupMemory, OrderDraft, SergeantAction, World } from "../session/model";
+import {
+  type CommandRecord,
+  type GroupMemory,
+  type OrderDraft,
+  SergeantAction,
+  type World,
+} from "../session/model";
 import { distance, nearest, round, wirePosition } from "../session/world";
-import { type CurrentOrder, shownStatus } from "./orders";
+import {
+  CAPTURE_RADIUS_METERS,
+  heldObjectives,
+  shownStatus,
+  UNANCHORED_ORDER_KEEP_MS,
+} from "./orders";
+import { type PlannerContext, planOrders } from "./planner";
+import { isElsewhere } from "./standstill";
+import { enemiesNear } from "./strength";
 
 /** Casualties older than this no longer count as recent. */
 export const CASUALTY_WINDOW_MS = 120_000;
 /** A flank goes this far to the side of the contact. */
 const FLANK_OFFSET_METERS = 120;
 const HOLD_RADIUS_METERS = 30;
+/** The reason the Commander gives a sergeant's order it ended (`reactionOver`). */
+export const CONTACT_GONE = "contact_gone";
 
 /**
  * What a sergeant is told about its group: a short list of facts computed in
@@ -40,49 +56,68 @@ export interface GroupFacts {
   readonly contact_to_objective_m: number | null;
   readonly casualties_last_2_min: number;
   readonly seconds_since_last_casualty: number | null;
-  readonly may: ReadonlyArray<SergeantAction>;
 }
 
-export interface SergeantCase {
+/** Where a group in contact stands, for the order an action becomes. */
+interface Engaged {
   readonly group: GroupState;
-  readonly facts: GroupFacts;
   /** Last known position of the nearest contact. */
   readonly contact: Vector3;
   readonly anchor: Vector3 | null;
+  /** The group has a post to defend and is at it. */
+  readonly atPost: boolean;
+}
+
+export interface SergeantCase extends Engaged {
+  readonly facts: GroupFacts;
+  /** What its sergeant is offered (`possibleActions`); never empty. */
+  readonly actions: ReadonlyArray<SergeantAction>;
   readonly trigger: string;
 }
 
+/** What the group was last sent to do by anyone but its sergeant: the leash is measured from there. */
+const taskOf = ({ assignment }: GroupMemory) => assignment?.before_sergeant ?? assignment;
+
 /**
- * The facts for one group, or `null` when it has nothing to react to: no
- * contact within range. Such a group keeps its order without a question.
+ * The question for one group, or `null` when there is nothing to ask: no
+ * contact within range to react to, or no action it may and can take now. Such
+ * a group keeps its order without a question.
  */
 export const sergeantCase = (
   group: GroupState,
   memory: GroupMemory,
-  order: CurrentOrder | undefined,
-  world: World,
-  nowMs: number,
+  context: PlannerContext,
   settings: Pick<CommanderSettings, "contactRangeMeters">,
   trigger: string,
 ): SergeantCase | null => {
+  const { world, current, nowMs } = context;
+  const order = current[group.id];
+  const task = taskOf(memory);
   const contacts = world.contacts
     .map((contact) => ({ ...contact, position: contact.last_known_position }))
     .filter((contact) => distance(contact.position, group.position) <= settings.contactRangeMeters);
   const closest = nearest(group.position, contacts);
   if (closest === undefined) return null;
-  const objectiveId = memory.standing.anchor_objective_id ?? memory.assignment?.objective_id;
+  const objectiveId = memory.standing.anchor_objective_id ?? task?.objective_id;
   const objective =
     objectiveId == null
       ? undefined
       : world.objectives.find((candidate) => candidate.id === objectiveId);
-  const anchor = objective?.position ?? memory.assignment?.position ?? null;
+  const anchor = objective?.position ?? task?.position ?? null;
   const recent = memory.casualties_at_ms.filter((at) => nowMs - at <= CASUALTY_WINDOW_MS);
   const lastCasualty = memory.casualties_at_ms.at(-1);
   const enemies = contacts.reduce((sum, contact) => sum + Math.max(1, contact.estimated_count), 0);
-  return {
+  const engaged: Engaged = {
     group,
     contact: closest.position,
     anchor,
+    atPost: order?.type === "defend_group" && !isElsewhere(group, order),
+  };
+  const actions = possibleActions(engaged, memory.standing, context);
+  if (actions.length === 0) return null;
+  return {
+    ...engaged,
+    actions,
     trigger,
     facts: {
       group_id: group.id,
@@ -103,17 +138,21 @@ export const sergeantCase = (
       casualties_last_2_min: recent.length,
       seconds_since_last_casualty:
         lastCasualty === undefined ? null : round((nowMs - lastCasualty) / 1000),
-      may: memory.standing.allowed,
     },
   };
 };
 
-const ACTION_CRITERIA: Record<SergeantAction, string> = {
+/** Offered beside the actions: a sergeant that wants none of them does not have to pick one. */
+const KEEP_ORDER = "keep_order" as const;
+type Offer = SergeantAction | typeof KEEP_ORDER;
+
+const ACTION_CRITERIA: Record<Offer, string> = {
   press: "Advance on the contact and attack it.",
   hold: "Stay in place and defend the current position.",
   fall_back: "Break contact and withdraw to the nearest held objective.",
   flank: "Move around the contact and sweep it from the side.",
   call_support: "Keep the current order and ask the general for help.",
+  [KEEP_ORDER]: "Change nothing: go on with the current order.",
 };
 
 export const URGENCY_LEVELS = ["routine", "elevated", "critical"] as const;
@@ -163,7 +202,9 @@ export const buildClassify = (cases: ReadonlyArray<SergeantCase>, triage: Triage
     questions[`${key}.action`] = {
       type: "choice",
       text: `What should group ${key} do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.`,
-      criteria: ACTION_CRITERIA,
+      criteria: Object.fromEntries(
+        [...entry.actions, KEEP_ORDER].map((offer) => [offer, ACTION_CRITERIA[offer]]),
+      ),
     };
     questions[`${key}.threat`] = {
       type: "noul",
@@ -203,7 +244,7 @@ export interface SergeantVerdict {
   readonly escalate: boolean;
 }
 
-const isAction = (label: string): label is SergeantAction => label in ACTION_CRITERIA;
+const isOffer = (label: string): label is Offer => label in ACTION_CRITERIA;
 
 /** Applies the confidence threshold and the general's standing order. */
 export const judge = (
@@ -222,7 +263,7 @@ export const judge = (
       ? urgency.score
       : null;
   const base = { threat: threatProbability, urgency: urgencyScore };
-  if (action?.type !== "choice" || !isAction(action.label)) {
+  if (action?.type !== "choice" || !isOffer(action.label)) {
     return {
       ...base,
       action: null,
@@ -242,26 +283,33 @@ export const judge = (
     escalate,
   });
   if (action.confidence < settings.sergeantConfidence) return verdict(null, "below_confidence");
+  const critical = urgencyScore !== null && urgencyScore >= URGENCY_LEVELS.length - 1;
+  const threatened = critical && (threatProbability ?? 0) >= 0.5;
+  if (chosen === KEEP_ORDER) return verdict(null, "chosen", threatened);
   if (!memory.standing.allowed.includes(chosen)) {
     return verdict(null, "outside_standing_order");
   }
-  const critical = urgencyScore !== null && urgencyScore >= URGENCY_LEVELS.length - 1;
   if (chosen === "call_support") return verdict("call_support", "acted", true);
   const repeated =
     memory.sergeant_last_action === chosen &&
     memory.sergeant_last_action_at_ms !== null &&
     nowMs - memory.sergeant_last_action_at_ms < settings.sergeantHeartbeatMs;
   if (repeated) return verdict(null, "already_doing_it", critical);
-  return verdict(chosen, "acted", critical && (threatProbability ?? 0) >= 0.5);
+  return verdict(chosen, "acted", threatened);
 };
 
-/** The command a sergeant's action becomes, or `null` when it issues none. */
+/**
+ * The command a sergeant's action becomes, or `null` when it issues none: a
+ * squad at the post it defends holds it already, and a hold of its own would
+ * put a small ring round its leader in place of the base it was given. One
+ * falls back only to ground the faction holds, a quiet base before one with an
+ * enemy near, and not when it is there.
+ */
 export const actionDraft = (
   action: SergeantAction,
-  entry: SergeantCase,
+  { group, contact, atPost }: Engaged,
   world: World,
 ): OrderDraft | null => {
-  const { group, contact } = entry;
   const objectiveId = null;
   switch (action) {
     case "press":
@@ -274,6 +322,7 @@ export const actionDraft = (
         objective_id: objectiveId,
       };
     case "hold":
+      if (atPost) return null;
       return {
         body: {
           type: "defend_group",
@@ -287,17 +336,22 @@ export const actionDraft = (
         objective_id: objectiveId,
       };
     case "fall_back": {
-      const held = world.objectives.filter((objective) => objective.status === "friendly");
-      const refuge = nearest(group.position, held);
-      const destination = refuge?.position ?? entry.anchor;
-      if (destination === null) return null;
+      const held = heldObjectives(world.objectives);
+      const quiet = held.filter((objective) => objective.status === "friendly");
+      const refuge = nearest(group.position, quiet.length > 0 ? quiet : held);
+      if (
+        refuge === undefined ||
+        distance(group.position, refuge.position) <= CAPTURE_RADIUS_METERS
+      ) {
+        return null;
+      }
       return {
         body: {
           type: "move_group",
-          params: { group_id: group.id, destination: wirePosition(destination) },
+          params: { group_id: group.id, destination: wirePosition(refuge.position) },
         },
-        intent: `Sergeant of ${group.id}: fall back${refuge === undefined ? "" : ` to ${refuge.name}`}.`,
-        objective_id: refuge?.id ?? null,
+        intent: `Sergeant of ${group.id}: fall back to ${refuge.name}.`,
+        objective_id: refuge.id,
       };
     }
     case "flank": {
@@ -349,7 +403,7 @@ const targetOf = (draft: OrderDraft): Vector3 | null => {
  * from the ground it would withdraw to. The standing order allows a fall back
  * or it does not; the leash bounds where a press or a flank may lead.
  */
-export const insideLeash = (draft: OrderDraft, entry: SergeantCase, leashMeters: number) => {
+export const insideLeash = (draft: OrderDraft, entry: Engaged, leashMeters: number) => {
   // The only move a sergeant orders is its fall back (`actionDraft`).
   if (draft.body.type === "move_group") return true;
   const target = targetOf(draft);
@@ -358,3 +412,45 @@ export const insideLeash = (draft: OrderDraft, entry: SergeantCase, leashMeters:
   const reach = distance(target, anchor);
   return reach <= leashMeters || reach <= distance(entry.group.position, anchor);
 };
+
+/**
+ * What a sergeant is offered: of what the general allows it, the actions that
+ * would give the squad a new order now, and the call for support, which needs
+ * none. An answer the leash, the planner or the ground rules out would leave
+ * the squad without the reaction it was asked for.
+ */
+const possibleActions = (
+  entry: Engaged,
+  standing: GroupMemory["standing"],
+  context: PlannerContext,
+): ReadonlyArray<SergeantAction> =>
+  SergeantAction.literals.filter((action) => {
+    if (!standing.allowed.includes(action)) return false;
+    if (action === "call_support") return true;
+    const draft = actionDraft(action, entry, context.world);
+    return (
+      draft !== null &&
+      insideLeash(draft, entry, standing.leash_m) &&
+      planOrders(context, [draft])[0]?.rejection === null
+    );
+  });
+
+/**
+ * Whether a sergeant's press, hold or flank has done its work: no known enemy
+ * is in range any more, and the order is as old as the rules let one without an
+ * objective get. Nobody else would end a hold: the addon keeps it, and a
+ * sergeant is asked only while an enemy is near.
+ */
+export const reactionOver = (
+  command: Pick<CommandRecord, "objective_id" | "created_at_ms">,
+  group: GroupState,
+  memory: GroupMemory,
+  world: World,
+  nowMs: number,
+  settings: Pick<CommanderSettings, "contactRangeMeters">,
+): boolean =>
+  command.objective_id === null &&
+  memory.assignment?.before_sergeant !== undefined &&
+  memory.assignment.at_ms === command.created_at_ms &&
+  nowMs - command.created_at_ms >= UNANCHORED_ORDER_KEEP_MS &&
+  enemiesNear(world.contacts, group.position, settings.contactRangeMeters) === 0;

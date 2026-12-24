@@ -2074,13 +2074,7 @@
                 "nearest_contact_confidence": "stale",
                 "contact_to_objective_m": 224,
                 "casualties_last_2_min": 0,
-                "seconds_since_last_casualty": null,
-                "may": [
-                  "press",
-                  "hold",
-                  "fall_back",
-                  "call_support"
-                ]
+                "seconds_since_last_casualty": null
               },
               "g1": {
                 "group_id": "g-b",
@@ -2097,12 +2091,7 @@
                 "nearest_contact_confidence": "confirmed",
                 "contact_to_objective_m": 100,
                 "casualties_last_2_min": 0,
-                "seconds_since_last_casualty": null,
-                "may": [
-                  "press",
-                  "hold",
-                  "fall_back"
-                ]
+                "seconds_since_last_casualty": null
               },
               "g2": {
                 "group_id": "g-c",
@@ -2119,11 +2108,7 @@
                 "nearest_contact_confidence": "confirmed",
                 "contact_to_objective_m": 100,
                 "casualties_last_2_min": 1,
-                "seconds_since_last_casualty": 0,
-                "may": [
-                  "hold",
-                  "fall_back"
-                ]
+                "seconds_since_last_casualty": 0
               }
             },
             "triage": {
@@ -2159,10 +2144,8 @@
               "text": "What should group g0 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
                 "press": "Advance on the contact and attack it.",
-                "hold": "Stay in place and defend the current position.",
-                "fall_back": "Break contact and withdraw to the nearest held objective.",
-                "flank": "Move around the contact and sweep it from the side.",
-                "call_support": "Keep the current order and ask the general for help."
+                "call_support": "Keep the current order and ask the general for help.",
+                "keep_order": "Change nothing: go on with the current order."
               }
             },
             "g0.threat": {
@@ -2185,8 +2168,7 @@
                 "press": "Advance on the contact and attack it.",
                 "hold": "Stay in place and defend the current position.",
                 "fall_back": "Break contact and withdraw to the nearest held objective.",
-                "flank": "Move around the contact and sweep it from the side.",
-                "call_support": "Keep the current order and ask the general for help."
+                "keep_order": "Change nothing: go on with the current order."
               }
             },
             "g1.threat": {
@@ -2206,11 +2188,9 @@
               "type": "choice",
               "text": "What should group g2 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
-                "press": "Advance on the contact and attack it.",
                 "hold": "Stay in place and defend the current position.",
                 "fall_back": "Break contact and withdraw to the nearest held objective.",
-                "flank": "Move around the contact and sweep it from the side.",
-                "call_support": "Keep the current order and ask the general for help."
+                "keep_order": "Change nothing: go on with the current order."
               }
             },
             "g2.threat": {
@@ -2256,13 +2236,7 @@
                 "nearest_contact_confidence": "stale",
                 "contact_to_objective_m": 224,
                 "casualties_last_2_min": 0,
-                "seconds_since_last_casualty": null,
-                "may": [
-                  "press",
-                  "hold",
-                  "fall_back",
-                  "call_support"
-                ]
+                "seconds_since_last_casualty": null
               },
               "g1": {
                 "group_id": "g-b",
@@ -2279,12 +2253,7 @@
                 "nearest_contact_confidence": "confirmed",
                 "contact_to_objective_m": 100,
                 "casualties_last_2_min": 0,
-                "seconds_since_last_casualty": null,
-                "may": [
-                  "press",
-                  "hold",
-                  "fall_back"
-                ]
+                "seconds_since_last_casualty": null
               },
               "g2": {
                 "group_id": "g-c",
@@ -2301,11 +2270,7 @@
                 "nearest_contact_confidence": "confirmed",
                 "contact_to_objective_m": 100,
                 "casualties_last_2_min": 1,
-                "seconds_since_last_casualty": 69,
-                "may": [
-                  "hold",
-                  "fall_back"
-                ]
+                "seconds_since_last_casualty": 69
               }
             }
           },
@@ -2315,10 +2280,8 @@
               "text": "What should group g0 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
                 "press": "Advance on the contact and attack it.",
-                "hold": "Stay in place and defend the current position.",
-                "fall_back": "Break contact and withdraw to the nearest held objective.",
-                "flank": "Move around the contact and sweep it from the side.",
-                "call_support": "Keep the current order and ask the general for help."
+                "call_support": "Keep the current order and ask the general for help.",
+                "keep_order": "Change nothing: go on with the current order."
               }
             },
             "g0.threat": {
@@ -2338,11 +2301,9 @@
               "type": "choice",
               "text": "What should group g1 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
-                "press": "Advance on the contact and attack it.",
                 "hold": "Stay in place and defend the current position.",
                 "fall_back": "Break contact and withdraw to the nearest held objective.",
-                "flank": "Move around the contact and sweep it from the side.",
-                "call_support": "Keep the current order and ask the general for help."
+                "keep_order": "Change nothing: go on with the current order."
               }
             },
             "g1.threat": {
@@ -2362,11 +2323,9 @@
               "type": "choice",
               "text": "What should group g2 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
-                "press": "Advance on the contact and attack it.",
                 "hold": "Stay in place and defend the current position.",
                 "fall_back": "Break contact and withdraw to the nearest held objective.",
-                "flank": "Move around the contact and sweep it from the side.",
-                "call_support": "Keep the current order and ask the general for help."
+                "keep_order": "Change nothing: go on with the current order."
               }
             },
             "g2.threat": {
@@ -2461,10 +2420,10 @@
                 "strength": "8/8",
                 "status": "idle",
                 "controllable": true,
-                "order": "defend_group",
-                "order_why": "Sergeant of g-a: hold in place.",
-                "order_seconds_ago": 14,
-                "order_target_m": 0,
+                "order": "defend_group obj-hq",
+                "order_why": "Garrison the HQ.",
+                "order_seconds_ago": 90,
+                "order_target_m": 28,
                 "sergeant_may": [
                   "press",
                   "hold",
@@ -2778,10 +2737,10 @@
             "sergeants": {
               "decisions": 7,
               "actions": {
-                "kept order": 3,
+                "kept order": 4,
                 "press": 1,
-                "hold": 2,
-                "fall_back": 1
+                "fall_back": 1,
+                "hold": 1
               }
             },
             "order_outcomes": {
@@ -2790,7 +2749,7 @@
             },
             "sergeant_order_outcomes": {
               "open": 1,
-              "unanswered": 3
+              "unanswered": 2
             }
           },
           "output_schema": {
@@ -2867,7 +2826,7 @@
           "request_id": "60eabe85074d22c1:7:g1"
         }
       },
-      "3e8f5ca369885ef49dd8e708db43758d384eca4663e9a632b95825e06a38e76c": {
+      "36070e73e734b74d50c63701f0577248ba180ab2a37c311a29eacdd2e9f1ff95": {
         "operation": "classify",
         "result": {
           "status": "ok",
@@ -2952,7 +2911,7 @@
           "request_id": "60eabe85074d22c1:7:s2"
         }
       },
-      "3eed077611a85af3297a6550ba4a306f515554d743878fce2519a03133e4bdfc": {
+      "7155c881323b8b3225d20a176cd6e65646edd9a996397b90bbae0062faf68d97": {
         "operation": "classify",
         "result": {
           "status": "ok",
@@ -3033,7 +2992,7 @@
           "request_id": "60eabe85074d22c1:7:s3"
         }
       },
-      "1c6a4e5466c036e9ab0ab20bd02b9a6573a1d5d365a159e546a572d410afa094": {
+      "8510f190c965305894fa815189da5932f2fed5e0c9e8d9db0630ad97fd448470": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -3067,7 +3026,7 @@
           "request_id": "60eabe85074d22c1:7:g4"
         }
       },
-      "76e233f28eb525d78ad48a7dbc229aadc3f1dc4c3cc74db42cd111ffdffd1831": {
+      "b6d74cc8e74fd279bdc9f175ab1ff1c5d6c4c2735f61217c0b1a412b1ba7bbb8": {
         "operation": "decide",
         "result": {
           "status": "failed",
@@ -3080,7 +3039,7 @@
   "expect": {
     "debrief": {
       "cause": "disconnected",
-      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 18 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): contested\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## What the game reported\n\n- 0 s: first report: ours HQ; the enemy's Town; 3 squads, 24 men\n\n## Decisions\n\n- **general** (scheduled, applied): Push two squads onto the farm; the HQ squad stays.\n  - attack_group g-b — Assault the farm. → open\n  - attack_group g-c — Support the assault. → open\n  - defend_group g-a — Garrison the HQ. → open\n- **general** (sergeant:g-b, applied): The farm fight is critical: reinforce from the HQ.\n  - spawn_group — Raise a squad to relieve g-b. → unanswered\n\n## Sergeants\n\n7 sergeant decisions.\n- kept order: 3\n- press: 1\n- hold: 2\n- fall_back: 1\n- their orders open: 1\n- their orders unanswered: 3\n\n## Order outcomes\n\n- open: 3\n- unanswered: 1\n\n## Mode changes\n\n- 0 s: llm mode: granted by the owner for 100 request(s)\n- 18 s: disconnected: server_shutdown\n",
+      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 18 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): contested\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## What the game reported\n\n- 0 s: first report: ours HQ; the enemy's Town; 3 squads, 24 men\n\n## Decisions\n\n- **general** (scheduled, applied): Push two squads onto the farm; the HQ squad stays.\n  - attack_group g-b — Assault the farm. → open\n  - attack_group g-c — Support the assault. → open\n  - defend_group g-a — Garrison the HQ. → open\n- **general** (sergeant:g-b, applied): The farm fight is critical: reinforce from the HQ.\n  - spawn_group — Raise a squad to relieve g-b. → unanswered\n\n## Sergeants\n\n7 sergeant decisions.\n- kept order: 4\n- press: 1\n- fall_back: 1\n- hold: 1\n- their orders open: 1\n- their orders unanswered: 2\n\n## Order outcomes\n\n- open: 3\n- unanswered: 1\n\n## Mode changes\n\n- 0 s: llm mode: granted by the owner for 100 request(s)\n- 18 s: disconnected: server_shutdown\n",
       "mission_epoch": 7,
       "model": null,
       "model_error": "no debrief was scripted",
@@ -3186,19 +3145,10 @@
           "group_id": "g-a",
           "id": "d7-6",
           "inference_status": "ok",
-          "intent": "hold",
+          "intent": "keep order (no_target: hold)",
           "model": "scripted/sergeant",
-          "orders": [
-            {
-              "command_id": "c7-5",
-              "group_id": "g-a",
-              "intent": "Sergeant of g-a: hold in place.",
-              "outcome": "queued",
-              "reason": null,
-              "type": "defend_group"
-            }
-          ],
-          "status": "applied",
+          "orders": [],
+          "status": "discarded",
           "trigger": "heartbeat"
         },
         {
@@ -3210,7 +3160,7 @@
           "model": "scripted/sergeant",
           "orders": [
             {
-              "command_id": "c7-6",
+              "command_id": "c7-5",
               "group_id": "g-b",
               "intent": "Sergeant of g-b: fall back to HQ.",
               "outcome": "queued",
@@ -3230,7 +3180,7 @@
           "model": "scripted/sergeant",
           "orders": [
             {
-              "command_id": "c7-7",
+              "command_id": "c7-6",
               "group_id": "g-c",
               "intent": "Sergeant of g-c: hold in place.",
               "outcome": "queued",
@@ -3250,7 +3200,7 @@
           "model": "scripted/general",
           "orders": [
             {
-              "command_id": "c7-8",
+              "command_id": "c7-7",
               "group_id": null,
               "intent": "Raise a squad to relieve g-b.",
               "outcome": "queued",
@@ -3295,27 +3245,20 @@
         },
         {
           "command_id": "c7-5",
-          "decision_id": "d7-6",
-          "reason": null,
-          "status": "pending",
-          "type": "defend_group"
-        },
-        {
-          "command_id": "c7-6",
           "decision_id": "d7-7",
           "reason": null,
           "status": "pending",
           "type": "move_group"
         },
         {
-          "command_id": "c7-7",
+          "command_id": "c7-6",
           "decision_id": "d7-8",
           "reason": null,
           "status": "pending",
           "type": "defend_group"
         },
         {
-          "command_id": "c7-8",
+          "command_id": "c7-7",
           "decision_id": "d7-9",
           "reason": null,
           "status": "pending",
@@ -3430,19 +3373,6 @@
           {
             "command_id": "c7-5",
             "params": {
-              "group_id": "g-a",
-              "position": [
-                520,
-                20,
-                520
-              ],
-              "radius": 30
-            },
-            "type": "defend_group"
-          },
-          {
-            "command_id": "c7-6",
-            "params": {
               "destination": [
                 500,
                 20,
@@ -3453,7 +3383,7 @@
             "type": "move_group"
           },
           {
-            "command_id": "c7-7",
+            "command_id": "c7-6",
             "params": {
               "group_id": "g-c",
               "position": [
@@ -3474,7 +3404,7 @@
       {
         "commands": [
           {
-            "command_id": "c7-8",
+            "command_id": "c7-7",
             "params": {
               "position": [
                 500,

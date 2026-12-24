@@ -40,7 +40,10 @@ export const stoodAt = (
 type Sent = Pick<CurrentOrder, "position" | "radius" | "at_ms">;
 
 /** Whether the order names a place and the group is not there. */
-const isElsewhere = (group: Pick<GroupState, "position">, order: Sent | undefined): boolean =>
+export const isElsewhere = (
+  group: Pick<GroupState, "position">,
+  order: Sent | undefined,
+): boolean =>
   order !== undefined &&
   order.position !== null &&
   distance(group.position, order.position) >

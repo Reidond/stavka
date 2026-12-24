@@ -103,8 +103,10 @@ import { coolingDown, setbacksAfter, UNREACHABLE_COOLDOWN_MS } from "../brain/se
 import {
   actionDraft,
   buildClassify,
+  CONTACT_GONE,
   insideLeash,
   judge,
+  reactionOver,
   type SergeantCase,
   sergeantCase,
   TRIAGE_QUESTION,
@@ -2389,6 +2391,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       );
     });
 
+  /** Why an event wakes the general, in words it can use: an event id tells a model nothing. */
+  const eventTrigger = (event: GameEvent): string => `${event.type}:${event.group_id}`;
+
   /**
    * Events that get no triage (sergeants suspended, or no group in contact):
    * an urgent one wakes the general itself, the rest wait for its interval.
@@ -2396,7 +2401,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   const routeDirect = (state: State, events: ReadonlyArray<GameEvent>): boolean => {
     const urgent = events.find((event) => event.significance === "urgent");
     if (urgent === undefined) return false;
-    wakeGeneral(state, `event:${urgent.id}`, false);
+    wakeGeneral(state, eventTrigger(urgent), false);
     return true;
   };
 
@@ -2428,7 +2433,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       // for the next one, events for triage included.
       const roundAt = meta.sergeant_round_at_ms ?? null;
       if (roundAt !== null && now - roundAt < settings.sergeantRoundMs) return null;
-      const orders = currentOrders(yield* repo.listCommands(meta.mission_epoch, OPEN));
+      const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
+      const context = yield* plannerContext(state, open, pendingSpawns(state, open));
       const cases: Array<SergeantCase> = [];
       for (const group of state.world.groups) {
         const memory = memoryOf(state, group.id);
@@ -2442,14 +2448,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         const entry = sergeantCase(
           group,
           memory,
-          orders[group.id],
-          state.world,
-          now,
+          context,
           settings,
           eventDue ? (memory.sergeant_due ?? "heartbeat") : "heartbeat",
         );
         if (entry === null) {
-          // Nothing in range to react to: the group keeps its order, unasked.
+          // Nothing to react to, or nothing it can do: the group keeps its order, unasked.
           if (memory.sergeant_due !== null) remember(state, group.id, { sergeant_due: null });
           continue;
         }
@@ -2621,7 +2625,7 @@ export const makeSessionEngine = Effect.gen(function* () {
                 : `mode_${state.meta.mode}`;
           else if (verdict.action !== null) {
             const draft = actionDraft(verdict.action, entry, state.world);
-            const standing = memoryOf(state, groupId).standing;
+            const { standing, assignment: last } = memoryOf(state, groupId);
             if (draft === null) {
               applied = verdict.action === "call_support";
               if (!applied) reason = "no_target";
@@ -2635,6 +2639,14 @@ export const makeSessionEngine = Effect.gen(function* () {
               );
               applied = orders.some((order) => order.rejection === null);
               if (!applied) reason = "rejected_by_planner";
+              const { assignment } = memoryOf(state, groupId);
+              if (applied && assignment !== null) {
+                const { objective_id, position } = last?.before_sergeant ??
+                  last ?? { objective_id: null, position: entry.group.position };
+                remember(state, groupId, {
+                  assignment: { ...assignment, before_sergeant: { objective_id, position } },
+                });
+              }
             }
             if (applied) {
               remember(state, groupId, {
@@ -2661,11 +2673,11 @@ export const makeSessionEngine = Effect.gen(function* () {
           const answer = result.answers[TRIAGE_QUESTION];
           const probability = answer?.type === "noul" ? answer.probability : null;
           const wake = acting && probability !== null && probability >= settings.triageThreshold;
-          const first = batch.events[0]?.id ?? "triage";
-          if (wake) wakeGeneral(state, `event:${first}`, false);
+          const first = batch.events[0];
+          if (wake && first !== undefined) wakeGeneral(state, eventTrigger(first), false);
           yield* record(batch.cases.length, {
             group_id: null,
-            trigger: first,
+            trigger: first?.id ?? "triage",
             status: wake ? "applied" : "discarded",
             intent: wake
               ? `triage: wake the general (${batch.events.length} event(s))`
@@ -3059,7 +3071,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             // A hard event: no triage, the general is woken at its minimum
             // spacing even under fire. The squad is already gone from the
             // snapshot this event came with.
-            wakeGeneral(state, `event:${event.id}`, true);
+            wakeGeneral(state, `destroyed:${event.group_id}`, true);
             urgent = true;
             continue;
           }
@@ -3086,6 +3098,20 @@ export const makeSessionEngine = Effect.gen(function* () {
       const heldUpBefore = state.tactical.held_up ?? {};
       const heldUp: Record<string, number> = {};
       for (const command of yield* repo.listCommands(state.meta.mission_epoch, ["accepted"])) {
+        const groupId = command.group_id;
+        const group = state.world.groups.find((row) => row.id === groupId);
+        if (
+          group !== undefined &&
+          reactionOver(command, group, memoryOf(state, group.id), state.world, state.now, settings)
+        ) {
+          // The addon would keep a hold for good; the group is free again.
+          yield* repo.updateCommand(command.command_id, {
+            status: "completed",
+            reason: CONTACT_GONE,
+            updated_at_ms: state.now,
+          });
+          continue;
+        }
         const since = isHeldUp(command, state.world)
           ? (heldUpBefore[command.command_id] ?? state.now)
           : null;

@@ -301,7 +301,7 @@ const contacts = () => [
 const sergeantsReact: Scenario = {
   name: "sergeants-react",
   description:
-    "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general, which under fire is called 90 s after its last call; on the heartbeat a fall back is carried out, to a headquarters farther from the anchor than the leash.",
+    "Contacts and casualties reach the sergeants in one batched classify call: each is asked only for what its squad may and can do; one presses, one keeps its order, one answer is below the confidence threshold; a critical answer wakes the general, which under fire is called 90 s after its last call; on the heartbeat a fall back is carried out, to a headquarters farther from the anchor than the leash.",
   startMs: START,
   script: sequence({
     general: [
@@ -348,19 +348,19 @@ const sergeantsReact: Scenario = {
     ],
     sergeant: [
       classified({
-        "g0.action": choice("hold", 0.45),
+        "g0.action": choice("call_support", 0.45),
         "g0.threat": noul(0.2),
         "g0.urgency": score(0, 0.8),
         "g1.action": choice("press", 0.88),
         "g1.threat": noul(0.9),
         "g1.urgency": score(2, 0.8),
-        "g2.action": choice("flank", 0.9),
+        "g2.action": choice("keep_order", 0.9),
         "g2.threat": noul(0.6),
         "g2.urgency": score(1, 0.7),
         "triage.early": noul(0.3),
       }),
       classified({
-        "g0.action": choice("hold", 0.9),
+        "g0.action": choice("keep_order", 0.9),
         "g0.threat": noul(0.3),
         "g0.urgency": score(0, 0.9),
         "g1.action": choice("fall_back", 0.8),
