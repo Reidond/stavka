@@ -596,6 +596,8 @@ would carry them. It checks that:
   late after the second failure, and at once for a new base, except where
   supplies were lost. The run says of every site that a build there failed, and
   sets the times itself;
+- a look at the points can stop after any of them and go on from there, and the
+  sites of the look before stand until it is done;
 - when the truck source (a stand-in) finds no way to any site, they are offered
   all the same;
 - what each end of a delivery or a build says against its site: nothing, enough

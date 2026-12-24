@@ -311,11 +311,11 @@ modded class StavkaHqConstruction
     StavkaFrameClock.End("construction");
   }
 
-  override void Refresh(StavkaGroups registry)
+  override void LookOn()
   {
-    if (!StavkaFrameClock.s_On) { super.Refresh(registry); return; }
+    if (!StavkaFrameClock.s_On) { super.LookOn(); return; }
     StavkaFrameClock.Begin("sites");
-    super.Refresh(registry);
+    super.LookOn();
     StavkaFrameClock.End("sites");
   }
 }

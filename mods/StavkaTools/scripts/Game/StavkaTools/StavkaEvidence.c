@@ -193,9 +193,29 @@ modded class StavkaHqConstruction
   // read, or -1 for the game's own.
   static float s_fStavkaPretendPlayed = -1;
 
+  // A look at the sites stays spread over frames in this run too (Look).
+  static bool s_bStavkaSpread;
+
   static StavkaHqTruckSource StavkaTruckSource()
   {
     return s_Source;
+  }
+
+  // A smoke asks for the options and reads them in the same frame, so a look
+  // is run to its end at once. A whole match (StavkaEvening) keeps its frames.
+  override void Look()
+  {
+    super.Look();
+    if (s_bStavkaSpread || !SCR_BaseGameMode.StavkaSmokeRequested() || StavkaEvening.Requested()) return;
+    while (look) LookOn();
+  }
+
+  // One look at the usual points, whatever Look would do.
+  void Refresh(StavkaGroups groups)
+  {
+    StavkaHqLook whole = Begin(false);
+    Walk(whole, groups, int.MAX);
+    End(whole);
   }
 
   override float Played()

@@ -261,6 +261,7 @@ class StavkaHqChoicesSmoke
       {
         targetId = site.targetId;
         Marks(construction, site);
+        Spread(construction);
         GivenUp(construction);
         NoWayAnywhere(construction);
         Verdicts(construction);
@@ -535,7 +536,38 @@ class StavkaHqChoicesSmoke
   void LookNow(StavkaHqConstruction construction)
   {
     construction.lookAt = 0;
-    construction.Look(bridge.registry);
+    construction.Look();
+  }
+
+  // A look stopped after every single point finds what one in one go does, and
+  // the sites of the look before stand until it is done.
+  void Spread(StavkaHqConstruction construction)
+  {
+    StavkaHqTruckSource trucks = StavkaHqConstruction.StavkaTruckSource();
+    StavkaHqConstruction.RegisterTruckSource(null);
+    LookNow(construction);
+    string whole = Sites(construction);
+    int points = construction.looked;
+    StavkaHqLook slow = construction.Begin(construction.shortSteps);
+    int stops;
+    while (!construction.Walk(slow, bridge.registry, 0)) stops++;
+    construction.End(slow);
+    Check(stops > 1 && construction.looked == points && Sites(construction) == whole, "a look at the points can stop after any of them and go on from there", stops.ToString() + " stops at " + points.ToString() + " points; " + Sites(construction));
+    StavkaHqConstruction.s_bStavkaSpread = true;
+    construction.sites.Clear();
+    construction.sites.Insert(construction.known.GetElement(0));
+    string before = Sites(construction);
+    LookNow(construction);
+    bool stands = construction.look && Sites(construction) == before;
+    int frames;
+    while (construction.look && frames < 10000)
+    {
+      construction.LookOn();
+      frames++;
+    }
+    StavkaHqConstruction.s_bStavkaSpread = false;
+    Check(stands && !construction.look && Sites(construction) == whole, "the sites of the look before stand until the next one is done", frames.ToString() + " frame(s); " + Sites(construction));
+    StavkaHqConstruction.RegisterTruckSource(trucks);
   }
 
   static bool Has(StavkaHqConstruction construction, string id)

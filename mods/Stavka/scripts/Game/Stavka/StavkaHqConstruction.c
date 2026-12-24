@@ -143,6 +143,34 @@ class StavkaHqSite
   float targetDistance;
 }
 
+// One own base and one control point of a look: the HQ points between them,
+// the next to look at, and the first with no road near.
+class StavkaHqPair
+{
+  SCR_CampaignMilitaryBaseComponent base;
+  SCR_CampaignMilitaryBaseComponent target;
+  ref array<vector> points = {};
+  int next;
+  ref StavkaHqSite fallback;
+}
+
+// A look at the points under way (StavkaHqConstruction.Look). Nothing of it
+// shows before it is done.
+class StavkaHqLook
+{
+  bool shorter;
+  int relays;
+  int targets;
+  int looked;
+  ref map<string, string> turnedDown = new map<string, string>();
+  ref array<ref StavkaHqPair> pairs = {};
+  int next;
+  ref array<ref StavkaHqSite> found = {};
+  // Set while a frame's share runs: still set in the next one, a script error
+  // ended it.
+  bool running;
+}
+
 class StavkaHqBuild
 {
   string taskId;
@@ -352,6 +380,9 @@ class StavkaHqConstruction
   // How often the points are looked at while no site is left, only short steps
   // are, or there is no truck to send.
   static const float SITELESS_SECONDS = 10;
+  // Milliseconds of each frame for a look at the points: hundreds of them at a
+  // time, and the first one in a place makes the game load the ground there.
+  static const int LOOK_FRAME_MS = 2;
   // The first minutes of a match, by its own clock (Played), in which a side's
   // players may want its truck.
   static const float PLAYERS_FIRST_SECONDS = 300;
@@ -462,9 +493,12 @@ class StavkaHqConstruction
   // The side's relaying bases seen so far, by callsign: a new one is another
   // place to drive from.
   ref map<int, bool> relaysSeen = new map<int, bool>();
-  // Refresh looks at ShortSteps too.
+  // The look under way, and whether one has ended since options were last off.
+  ref StavkaHqLook look;
+  bool seen;
+  // The last look that ended was one at ShortSteps too.
   bool shortSteps;
-  // What the last Refresh looked at: own bases that relay the radio, control
+  // What that look saw: own bases that relay the radio, control
   // points to build toward, points for that, and by site id why a point was
   // turned down. One the truck source is still judging is not (SiteState).
   int relays;
@@ -844,21 +878,18 @@ class StavkaHqConstruction
   // already seize and will not reach with no build (Opening): from each own
   // relaying base the first of Points that the game lets a commander order
   // and an HQ stand on.
-  void Refresh(StavkaGroups registry)
+  // A look begins with the bases and control points to look between.
+  StavkaHqLook Begin(bool shorter)
   {
-    sites.Clear();
-    turnedDown.Clear();
-    relays = 0;
-    targets = 0;
-    looked = 0;
-    judging = 0;
+    StavkaHqLook begun = new StavkaHqLook();
+    begun.shorter = shorter;
     SCR_CampaignFaction own = OwnFaction();
-    if (!own || stopped) return;
+    if (!own || stopped) return begun;
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
-    if (!campaign || !campaign.GetBaseManager()) return;
+    if (!campaign || !campaign.GetBaseManager()) return begun;
     array<SCR_CampaignMilitaryBaseComponent> network = {};
     Network(own, network);
-    relays = network.Count();
+    begun.relays = network.Count();
     foreach (SCR_CampaignMilitaryBaseComponent held : network) NewRelay(held.GetCallsign());
     array<SCR_CampaignMilitaryBaseComponent> wanted = {};
     array<string> wantedBy = {};
@@ -866,79 +897,24 @@ class StavkaHqConstruction
     map<string, bool> waited = new map<string, bool>();
     array<SCR_CampaignMilitaryBaseComponent> all = {};
     campaign.GetBaseManager().GetBases(all);
-    array<ref StavkaHqSite> found = {};
     foreach (SCR_CampaignMilitaryBaseComponent target : all)
     {
       if (!target || !target.IsInitialized() || !target.IsControlPoint()) continue;
       if (target.GetCampaignFaction() == own) continue;
       if (target.IsHQRadioTrafficPossible(own)) continue;
       if (Opening(own, target, network, wanted, wantedBy, waited)) continue;
-      targets++;
+      begun.targets++;
       foreach (SCR_CampaignMilitaryBaseComponent from : network)
       {
         vector a = from.GetOwner().GetOrigin();
         vector b = target.GetOwner().GetOrigin();
         if (vector.DistanceXZ(a, b) <= from.GetRadioRange()) continue;
-        array<vector> points = {};
-        Points(a, b, from.GetRadioRange(), points);
-        if (shortSteps) ShortSteps(a, b, points);
-        StavkaHqSite fallback = null;
-        bool settled = false;
-        foreach (int index, vector point : points)
-        {
-          string id = "establish:" + from.GetCallsign().ToString() + "-" + target.GetCallsign().ToString() + "-" + index.ToString();
-          string why = "";
-          looked++;
-          if (failedSites.Contains(id) && failedSites.Get(id).off) why = "build_failed";
-          else if (barred.Contains(id)) why = "no_drive";
-          else if (badLand.Contains(id)) why = badLand.Get(id);
-          if (!why.IsEmpty()) { turnedDown.Set(id, why); continue; }
-          // An id names one position and target for the whole match:
-          // the first one computed. Later it is only listed again if the
-          // game still accepts that same point.
-          StavkaHqSite site = known.Get(id);
-          if (site)
-          {
-            why = OrderRefusal(site.order);
-            if (why.IsEmpty()) why = PlaceRefusal(site.position);
-            if (!why.IsEmpty()) { turnedDown.Set(id, why); continue; }
-            if (noRoad.Contains(id))
-            {
-              if (!fallback) fallback = site;
-              continue;
-            }
-            found.Insert(site);
-            settled = true;
-            break;
-          }
-          if (TooFar(from, point)) { turnedDown.Set(id, "too_far"); continue; }
-          vector order;
-          vector position = point;
-          position[1] = SCR_TerrainHelper.GetTerrainY(position, GetGame().GetWorld(), true);
-          why = OrderPoint(from, position, order);
-          if (why.IsEmpty()) why = PlaceRefusal(position);
-          if (why == "water" || why == "slope") badLand.Set(id, why);
-          if (!why.IsEmpty()) { turnedDown.Set(id, why); continue; }
-          site = new StavkaHqSite();
-          site.id = id;
-          site.position = position;
-          site.order = order;
-          site.link = vector.DistanceXZ(a, position);
-          site.targetName = StavkaGroups.BaseName(target, "base " + target.GetCallsign().ToString());
-          site.targetDistance = vector.DistanceXZ(position, b);
-          if (registry)
-          {
-            foreach (string baseId, SCR_CampaignMilitaryBaseComponent mapped : registry.bases)
-            {
-              if (mapped == target) { site.targetId = baseId; break; }
-            }
-          }
-          known.Set(id, site);
-          found.Insert(site);
-          settled = true;
-          break;
-        }
-        if (!settled && fallback) found.Insert(fallback);
+        StavkaHqPair pair = new StavkaHqPair();
+        pair.base = from;
+        pair.target = target;
+        Points(a, b, from.GetRadioRange(), pair.points);
+        if (shorter) ShortSteps(a, b, pair.points);
+        begun.pairs.Insert(pair);
       }
     }
     array<string> ended = {};
@@ -948,6 +924,97 @@ class StavkaHqConstruction
       openingSince.Remove(gone);
       openingOver.Remove(gone);
     }
+    return begun;
+  }
+
+  // The points of the look from where it stopped, until that tick count; false
+  // when some are left. One at least, however long it takes.
+  bool Walk(StavkaHqLook walk, StavkaGroups registry, int until)
+  {
+    int before = walk.looked;
+    for (; walk.next < walk.pairs.Count(); walk.next++)
+    {
+      StavkaHqPair pair = walk.pairs[walk.next];
+      SCR_CampaignMilitaryBaseComponent from = pair.base;
+      SCR_CampaignMilitaryBaseComponent target = pair.target;
+      // Taken down since the look began.
+      if (!from || !target) continue;
+      vector a = from.GetOwner().GetOrigin();
+      vector b = target.GetOwner().GetOrigin();
+      StavkaHqSite settled = null;
+      while (pair.next < pair.points.Count())
+      {
+        if (walk.looked > before && System.GetTickCount() >= until) return false;
+        int index = pair.next;
+        pair.next++;
+        string id = "establish:" + from.GetCallsign().ToString() + "-" + target.GetCallsign().ToString() + "-" + index.ToString();
+        string why = "";
+        walk.looked++;
+        if (failedSites.Contains(id) && failedSites.Get(id).off) why = "build_failed";
+        else if (barred.Contains(id)) why = "no_drive";
+        else if (badLand.Contains(id)) why = badLand.Get(id);
+        if (!why.IsEmpty()) { walk.turnedDown.Set(id, why); continue; }
+        // An id names one position and target for the whole match:
+        // the first one computed. Later it is only listed again if the
+        // game still accepts that same point.
+        StavkaHqSite site = known.Get(id);
+        if (site)
+        {
+          why = OrderRefusal(site.order);
+          if (why.IsEmpty()) why = PlaceRefusal(site.position);
+          if (!why.IsEmpty()) { walk.turnedDown.Set(id, why); continue; }
+          if (noRoad.Contains(id))
+          {
+            if (!pair.fallback) pair.fallback = site;
+            continue;
+          }
+          settled = site;
+          break;
+        }
+        vector position = pair.points[index];
+        if (TooFar(from, position)) { walk.turnedDown.Set(id, "too_far"); continue; }
+        vector order;
+        position[1] = SCR_TerrainHelper.GetTerrainY(position, GetGame().GetWorld(), true);
+        why = OrderPoint(from, position, order);
+        if (why.IsEmpty()) why = PlaceRefusal(position);
+        if (why == "water" || why == "slope") badLand.Set(id, why);
+        if (!why.IsEmpty()) { walk.turnedDown.Set(id, why); continue; }
+        site = new StavkaHqSite();
+        site.id = id;
+        site.position = position;
+        site.order = order;
+        site.link = vector.DistanceXZ(a, position);
+        site.targetName = StavkaGroups.BaseName(target, "base " + target.GetCallsign().ToString());
+        site.targetDistance = vector.DistanceXZ(position, b);
+        if (registry)
+        {
+          foreach (string baseId, SCR_CampaignMilitaryBaseComponent mapped : registry.bases)
+          {
+            if (mapped == target) { site.targetId = baseId; break; }
+          }
+        }
+        known.Set(id, site);
+        settled = site;
+        break;
+      }
+      if (!settled) settled = pair.fallback;
+      if (settled) walk.found.Insert(settled);
+    }
+    return true;
+  }
+
+  // The look is done: its sites are the ones now.
+  void End(StavkaHqLook done)
+  {
+    seen = true;
+    shortSteps = done.shorter;
+    relays = done.relays;
+    targets = done.targets;
+    looked = done.looked;
+    turnedDown = done.turnedDown;
+    judging = 0;
+    sites.Clear();
+    array<ref StavkaHqSite> found = done.found;
     // Nearest to its control point first, then nearest to its own base; sites
     // the game would refuse as one another's neighbours (450 m) are not both
     // listed. A site no truck can get to from a road is barred, and one with no
@@ -1004,25 +1071,55 @@ class StavkaHqConstruction
     return "";
   }
 
-  // The sites now, those of ShortSteps only when every other point is turned
-  // down. Not every second when that would find little new: with no site left,
-  // only short steps, or no truck, unless a site is still judged. Select asks the
-  // game about its site again.
-  void Look(StavkaGroups registry)
+  // Looks for the sites now, a share each frame (LookAll), those of ShortSteps
+  // only when every other point is turned down. Until it is done the sites are
+  // those of the look before. Not every second when that would find little new:
+  // with no site left, only short steps, or no truck, unless a site is still
+  // judged. Select asks the game about its site again.
+  void Look()
   {
+    if (look) return;
     if (judging == 0 && (siteless || shortSteps || lastReady == "no_truck") && Now() < lookAt) return;
     lookAt = Now() + SITELESS_SECONDS;
-    shortSteps = false;
-    Refresh(registry);
-    if (Nowhere())
-    {
-      shortSteps = true;
-      Refresh(registry);
-    }
-    SiteState();
+    look = Begin(false);
+    GetGame().GetCallqueue().Remove(LookAll);
+    GetGame().GetCallqueue().CallLater(LookAll, 0, true);
   }
 
-  // Every point the last Refresh looked at was turned down.
+  // Every frame while a side's look is under way, one side after the other.
+  static void LookAll()
+  {
+    if (s_Live)
+    {
+      foreach (string side, StavkaHqConstruction live : s_Live)
+      {
+        if (!live.look) continue;
+        live.LookOn();
+        return;
+      }
+    }
+    GetGame().GetCallqueue().Remove(LookAll);
+  }
+
+  void LookOn()
+  {
+    // Still running: a script error ended the last frame's share. The next look
+    // starts anew.
+    if (look.running || stopped) { look = null; return; }
+    look.running = true;
+    bool all = Walk(look, Registry(faction), System.GetTickCount() + LOOK_FRAME_MS);
+    if (all && !look.shorter && look.looked == look.turnedDown.Count()) look = Begin(true);
+    else if (all)
+    {
+      End(look);
+      look = null;
+      SiteState();
+      return;
+    }
+    look.running = false;
+  }
+
+  // Every point of the last look was turned down.
   bool Nowhere()
   {
     return sites.IsEmpty() && looked == turnedDown.Count();
@@ -1276,10 +1373,17 @@ class StavkaHqConstruction
   {
     into.Clear();
     listed.Clear();
-    if (stopped || placementDisabled || HasOpenBuild() || Now() < backoffUntil) return;
+    if (stopped || placementDisabled || HasOpenBuild() || Now() < backoffUntil)
+    {
+      look = null;
+      seen = false;
+      return;
+    }
     int supplies = Cost(HqPrefab(), EEditableEntityBudget.CAMPAIGN);
     if (supplies < 0) return;
-    Look(registry);
+    Look();
+    // The sites from before the last build are no longer the ones now.
+    if (!seen) return;
     foreach (StavkaHqSite site : sites)
     {
       string why = "no_truck_source";

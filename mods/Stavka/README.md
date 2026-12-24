@@ -1447,7 +1447,9 @@ turned them down (`no site for a new base: 270
 points toward 5 control point(s): 1 given up after a failed build, …`), and once
 more when there is a site again.
 The points are looked at once a second, and once in 10 s with no site left, with
-only the shorter steps, or with no truck to send.
+only the shorter steps, or with no truck to send. A look takes about 2 ms of each
+frame until it is done; until then the sites are those of the look before, and
+after a build none.
 
 **Stops.** A player in the commander role, or the seat released, stops
 construction at once: its own waypoints go, the lease is returned once, and
