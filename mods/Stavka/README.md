@@ -1446,6 +1446,8 @@ is none of them either, the log says so once, with the number of points and what
 turned them down (`no site for a new base: 270
 points toward 5 control point(s): 1 given up after a failed build, …`), and once
 more when there is a site again.
+The points are looked at once a second, and once in 10 s with no site left, with
+only the shorter steps, or with no truck to send.
 
 **Stops.** A player in the commander role, or the seat released, stops
 construction at once: its own waypoints go, the lease is returned once, and
@@ -1467,8 +1469,8 @@ site. Whether the site is given up depends on what stopped the build:
 | What stopped it | The site |
 |---|---|
 | `unreachable` more than 50 m from the HQ point; 240 s without a placement for water, a slope, an obstruction, no place to work from or a point too far from the task or the truck | given up, and with `unreachable` every point within 200 m of it too |
-| the truck stuck on its last leg (the drive to the site); `unreachable` nearer than that; no crew at the truck, or nothing gained for no reason known, for 240 s | given up the second time |
-| anything else: the truck never left, the crew could not board, the truck or the crew was lost, a player, supplies or another order was in the way | stays |
+| the truck stuck on its last leg (the drive to the site); `unreachable` nearer than that; the truck or the crew lost on that leg or at the site; no crew at the truck, or nothing gained for no reason known, for 240 s | given up the second time |
+| anything else: the truck never left, the crew could not board, the truck or the crew was lost before the last leg, a player, supplies or another order was in the way | stays |
 | supplies were spent there for nothing | given up for the match |
 
 A site given up is offered again only when the side has no other site left and

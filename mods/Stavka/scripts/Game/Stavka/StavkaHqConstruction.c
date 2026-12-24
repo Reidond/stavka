@@ -71,7 +71,8 @@ class StavkaHqTruckSource
   }
 
   // Metres from the truck to the site's HQ point when the delivery ended on its
-  // last leg, the drive there with the load aboard; -1 when it ended before.
+  // last leg, the drive there with the load aboard, or at the site; 0 when the
+  // truck is gone, -1 when it ended before.
   float LastLeg(string faction, string taskId)
   {
     return -1;
@@ -345,6 +346,11 @@ class StavkaHqConstruction
   static const float NEAR_METRES = 50;
   // What keeps an HQ from being placed or built that is the site's own.
   static const string SITE_REFUSES = " water slope obstructed outside_establish_radius outside_provider_radius no_work_position ";
+  // Ends of a delivery, or of a build before its placement, that speak against
+  // the site when they come on the truck's last leg or at the site.
+  static const string ON_THE_WAY = "|unreachable|stuck|lost|no_squad|the truck is gone|the truck was destroyed|";
+  // How often the points are looked at while no site is left, only short steps
+  // are, or there is no truck to send.
   static const float SITELESS_SECONDS = 10;
   // The first minutes of a match, by its own clock (Played), in which a side's
   // players may want its truck.
@@ -464,6 +470,8 @@ class StavkaHqConstruction
   int relays;
   int targets;
   int looked;
+  // Sites the truck source is still judging.
+  int judging;
   ref map<string, string> turnedDown = new map<string, string>();
   // The points on water or a slope, by site id: that never changes.
   ref map<string, string> badLand = new map<string, string>();
@@ -711,6 +719,14 @@ class StavkaHqConstruction
     return OrderRefusal(order);
   }
 
+  // Too far from `from` for any such order, even over level ground: told without
+  // reading the ground, which the game loads slowly far from everybody.
+  static bool TooFar(SCR_CampaignMilitaryBaseComponent from, vector position)
+  {
+    SCR_CampaignFactionCommanderHandlerComponent handler = SCR_CampaignFactionCommanderHandlerComponent.Cast(SCR_FactionCommanderHandlerComponent.GetInstance());
+    return handler && vector.DistanceXZ(from.GetOwner().GetOrigin(), position) >= from.GetRadioRange() - TRUCK_RADIUS - 1;
+  }
+
   // The rest of that check, at the point the task is ordered.
   string OrderRefusal(vector order)
   {
@@ -835,6 +851,7 @@ class StavkaHqConstruction
     relays = 0;
     targets = 0;
     looked = 0;
+    judging = 0;
     SCR_CampaignFaction own = OwnFaction();
     if (!own || stopped) return;
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
@@ -894,6 +911,7 @@ class StavkaHqConstruction
             settled = true;
             break;
           }
+          if (TooFar(from, point)) { turnedDown.Set(id, "too_far"); continue; }
           vector order;
           vector position = point;
           position[1] = SCR_TerrainHelper.GetTerrainY(position, GetGame().GetWorld(), true);
@@ -936,7 +954,6 @@ class StavkaHqConstruction
     // road near steps back (the next refresh tries the next point); one the
     // truck source is still judging keeps its place and is not listed yet. One
     // with no road near is listed only when there is no other.
-    int judging;
     array<ref StavkaHqSite> roadless = {};
     while (!found.IsEmpty() && sites.Count() + judging < MAX_OPTIONS)
     {
@@ -988,10 +1005,12 @@ class StavkaHqConstruction
   }
 
   // The sites now, those of ShortSteps only when every other point is turned
-  // down. With none left it is not asked every second.
+  // down. Not every second when that would find little new: with no site left,
+  // only short steps, or no truck, unless a site is still judged. Select asks the
+  // game about its site again.
   void Look(StavkaGroups registry)
   {
-    if (siteless && Now() < lookAt) return;
+    if (judging == 0 && (siteless || shortSteps || lastReady == "no_truck") && Now() < lookAt) return;
     lookAt = Now() + SITELESS_SECONDS;
     shortSteps = false;
     Refresh(registry);
@@ -1041,13 +1060,13 @@ class StavkaHqConstruction
   }
 
   // What a failed build says against its site: 2 enough, 1 something, the
-  // second time enough, 0 nothing. Of a delivery only its last leg counts: a
-  // truck that never left, a crew that could not board, a truck or a crew lost
-  // or a player in the way would have failed at any site.
+  // second time enough, 0 nothing. Of a delivery only its last leg and the time
+  // at the site count: a truck that never left, a crew that could not board or
+  // one lost on the way to its load would have failed at any site.
   int Verdict(StavkaHqBuild build, string why)
   {
     if (build.payment == "paid") return 2;
-    if (why == "unreachable" || why == "stuck")
+    if (ON_THE_WAY.Contains("|" + why + "|"))
     {
       float left = -1;
       if (s_Source) left = s_Source.LastLeg(faction, build.taskId);
