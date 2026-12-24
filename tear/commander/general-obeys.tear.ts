@@ -3,10 +3,11 @@
 // own call how a position is written, how far from a held base and for how
 // much manpower a squad is raised, which bases may be attacked and which
 // squads are too weak to attack one that is defended, and gives every squad an
-// order by them: the weak one goes to a base nobody is known to defend. No such order is refused, each becomes the
-// command that was meant, and the next situation shows the standing order it
-// gave. It has two plans and changes from one to the other once the game has
-// its orders, because the order a squad carries out is refused when repeated.
+// order by them: the weak one goes to a base nobody is known to defend. No
+// such order is refused, each becomes the command that was meant, and the next
+// situation shows the standing order it gave. It has two plans and changes
+// from one to the other once the game has its orders, because the order a
+// squad carries out is refused when repeated.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
