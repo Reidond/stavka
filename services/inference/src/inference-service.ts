@@ -1001,11 +1001,7 @@ export const InferenceServiceLive = Layer.effect(
       // was built from the mapping before it and would undo it, caps included.
       const latest = Option.getOrNull(yield* tiersRepository.read);
       if ((latest?.updated_at_ms ?? null) !== (current?.updated_at_ms ?? null)) {
-        return yield* new BadRequestError({
-          message:
-            "the mapping was saved by another request while this one was probing its models; " +
-            "nothing of this one was saved. Read the mapping and save again",
-        });
+        return yield* new MappingChangedError({ updated_at_ms: latest?.updated_at_ms ?? null });
       }
       for (const { tier, setting, result } of probes) {
         tiers[tier] = { ...setting, last_probe: result };

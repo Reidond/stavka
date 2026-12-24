@@ -6,9 +6,11 @@
 //
 // - A save replaces the whole mapping, so of two overlapping saves one stands.
 //   The one that finished while the other was probing stays: the other is
-//   refused (400) and saves nothing, instead of landing last and putting back
-//   the caps it was built from.
-import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+//   refused and saves nothing, instead of landing last and putting back the
+//   caps it was built from.
+// - The refusal is the one a save from an old page gets, 409 `MAPPING_CHANGED`:
+//   the page and the CLI tell the owner by it that somebody else saved.
+import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import {
   type Call,
@@ -109,12 +111,10 @@ export default test<Act, State, { inference: typeof inference }>({
     const call = sent.action as Call;
     const reply = raw as Reply;
     if (call.as !== "saves") return;
-    const [first, second] = reply.body as [number, number];
-    expect(second, "second-save-accepted").toEqual(200);
-    assert(
-      first === 200 || first === 400,
-      "first-save-saved-or-refused",
-      `the save that was probing answered ${first}`,
+    expect(reply.status, "second-save-accepted").toEqual(200);
+    const first = reply.body as { readonly status: number; readonly code: string | null };
+    expect(first, "first-save-saved-or-told").toEqual(
+      first.status === 200 ? { status: 200, code: null } : { status: 409, code: "MAPPING_CHANGED" },
     );
   },
   check(w) {

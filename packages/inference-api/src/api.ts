@@ -31,8 +31,8 @@ export const ProbeRejected = Schema.Struct({
 }).pipe(HttpApiSchema.status(409));
 
 /**
- * HTTP 409 from `PUT /v1/tiers`: the save names the mapping it was made from,
- * and another has been saved since. Nothing was saved.
+ * HTTP 409 from `PUT /v1/tiers`: another mapping has been saved since the one
+ * the save was made from, also while it was probing. Nothing was saved.
  */
 export const MappingChanged = Schema.Struct({
   code: Schema.Literal("MAPPING_CHANGED"),

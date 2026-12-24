@@ -215,7 +215,7 @@ export type TierSettings = typeof TierSettings.Type;
  * `expected_updated_at_ms` is the `updated_at_ms` of the mapping the sender
  * read, `null` when it read none. When another mapping has been saved since,
  * nothing is saved (409 `MAPPING_CHANGED`). Without it the save replaces
- * whatever is saved.
+ * what was saved when it arrived.
  */
 export const TierSave = Schema.Struct({
   ...TierSettings.fields,

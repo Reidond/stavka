@@ -265,8 +265,8 @@ every `classify` and `decide` answers `failed`.
   nothing, including the caps sent with it: change caps in their own save. The
   409 message names each failing model and why. A save replaces the whole
   mapping, so one whose probes were still out when another save finished is
-  refused with HTTP 400 and saves nothing: it was built from the mapping
-  before that save and would put back its models and caps, a cap of 0
+  refused with 409 `MAPPING_CHANGED` and saves nothing: it was built from the
+  mapping before that save and would put back its models and caps, a cap of 0
   included.
 - **Observed provider state.** After every call or probe that was sent, the
   service stores, per provider (the author part of the model id), the outcome

@@ -75,7 +75,8 @@ export type Call =
   /**
    * The owner saves the mapping `first` and, `gapMs` later, `second`, as from a
    * second tab or the CLI while the first save may still be probing. The
-   * reply's status is the second save's; its body is both, `[first, second]`.
+   * reply's status is the second save's; its body is the first save's status
+   * and, when that was refused, its error code.
    */
   | {
       readonly as: "saves";
@@ -366,9 +367,10 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
     const first = trial.stack.operator("PUT", "/models/tiers", call.first);
     await sleep(call.gapMs);
     const second = await trial.stack.operator("PUT", "/models/tiers", call.second);
+    const { status, body } = await first;
     return {
       status: second.status,
-      body: [(await first).status, second.status],
+      body: { status, code: (body as { error?: { code?: string } } | null)?.error?.code ?? null },
       upstream: [],
       late: false,
       opens: null,

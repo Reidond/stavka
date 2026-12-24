@@ -53,15 +53,15 @@ All endpoints are in one group, `inference`.
   one is probed; it answers 409 `PROBE_REJECTED` with the failing probes and
   saves nothing if one of those fails. A tier that keeps its model keeps its
   last probe, so a changed cap or an unmapped tier is saved without a model
-  call. The daily spend cap is part of each tier's setting. A save that
-  another save overtook while it was probing answers 400 and saves nothing.
+  call. The daily spend cap is part of each tier's setting.
 - **A save names the mapping it was made from.** Because a save replaces every
   tier, one made from an older mapping would put that mapping's models and
   caps back, a cap of 0 included. `expected_updated_at_ms` is the
   `updated_at_ms` the sender read (`null`: it read no mapping). When another
-  mapping has been saved since, the save answers 409 `MAPPING_CHANGED` and
-  saves nothing. The key is optional: a save without it replaces whatever is
-  saved. The Models page and `stavka models save` always send it.
+  mapping has been saved since, also while this save was probing, it answers
+  409 `MAPPING_CHANGED` and saves nothing. The key is optional: a save without
+  it replaces what was saved when it arrived. The Models page and
+  `stavka models save` always send it.
 - **`TierMapping.credentials.providers`** is what the last call or probe sent
   to each provider showed: `ok`, `unauthenticated`, `limited`,
   `region_refused` or `failed`, with its time, model, message and the last
