@@ -2688,7 +2688,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       const decoded = result.status === "ok" ? decodeDebrief(result.output) : null;
       if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
-        const { without_model: _, model_error: _error, ...written } = doc;
+        const { without_model: _, model_error: _error, model_limit: _limited, ...written } = doc;
         yield* repo.saveDebrief({
           ...written,
           status: "ready",
@@ -2702,8 +2702,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       // rewrite that inference refused before any provider call was not the
       // owner's one call: it may be asked for again.
       const { rewrite: _rewrite, ...kept } = doc;
+      // What an earlier call was limited by says nothing of this one.
+      const { model_limit: _limit, ...failed } =
+        job.rewrite === true && refusedBeforeProvider(result) ? kept : doc;
       yield* repo.saveDebrief({
-        ...(job.rewrite === true && refusedBeforeProvider(result) ? kept : doc),
+        ...failed,
         status: "failed",
         written_at_ms: state.now,
         without_model: "model_failed",
@@ -2711,6 +2714,9 @@ export const makeSessionEngine = Effect.gen(function* () {
           ? "the output did not match the debrief schema"
           : result.message
         ).slice(0, 400),
+        ...(result.status === "limited"
+          ? { model_limit: { reason: result.reason, reset_at_ms: result.reset_at_ms } }
+          : {}),
       });
     });
 
@@ -4100,6 +4106,9 @@ export const makeSessionEngine = Effect.gen(function* () {
           ...(doc.model_error === undefined || doc.status === "writing"
             ? {}
             : { model_error: doc.model_error }),
+          ...(doc.model_limit === undefined || doc.status === "writing"
+            ? {}
+            : { model_limit: doc.model_limit }),
           rewritable: notRewritable(state, doc, match) === null,
           mission_epoch: doc.mission_epoch,
         };
@@ -4315,8 +4324,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         message: "no result came back from inference",
       });
     }
-    for (const debrief of yield* repo.listWritingDebriefs) {
-      if (now - debrief.started_at_ms <= settings.debriefDeadlineMs + 60_000) continue;
+    for (const writing of yield* repo.listWritingDebriefs) {
+      if (now - writing.started_at_ms <= settings.debriefDeadlineMs + 60_000) continue;
+      const { model_limit: _limit, ...debrief } = writing;
       yield* repo.saveDebrief({
         ...debrief,
         status: "failed",

@@ -610,6 +610,17 @@ export const DebriefWithoutModel = Schema.Literals([
 ]);
 export type DebriefWithoutModel = typeof DebriefWithoutModel.Type;
 
+/**
+ * The limit inference answered a debrief's call with. `spend_cap`: the daily
+ * spend cap of `stavka/heavy`, where no model is asked at all. `reset_at_ms`:
+ * when inference expects the limit to lift; `null` when it gave no time.
+ */
+export const DebriefModelLimit = Schema.Struct({
+  reason: Schema.Literals(["rate_limit", "usage", "spend_cap"]),
+  reset_at_ms: Schema.NullOr(EpochMs),
+});
+export type DebriefModelLimit = typeof DebriefModelLimit.Type;
+
 export const Debrief = Schema.Struct({
   /** `unavailable` until a debrief is started; `failed` when `stavka/heavy` could not write it. */
   status: Schema.Literals(["unavailable", "writing", "ready", "failed"]),
@@ -625,6 +636,13 @@ export const Debrief = Schema.Struct({
   without_model: Schema.optionalKey(DebriefWithoutModel),
   /** With `model_failed`: what inference answered. Absent from a Commander that predates the key. */
   model_error: Schema.optionalKey(Schema.String),
+  /**
+   * With `model_failed`, when what inference answered was a limit and no
+   * failure. At `spend_cap` a rewrite is refused the same way until a higher
+   * cap is saved or the limit lifts, and does not use up the owner's one.
+   * Absent from a Commander that predates the key.
+   */
+  model_limit: Schema.optionalKey(DebriefModelLimit),
   /**
    * True when `rewriteDebrief` would be accepted: the match is over, no model
    * wrote its debrief and the owner has not asked for it yet. Also true of a

@@ -13,6 +13,7 @@ import {
   commandsCutText,
   commandsTabLabel,
   debriefCauseText,
+  debriefEmptyText,
   debriefPlan,
   debriefWriterText,
   decisionIntentText,
@@ -50,6 +51,7 @@ import {
   playersText,
   revokeDialog,
   REWRITE_TEXT,
+  rewriteAtCapText,
   rulesDialog,
   squadControl,
   timelineGapText,
@@ -814,28 +816,13 @@ export const sessionMatches = define({
 
 // --- the debrief ---------------------------------------------------------------------
 
-const debriefEmpty: Record<Debrief["status"], readonly [string, string]> = {
-  unavailable: [
-    "No debrief yet",
-    "The debrief is written when the mission ends: when the game reports it, or when you end the mission with `stavka session end`.",
-  ],
-  writing: [
-    "Writing the debrief",
-    "The heavy tier is writing it from the decision log. Read it again in a few seconds.",
-  ],
-  failed: [
-    "The debrief could not be written",
-    "The heavy tier did not return a debrief for this mission. The decision log itself is kept as its text.",
-  ],
-  ready: ["No debrief text", "The debrief is marked ready but has no text."],
-};
-
 /** `match`: the mission epoch of the match it is shown with. */
 const debriefText = (debrief: Debrief, match?: number): string => {
   const { status, markdown, mission_epoch: epoch = match } = debrief;
+  const atCap = rewriteAtCapText(debrief);
   const rewrite = (word: "write" | "rewrite"): string | null =>
     debrief.model === null && debrief.rewritable === true
-      ? `The model can ${word} it once: \`stavka session rewrite${epoch === undefined ? "" : ` --epoch ${epoch}`}\`. ${REWRITE_TEXT}`
+      ? `The model can ${word} it once: \`stavka session rewrite${epoch === undefined ? "" : ` --epoch ${epoch}`}\`. ${REWRITE_TEXT}${atCap === null ? "" : ` ${atCap}`}`
       : null;
   if ((status === "ready" || status === "failed") && markdown !== null) {
     const cause = debriefCauseText(debrief, match !== undefined);
@@ -848,7 +835,7 @@ const debriefText = (debrief: Debrief, match?: number): string => {
   if (status === "unavailable" && match !== undefined) {
     return blocks(noDebriefText(debrief), rewrite("write"));
   }
-  const [title, text] = debriefEmpty[status];
+  const [title, text] = debriefEmptyText(debrief, "cli");
   return `${title}. ${text}`;
 };
 

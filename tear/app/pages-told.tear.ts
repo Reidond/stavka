@@ -79,6 +79,9 @@ const LOST = {
 const CONTRACT = "What this grant authorizes";
 const GRANT_OVER = { mode: "rule", grant: { expires_at_ms: NOW - MINUTE, later_missions: true } };
 
+/** Inference's words for a tier that may spend nothing more today. */
+const CAP_REFUSED = "tier stavka/heavy reached its daily spend cap of 5 USD";
+
 const debrief = (change: unknown, rest: Omit<Case, keyof Visit>): Case => ({
   path: WAR_ROOM,
   told: [but(`${S}/debrief`, change)],
@@ -350,6 +353,43 @@ const CASES: Readonly<Record<string, Case>> = {
       says: ["Held the ridge.", "request budget was spent"],
       never: ["Written by the model"],
       withholds: ["Rewrite the debrief"],
+    },
+  ),
+  "a debrief the cap refused": debrief(
+    {
+      without_model: "model_failed",
+      model_error: CAP_REFUSED,
+      model_limit: { reason: "spend_cap", reset_at_ms: NOW + 60 * MINUTE },
+    },
+    {
+      says: [
+        `did not write it: ${CAP_REFUSED}`,
+        "a rewrite is refused until 00:00 UTC or until a higher cap is saved on the Models page",
+        "A refused rewrite is not used up",
+      ],
+      never: ["was asked", "calls being made now"],
+      // The cap can have been raised since.
+      offers: ["Rewrite the debrief with the model"],
+    },
+  ),
+  "a failed debrief no text was kept of": debrief(
+    { status: "failed", markdown: null, without_model: "model_failed", model_error: CAP_REFUSED },
+    {
+      says: [
+        "The debrief could not be written",
+        `did not write it: ${CAP_REFUSED}`,
+        "No text of it was kept",
+      ],
+      // The tier was not asked, and no log stands in for the text.
+      never: ["did not return a debrief", "kept as its text"],
+    },
+  ),
+  "a debrief the provider's outage left without a model": debrief(
+    { without_model: "model_failed", model_error: "Internal error" },
+    {
+      says: ["did not write it: Internal error"],
+      never: ["a rewrite is refused", "not used up"],
+      offers: ["Rewrite the debrief with the model"],
     },
   ),
   "a debrief by the model": debrief(

@@ -714,7 +714,9 @@ gives no model; an interim debrief still needs a live grant. A debrief written
 without a model says why, and the owner may have the model rewrite it once: that
 click authorizes one heavy call outside any grant. *Away decision, 2026-12-10.*
 Before it, a debrief due after the expiry was written without a model and could
-not be replaced for the epoch.
+not be replaced for the epoch. A debrief the daily spend cap of `stavka/heavy`
+refused says beside that offer that the rewrite is refused the same way, and
+is not used up, until a higher cap is saved or the cap's day ends.
 
 **The HQ seat's decisions.** In an `hq_mode` epoch (sections 7 and 8) the
 general is the only decider. No rules, no sergeants and no squad orders run.

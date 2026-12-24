@@ -40,6 +40,7 @@ import { RouteLink } from "../router";
 import {
   commandsTabLabel,
   debriefCauseText,
+  debriefEmptyText,
   debriefWriterText,
   type Decider,
   decisionIntentText,
@@ -69,6 +70,7 @@ import {
   playerHold,
   playersLine,
   REWRITE_TEXT,
+  rewriteAtCapText,
   squadControl,
   timelineGapText,
   triggerText,
@@ -460,6 +462,7 @@ function DebriefBar(props: {
   );
   const cause = debriefCauseText(debrief, props.match !== undefined);
   const rewritable = epoch !== undefined && model === null && debrief.rewritable === true;
+  const atCap = rewriteAtCapText(debrief);
   const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export${epoch === undefined ? "" : `?mission_epoch=${epoch}`}`;
   return (
     <>
@@ -473,6 +476,7 @@ function DebriefBar(props: {
             <span className="mt-1 block">
               {none ? "" : "The model can rewrite it. "}
               {REWRITE_TEXT}
+              {atCap === null ? "" : ` ${atCap}`}
             </span>
           ) : null}
         </span>
@@ -546,23 +550,9 @@ function Debrief(props: {
       </div>
     );
   }
-  const text = {
-    unavailable: [
-      "No debrief yet",
-      "The debrief is written when the mission ends: when the game reports it, or when you end the mission here.",
-    ],
-    writing: [
-      "Writing the debrief",
-      "The heavy tier is writing it from the decision log. This page checks again every 10 seconds.",
-    ],
-    failed: [
-      "The debrief could not be written",
-      "The heavy tier did not return a debrief for this mission. The decision log itself is kept as its text.",
-    ],
-    ready: ["No debrief text", "The debrief is marked ready but has no text."],
-  }[status] as [string, string];
+  const [title, text] = debriefEmptyText(debrief.data, "page");
   return (
-    <Empty title={text[0]} description={text[1]}>
+    <Empty title={title} description={text}>
       <Button size="sm" onClick={debrief.refresh}>
         Check again
       </Button>

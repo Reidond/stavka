@@ -1,21 +1,30 @@
 // Pass 1. A final debrief the model did not write says why (`PRODUCT.md`
 // section 5.3, "The debrief and the grant"). `stavka/heavy` has a daily spend
 // cap of its own, and at the cap it is not asked at all; or the provider is
-// down. The owner reads which it was, and a rewrite the cap refused can be
-// asked for again once there is a higher cap.
+// down; or it answers, and what it answers is no debrief, also when asked once
+// more (`invalid` in section 4.4). The owner reads which of the three it was,
+// and a rewrite the cap refused can be asked for again once there is a higher
+// cap.
+//
+// - a-debrief-without-a-model-says-why: inference's words are in its state.
+// - the-cap-is-named-when-it-refused-the-last-call: `model_limit` says
+//   `spend_cap` (`packages/commander-api/README.md`) after a call the cap
+//   refused, and is gone once a later call failed for another reason: the page
+//   and the CLI tell the owner by it that a rewrite is refused the same way.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { TIERS } from "../support/stack.ts";
 import { acknowledged, type Game, newGame, tick } from "./game.ts";
 import { end } from "./mission.ts";
-import { debrief, grant, outage, tierOf } from "./provider.ts";
+import { debrief, grant, outage, prose, tierOf } from "./provider.ts";
 
 type Act =
   /** The owner saves the cap of `stavka/heavy`: nothing may be spent, or 50 USD. */
   | { readonly op: "cap"; readonly usd: 0 | 50 }
   | { readonly op: "tick" | "grant" | "end" | "rewrite" }
-  | { readonly op: "answer"; readonly call: string; readonly how: "well" | "down" };
+  /** `prose`: an answer that is no debrief; inference asks once more, and that call is answered too. */
+  | { readonly op: "answer"; readonly call: string; readonly how: "well" | "down" | "prose" };
 
 interface State {
   game: Game;
@@ -23,12 +32,20 @@ interface State {
   cap: 0 | 50 | null;
   granted: boolean;
   ended: boolean;
-  /** What the debrief's last call came to: the cap refused it, the provider was down, or it wrote. */
-  last: "cap" | "down" | "well" | null;
+  /** What the debrief's last call came to: the cap refused it, the provider was down, its answer was no debrief, or it wrote. */
+  last: "cap" | "down" | "prose" | "well" | null;
 }
 
 /** What the owner has to find in the debrief's own state. */
-const WHY = { cap: "daily spend cap", down: "Internal error" } as const;
+const WHY = {
+  cap: "daily spend cap",
+  down: "Internal error",
+  prose: "the output failed its schema after one repair attempt",
+} as const;
+
+/** The debrief's call, or the one more inference makes after an answer it could not read. */
+const asked = (calls: ReadonlyArray<Parameters<typeof tierOf>[0]>) =>
+  calls.find((call) => ["heavy", "repair"].includes(tierOf(call)));
 
 const stack = stavkaHost();
 
@@ -41,14 +58,17 @@ export default test<Act, State, { stavka: typeof stack }>({
   choices(w): Choice<Act>[] {
     const { game, cap, granted, ended, last } = w.state;
     if (cap === null) {
-      return [choice<Act>({ op: "cap", usd: 0 }, 2), choice<Act>({ op: "cap", usd: 50 })];
+      return [choice<Act>({ op: "cap", usd: 0 }), choice<Act>({ op: "cap", usd: 50 })];
     }
     if (game.acked === null) return [choice<Act>({ op: "tick" })];
     if (!granted) return [choice<Act>({ op: "grant" })];
-    const heavy = w.calls.find((call) => tierOf(call) === "heavy");
+    const heavy = asked(w.calls);
     if (heavy !== undefined) {
+      // The call made once more is mostly answered as the first was: only then was no debrief the answer.
+      const again = tierOf(heavy) === "repair";
       return [
-        choice<Act>({ op: "answer", call: heavy.id, how: "down" }, 2),
+        choice<Act>({ op: "answer", call: heavy.id, how: "down" }, again ? 1 : 2),
+        choice<Act>({ op: "answer", call: heavy.id, how: "prose" }, again ? 4 : 3),
         choice<Act>({ op: "answer", call: heavy.id, how: "well" }),
       ];
     }
@@ -63,7 +83,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { epoch } = state.game;
     if (action.op === "answer") {
       state.last = action.how;
-      w.services["llm"]?.reply(action.call, action.how === "well" ? debrief() : outage());
+      w.services["llm"]?.reply(action.call, { well: debrief, down: outage, prose }[action.how]());
       return;
     }
     if (action.op === "cap") {
@@ -109,13 +129,21 @@ export default test<Act, State, { stavka: typeof stack }>({
   check(w) {
     const { ended, last } = w.state;
     if (!ended || last === null || last === "well") return;
-    if (w.calls.some((call) => tierOf(call) === "heavy")) return;
+    if (asked(w.calls) !== undefined) return;
     const shown = JSON.stringify(w.snapshots.stavka.debrief);
-    const { markdown: _markdown, ...rest } = w.snapshots.stavka.debrief as { markdown: unknown };
+    const { markdown: _markdown, ...rest } = w.snapshots.stavka.debrief as {
+      markdown: unknown;
+      model_limit?: { reason?: unknown };
+    };
     assert(
       JSON.stringify(rest).includes(WHY[last]),
       "a-debrief-without-a-model-says-why",
       `nothing in it says "${WHY[last]}": ${shown}`,
+    );
+    assert(
+      rest.model_limit?.reason === (last === "cap" ? "spend_cap" : undefined),
+      "the-cap-is-named-when-it-refused-the-last-call",
+      `the last call ${{ cap: "was refused at the cap", down: "failed at the provider", prose: "was answered with no debrief" }[last]}: ${shown}`,
     );
   },
 });

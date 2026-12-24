@@ -1232,8 +1232,10 @@ export interface PauseNotice {
 const KEY_REJECTED =
   "Inference rejected the key for this tier. Retries will keep failing until the credential is fixed: check the tier on the Models page.";
 
-const CAP_REACHED =
-  "Calls to this tier are refused until 00:00 UTC or until a higher cap is saved on the Models page. After saving one, renew the grant to go on at once.";
+/** When a tier at its daily spend cap is asked again: the pause's words, and a refused rewrite's. */
+const UNTIL_CAP_LIFTS = "until 00:00 UTC or until a higher cap is saved on the Models page";
+
+const CAP_REACHED = `Calls to this tier are refused ${UNTIL_CAP_LIFTS}. After saving one, renew the grant to go on at once.`;
 
 /** What the operator can do about it; `null` when only time helps. */
 const adviceOf = (pause: ModelPause): string | null =>
@@ -1511,6 +1513,62 @@ export const debriefWriterText = (
 /** What the owner authorizes by having the model write or rewrite a debrief. */
 export const REWRITE_TEXT =
   "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once.";
+
+/**
+ * What stands in the way of the rewrite a debrief offers, or `null`. A call the
+ * daily spend cap of the tier refused was made to no model, and the next is
+ * refused the same way while the cap stands: in the words of the pause
+ * (`CAP_REACHED`). Inference gives a time only for a cap that is reached;
+ * without one the cap is held by calls still being made. The offer itself
+ * stays: the cap can have been raised since.
+ */
+export const rewriteAtCapText = (
+  debrief: Pick<Debrief, "without_model" | "model_limit">,
+): string | null => {
+  if (debrief.without_model !== "model_failed" || debrief.model_limit?.reason !== "spend_cap") {
+    return null;
+  }
+  return debrief.model_limit.reset_at_ms === null
+    ? "With the daily spend cap held by the calls being made now, a rewrite is refused until they have ended or until a higher cap is saved on the Models page. A refused rewrite is not used up."
+    : `At the daily spend cap a rewrite is refused ${UNTIL_CAP_LIFTS}. A refused rewrite is not used up.`;
+};
+
+const END_IT = { page: "here", cli: "with `stavka session end`" } as const;
+const READ_AGAIN = {
+  page: "This page checks again every 10 seconds.",
+  cli: "Read it again in a few seconds.",
+} as const;
+
+/**
+ * The Debrief tab with no text to show, on the page and in `stavka session
+ * debrief`: a title and a sentence. A failed debrief keeps the decision log as
+ * its text, so one without text is a row an older Commander left in `writing`;
+ * what is said of it holds whether the model was asked or not.
+ */
+export const debriefEmptyText = (
+  debrief: Pick<Debrief, "status" | "model_error">,
+  on: "page" | "cli",
+): readonly [title: string, text: string] => {
+  switch (debrief.status) {
+    case "unavailable":
+      return [
+        "No debrief yet",
+        `The debrief is written when the mission ends: when the game reports it, or when you end the mission ${END_IT[on]}.`,
+      ];
+    case "writing":
+      return [
+        "Writing the debrief",
+        `The heavy tier is writing it from the decision log. ${READ_AGAIN[on]}`,
+      ];
+    case "failed":
+      return [
+        "The debrief could not be written",
+        `The model (stavka/heavy) did not write it${debrief.model_error === undefined ? "" : `: ${debrief.model_error}`}. No text of it was kept.`,
+      ];
+    case "ready":
+      return ["No debrief text", "The debrief is marked ready but has no text."];
+  }
+};
 
 export const verdictTone: Record<DecisionOrderDetail["verdict"], Tone> = {
   accepted: "green",
