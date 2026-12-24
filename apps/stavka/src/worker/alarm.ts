@@ -1,4 +1,4 @@
-import { pauseCause, type SessionSummary } from "@stavka/commander-api";
+import type { SessionSummary } from "@stavka/commander-api";
 import {
   bridgeStopMessage,
   bridgeStops,
@@ -10,6 +10,7 @@ import { Clock, Duration, Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { type Alarm, AppApi, type Trouble } from "../api";
+import { pauseCause } from "../ui/pause-view";
 import { HostAgent } from "./host-agent";
 import { Commander, describeFailure } from "./upstream";
 

@@ -1,4 +1,4 @@
-import type { ModelPause } from "./schemas";
+import type { ModelPause } from "@stavka/commander-api";
 
 /** The Commander's reason for a tier whose daily spend cap is reached. */
 export const SPEND_CAP_REASON = "limited (spend_cap)";
@@ -8,7 +8,8 @@ export const KEY_REJECTED_REASON = "unauthenticated";
 /**
  * Why a tier is not asked, in the owner's words: the war room's notices, the
  * alarm and the CLI all say it with these. A reason that has no words of its
- * own is shown as the Commander gives it.
+ * own is shown as the Commander gives it. The Worker's alarm imports this
+ * module, so it stays small and takes nothing from the page.
  */
 export const pauseCause = (
   pause: Pick<ModelPause, "reason">,

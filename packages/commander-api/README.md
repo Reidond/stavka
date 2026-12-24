@@ -121,10 +121,7 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   stays `degraded` until that call succeeds); `sergeants_suspended`
   is set while only the sergeant tier is, and the mode stays `llm`. Each is a
   `ModelPause`: `reason`, `since_ms`, `until_ms` (when it is tried again) and
-  `flagged` (a key was rejected; the operator has to act). `pauseCause` gives a
-  `reason` the words the owner reads, the same in the war room, the alarm and
-  the CLI: a reached spend cap and a rejected key have their own, any other
-  reason is shown as it is. `SessionDetail.notes`
+  `flagged` (a key was rejected; the operator has to act). `SessionDetail.notes`
   is the session's own log of mode changes, newest first, at most 50. All three
   keys are optional on the wire: a Commander from before them sends none.
 - **`listMatches` and `getMatch` are the matches that are over.** A restart of

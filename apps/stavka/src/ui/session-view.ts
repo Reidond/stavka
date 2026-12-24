@@ -6,21 +6,19 @@ import {
   type DecisionOrderDetail,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
-  KEY_REJECTED_REASON,
   type Match,
   type MatchDetail,
   type ModelPause,
-  pauseCause,
   type ReceiptEntry,
   type Refusal,
   type SessionDetail,
   type SessionSummary,
-  SPEND_CAP_REASON,
   type UnmatchedReceipt,
 } from "@stavka/commander-api";
 import type { Command, GroupState, HqState, ObjectiveState, Vector3 } from "@stavka/protocol";
 
 import { clock, dateTime, duration, span } from "./format";
+import { KEY_REJECTED_REASON, pauseCause, SPEND_CAP_REASON } from "./pause-view";
 
 /** A disconnected mission may resume. Only an explicit mission end is final. */
 export const sessionGroups = (rows: ReadonlyArray<SessionSummary>) => ({
