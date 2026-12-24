@@ -104,7 +104,7 @@ and for a match that has none.
 Everything the operator UI shows and does is also a command of the `stavka` CLI (`apps/cli`), over
 the same operator API: `pnpm stavka --help` lists the commands by page. `pnpm verify` fails when
 the contract, the UI and the CLI stop covering the same endpoints (`tools/tasks/src/parity.ts`).
-The view modules `src/ui/{format,host-view,models-view,outage-view,revision-view,session-view,stop-view}.ts` are
+The view modules `src/ui/{alarm-view,format,host-view,models-view,outage-view,revision-view,session-view,stop-view}.ts` are
 exported as `@stavka/app/view/*` so the CLI prints the texts the pages and dialogs show.
 
 The CLI signs in as the owner through Cloudflare Access, never with the game's service token. Once

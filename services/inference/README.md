@@ -452,9 +452,10 @@ still assumptions:
   `Completed` and the form of its `error` are not documented. A text, an
   object with `message`, or any other JSON is quoted in the failure.
 - Jev's accuracy on recorded squad situations (S11).
-- Classify on `anthropic/claude-haiku-5.5` has not been called. Open: that
-  the binding passes `thinking: {"type": "disabled"}` through, that Haiku
-  returns the bare JSON object the prompt asks for, that `classifyMaxTokens`
+- Of classify on `anthropic/claude-haiku-5.5` only the probe is known to pass
+  on the deployment. Open: that the binding passes
+  `thinking: {"type": "disabled"}` through, that Haiku returns the bare JSON
+  object the prompt asks for a real question as well, that `classifyMaxTokens`
   is enough for its reply, and the latency against the 2 second target.
 
 - `env.AI.run` returns the documented response object directly for

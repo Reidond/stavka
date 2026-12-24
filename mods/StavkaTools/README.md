@@ -12,7 +12,7 @@ playable one needs no hook:
 
 | File in `scripts/Game/StavkaTools/` | What it is |
 |---|---|
-| `StavkaAcceptance.c` | Starts, updates and finishes the run the start parameters ask for, on `SCR_BaseGameMode`. With `-stavkaSmoke 1` no bridge starts from the profile, but for the two matches; without it the bridges start as they do alone, and one built on the fixture is refused |
+| `StavkaAcceptance.c` | Starts, updates and finishes the run the start parameters ask for, on `SCR_BaseGameMode`. With `-stavkaSmoke 1` no bridge starts from the profile, but for the two matches and the long evening; without it the bridges start as they do alone, and one built on the fixture is refused |
 | `StavkaEvidence.c` | What the runs read or switch inside Stavka's own classes: dropped waypoints, spawns and waypoints on the exact point asked for, a parked truck, receipts |
 | `StavkaFixtureTransport.c` | Stands where the network would be and answers as the Commander would |
 | `StavkaSmoke.c`, `StavkaOppositionSmoke.c` | The base smoke |
@@ -24,7 +24,11 @@ playable one needs no hook:
 | `StavkaMatchesSmoke.c` | Two matches in one server process |
 | `StavkaEvening.c` | Hours of matches in one server process |
 | `StavkaWireSmoke.c` | What the bridge writes and reads, at its limits |
-| `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
+| `StavkaNoticeSmoke.c` | What the players of both sides are told on Arland |
+| `StavkaHiddenBaseSmoke.c` | Which built bases the Commander is told of |
+| `StavkaOneSideSmoke.c` | A match where players may join one side only |
+| `StavkaHq*.c` | The HQ runs below, and what single cases of them force or look at |
+| `StavkaEye.c` | An observer 4 km away, beside any run of the HQ seat |
 | `StavkaPatrolsSmoke.c` | The game's patrols beside both seats |
 | `StavkaFramesRun.c`, `StavkaFrameCost.c` | What Stavka costs the server's frames: the run, and the clock with the parts it times |
 | `StavkaHungRun.c` | A soldier's run from an unsafe area that never ends, given to a soldier by a run below |
@@ -165,8 +169,8 @@ arrives cut four times. One whose answer was lost and whose next four tries
 arrive cut is sent a sixth time byte for byte, which the fixture, like the
 Commander, takes only so. Last, the orders: a move and a spawn whose reply comes
 a minute after its tick (the run moves that tick's start) fail as
-`order_too_old` and cost nothing, a move whose reply comes 27 s after it, as
-after one lost answer, runs, and a spawn at a base of the other side fails as
+`order_too_old` and cost nothing, a move whose reply comes 27 s after it (one
+lost answer costs 22 s) runs, and a spawn at a base of the other side fails as
 `spawn_not_at_held_objective`.
 
 `-stavkaSmoke 1 -stavkaSmokeHqOff 1` is the same file on the HQ world, about two

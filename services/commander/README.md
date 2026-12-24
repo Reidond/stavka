@@ -51,8 +51,8 @@ did (never the bodies).
 
 The captures were answered by `host/reforger/capture.py`, not by this service.
 Their receipts name that script's commands, so the Commander matches none of
-them, and no order the Commander sends in a replay is ever answered. All 13
-are kept as unmatched receipts, which the replay checks.
+them, and no order the Commander sends in a replay is ever answered. All of them
+(13 or 8 a capture) are kept as unmatched receipts, which the replay checks.
 
 ## Receipts for commands the session did not send
 
@@ -81,8 +81,8 @@ Defaults are in `src/config.ts`. Nine are Worker variables: `GENERAL_INTERVAL_SE
 ## A squad a player has
 
 The addon reports a squad a player took with `controllable: false` on its row
-(`packages/protocol/README.md`); every tick reply asks for it with
-`config_updates.report_player_control`. `reconcilePlayerControl` in
+(`packages/protocol/README.md`); every tick reply but a native seat's asks for
+it with `config_updates.report_player_control`. `reconcilePlayerControl` in
 `src/session/engine.ts` reads the rows after every world update:
 
 - First tick with the key: the squad's memory gets `uncontrollable` and

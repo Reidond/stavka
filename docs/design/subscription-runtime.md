@@ -191,7 +191,7 @@ checked once against a real empty balance.
 2. One documentation PR, once this paper is accepted: mark the subscription
    runtimes as cut in `PRODUCT.md` (principles 6 and 7, sections 3, 4.2, 4.4,
    4.5, 4.7, 10, 11 and 12, and S2, S3, S6 and S7) and remove the exception for
-   subscription accounts in `AGENTS.md` (lines 76 and 77).
+   subscription accounts in `AGENTS.md` (lines 79 and 80).
 
 ## 3. Measurements and the other spikes
 

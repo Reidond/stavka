@@ -325,8 +325,8 @@ forgotten.
 An order that comes late is not carried out. After an outage the bridge sends
 the tick again that got no answer, and the Commander answers one it already has
 with the reply it gave then, orders included. When that tick was first sent more
-than 40 s ago (`StavkaRuntime.ORDERS_SECONDS`; one lost answer costs 27 s, two
-cost 56 s), its orders are answered `failed` with `order_too_old`, in HQ mode
+than 40 s ago (`StavkaRuntime.ORDERS_SECONDS`; one lost answer costs 22 s, two
+cost 46 s), its orders are answered `failed` with `order_too_old`, in HQ mode
 with `hq_revision_stale`, nothing is paid, and the log says `They answer a
 snapshot 95 s old and are refused`. The Commander decides again on the next
 snapshot.
@@ -480,7 +480,8 @@ the file `profile/stavka.json` in the directory the server's `-profile` names.
 Never put credentials in this addon directory. Whenever the addon does not
 command, the server log says so in one line: that it is off or waiting, why,
 and which file or key to look at. A key is named; its value is never printed.
-Players are shown nothing, and there is no setting for any of it
+Players read none of these lines, only that Stavka has stopped commanding ("What
+the players are told" below), and there is no setting for any of it
 (`StavkaConfig.Off`, `Stopped`, `KeysRefused` and `Waiting`; `StavkaRuntime.StartAll`
 and `Fail`).
 
@@ -2176,13 +2177,14 @@ player in the truck or the squad executor ending the lease stop the delivery in
 that second. Before every order, and every second, the squad must still be
 leased here by the executor's own book, with no player in the group or
 controlling a member and no order on the group but this file's; anything
-else stops the delivery (`no_squad`) without adding to anyone's orders. A
+else stops the delivery (`player` for a player, else `no_squad`) without adding
+to anyone's orders. A
 squad still waiting for its members from the engine's spawn queue is given
 nothing and not timed. Only this file's waypoints are removed, so whatever a player
 ordered stays, and the truck and its supplies stay where they are. Nothing is
 despawned or refunded. A player taking the worker squad (the lease ends with
-`player`) while Stavka still holds the seat is reported as `no_squad`, so
-construction cancels the task once. When the seat was taken or released,
+`player`) while Stavka still holds the seat is reported as `player`, so
+construction keeps the task and asks once more. When the seat was taken or released,
 before or after the lease ends, construction stops by itself, keeps the
 game's task live and read-only, and its `Done("player")` or
 `Done("released")` returns a lease still held here, once.
