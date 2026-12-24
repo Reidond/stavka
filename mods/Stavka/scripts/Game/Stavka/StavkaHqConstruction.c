@@ -661,8 +661,9 @@ class StavkaHqConstruction
   // layout that is not built yet
   // (SCR_CampaignBuildingPlacingHQBaseEditorComponent.IsNearAnyHQ). A task
   // Stavka gave up may have left a player's layout there: no second HQ beside
-  // it. Stavka's own layouts are its builds' matter.
-  static bool NearLayout(vector position)
+  // it. This side's own layouts are its builds' matter; the other Stavka
+  // seat's count as anybody's.
+  bool NearLayout(vector position)
   {
     SCR_CampaignBuildingManagerComponent manager = Manager();
     SCR_CampaignFactionCommanderHandlerComponent handler = SCR_CampaignFactionCommanderHandlerComponent.Cast(SCR_FactionCommanderHandlerComponent.GetInstance());
@@ -672,7 +673,7 @@ class StavkaHqConstruction
     float least = handler.GetBaseMinDistance(SCR_ECampaignBaseType.BASE);
     foreach (SCR_CampaignBuildingCompositionComponent hq : hqs)
     {
-      if (!hq || hq.IsCompositionSpawned() || !PlacedBy(hq.GetOwner()).IsEmpty()) continue;
+      if (!hq || hq.IsCompositionSpawned() || PlacedBy(hq.GetOwner()) == faction) continue;
       if (vector.DistanceXZ(hq.GetOwner().GetOrigin(), position) <= least) return true;
     }
     return false;

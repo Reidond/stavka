@@ -1477,8 +1477,8 @@ file is the disclosed adaptation, and the only one:
    counts when the game's own rules accept it
    (`SCR_FactionCommanderEstablishBaseMenuHandlerHelper.CanEstablishBase`:
    420 m from Source bases, 450 m from others; dry land, not steep), when it
-   is not within those 450 m of an unbuilt HQ layout that Stavka did not
-   place (the game's rule for a player who places one, `IsNearAnyHQ`), and a
+   is not within those 450 m of an unbuilt HQ layout that this side's Stavka did
+   not place (the game's rule for a player who places one, `IsNearAnyHQ`), and a
    commander could order it from the map ("How far out" below). A point that placement would refuse as obstructed (the same
    trace, step 3) is not offered, nor one within 200 m of a point the game
    found no way to for the truck, nor one the truck source says no truck can
