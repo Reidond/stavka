@@ -89,7 +89,9 @@ export function DoctorPanel(props: { readonly now: number }) {
                   <tbody>
                     {report.containers.map((container) => (
                       <tr key={container.name}>
-                        <td className="font-mono text-fg">{container.name}</td>
+                        <th scope="row" className="font-mono text-fg">
+                          {container.name}
+                        </th>
                         <td className="font-mono text-xs break-all">{container.image}</td>
                         <td>
                           <span className="flex items-center gap-2">

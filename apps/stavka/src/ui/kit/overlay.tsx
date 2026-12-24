@@ -30,7 +30,7 @@ export function Modal(props: {
           {props.description}
         </DialogDescription>
         {props.children}
-        <div className="flex justify-end gap-2 pt-1">{props.actions}</div>
+        <div className="flex flex-wrap justify-end gap-2 pt-1">{props.actions}</div>
       </DialogContent>
     </Dialog>
   );

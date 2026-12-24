@@ -14,6 +14,8 @@ export const Trouble = Schema.Struct({
   /** The session it is about; `null` when it is about the server or a service. */
   session: Schema.NullOr(Schema.Struct(SessionParams)),
   message: Schema.String,
+  /** How often it has happened, in words, where that is counted: it changes while the rest stays. */
+  so_far: Schema.optionalKey(Schema.String),
   /** When it began, where that is known. */
   since_ms: Schema.NullOr(Schema.Finite),
 });

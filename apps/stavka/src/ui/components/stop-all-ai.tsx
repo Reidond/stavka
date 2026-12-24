@@ -15,8 +15,9 @@ function Lines(props: { readonly lines: ReadonlyArray<string> }) {
   ));
 }
 
-function Result(props: { readonly result: StoppedAi }) {
-  const { failed, done } = stoppedView(props.result);
+function Result(props: { readonly result: StoppedAi | null }) {
+  const { failed, done } =
+    props.result === null ? { failed: null, done: null } : stoppedView(props.result);
   return (
     <>
       {failed === null ? null : (
@@ -26,9 +27,17 @@ function Result(props: { readonly result: StoppedAi }) {
           description={<Lines lines={[...failed.lines, STOP_FAILED]} />}
         />
       )}
-      {done === null ? null : (
-        <Banner tone="ok" title={done.title} description={<Lines lines={done.lines} />} />
-      )}
+      {/* There before what it says; empty, it takes back the dialog's gap. */}
+      <div role="status" className="empty:-mt-3">
+        {done === null ? null : (
+          <Banner
+            tone="ok"
+            title={done.title}
+            description={<Lines lines={done.lines} />}
+            inRegion
+          />
+        )}
+      </div>
     </>
   );
 }
@@ -108,7 +117,7 @@ export function StopAllAi(props: { readonly sessions: Polled<SessionList>; reado
             <p className="m-0 text-sm text-fg-muted">{STOP_FAILED}</p>
           </>
         )}
-        {result === null || stop.error !== undefined ? null : <Result result={result} />}
+        <Result result={stop.error === undefined ? result : null} />
       </Modal>
     </>
   );

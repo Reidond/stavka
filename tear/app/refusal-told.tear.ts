@@ -25,7 +25,7 @@ type Act =
   | { readonly op: "room" };
 
 const page = ownerTabHost("{session}", 3);
-const TOLD = ["The game was refused at", "HTTP 400"];
+const TOLD = ["The game was refused", "The game was last refused at", "HTTP 400"];
 const STOPPED = ["The addon stops on that", "Restart the game server"];
 const TRIES = ["builds the tick again by itself", "within a few minutes, restart the game server"];
 const ALL = [...TOLD, ...STOPPED, ...TRIES];
