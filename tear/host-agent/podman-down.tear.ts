@@ -2,8 +2,8 @@
 // "Doctor never fails for a sick host"): the doctor still answers and says the
 // host is not ok, and every endpoint that needs Podman says that it cannot
 // reach it, until it is back. Its service refuses the connection, or takes the
-// request and says nothing: then it has the 20 s of `host/agent/README.md`,
-// which pass on a clock the model moves.
+// request and says nothing: then it has the 20 s of `host/agent/README.md`, and
+// no less, which pass on a clock the model moves.
 //
 // - doctor-tells: the report is ok while Podman answers, and names it as the
 //   failed finding while it does not.
@@ -27,7 +27,17 @@ type Act =
 
 const clock = movableClock(true);
 
-/** The agent's answer; whenever it waits for a silent Podman, more than its 20 s pass. */
+/** Time passes in the agent; its timers go off when something wakes it, such as this caller. */
+const pass = async (trial: Agent, seconds: number): Promise<void> => {
+  clock.forward(seconds);
+  const caller = connect(Number(new URL(trial.url).port), "127.0.0.1", () => caller.destroy());
+  await new Promise((done) => caller.once("close", done));
+};
+
+/**
+ * The agent's answer. Whenever it waits for a silent Podman, 18 s pass, after which it must still
+ * be waiting, and then more than the rest of the 20.
+ */
 const answered = async (trial: Agent, asked: Promise<Reply>): Promise<Reply> => {
   let reply: Reply | null = null;
   const answer = asked.then((said) => (reply = said));
@@ -36,10 +46,13 @@ const answered = async (trial: Agent, asked: Promise<Reply>): Promise<Reply> => 
   while (trial.podman.silent && reply === null && Date.now() < giveUp) {
     if (trial.podman.unanswered > waits) {
       waits = trial.podman.unanswered;
-      clock.forward(21);
-      // Its timers go off when something wakes it.
-      const caller = connect(Number(new URL(trial.url).port), "127.0.0.1", () => caller.destroy());
-      await new Promise((done) => caller.once("close", done));
+      await pass(trial, 18);
+      // Refused without Podman: by then an agent that has given up has said so.
+      for (let turn = 0; turn < 3; turn += 1) {
+        await trial.request("GET", "/v1/server", { bearer: "none" });
+      }
+      if (reply !== null) return { status: 0, body: { code: "GAVE_UP_EARLY" } };
+      await pass(trial, 3);
     }
     await new Promise((done) => setTimeout(done, 5));
   }

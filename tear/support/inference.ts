@@ -57,6 +57,8 @@ interface RequestCall {
   readonly lateAlarmMs?: number;
   /** With `lateAlarmMs`: only the alarm that sends its repair is late. */
   readonly lateRepair?: true;
+  /** Inference only: the first alarm that the service sets for this request never comes. */
+  readonly alarmLost?: true;
   /** The service restarts once the provider has this request's call, if it makes one. */
   readonly restart?: boolean;
 }
@@ -305,6 +307,7 @@ const request = (trial: Trial, call: { readonly as: "inference" | "operator" } &
         call.giveUpAfterMs,
         call.lateAlarmMs,
         call.lateRepair === true ? 1 : 0,
+        call.alarmLost,
       )
     : trial.stack.operator(call.method, call.path, body);
 };

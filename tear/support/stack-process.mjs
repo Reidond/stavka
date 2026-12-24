@@ -34,6 +34,8 @@
 //                       request to the inference Worker with the header
 //                       `tear-late-alarm` holds that Worker's alarms back for so
 //                       many milliseconds, after the first `tear-alarms-on-time`.
+//                       One can be lost, too: with `tear-alarm-lost` the next one
+//                       does not reach the Worker.
 //   Broken sessions     A Durable Object can fail each call or answer none, as one
 //                       that cannot start or is stuck does. On request the
 //                       Commander's calls to the objects a test names by their
@@ -159,7 +161,9 @@ const inferenceWorker = (() => {
     export class ${store} extends Store {
       #heldUntil = 0;
       #onTime = 0;
+      #lost = false;
       fetch(request) {
+        this.#lost = request.headers.has("tear-alarm-lost");
         const late = Number(request.headers.get("tear-late-alarm"));
         if (late > 0) {
           this.#heldUntil = Date.now() + late;
@@ -168,6 +172,10 @@ const inferenceWorker = (() => {
         return super.fetch(request);
       }
       async alarm() {
+        if (this.#lost) {
+          this.#lost = false;
+          return;
+        }
         if (this.#onTime > 0) {
           this.#onTime -= 1;
           return super.alarm();
