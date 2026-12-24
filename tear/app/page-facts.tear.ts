@@ -100,7 +100,7 @@ export default test<Act, { probed: boolean }, { page: typeof page }>({
             { as: "open", page: "host" },
             { as: "game", game: action.game },
             { as: "fill", name: "Wait for the bridge, seconds", nth: 0, value: "0" },
-            { as: "press", name: "Install" },
+            { as: "press", name: "Install", begins: true },
             { as: "press", name: "Install and restart" },
             { as: "install-ends" },
           ]

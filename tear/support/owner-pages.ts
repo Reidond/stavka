@@ -27,8 +27,11 @@ const LINKS = { models: "Models", host: "Host", session: "Open war room" };
 export type Call =
   /** The owner goes to a page, over the session list, so that it opens anew. */
   | { readonly as: "open"; readonly page: keyof typeof LINKS }
-  /** Presses the control with this name, in the open dialog when there is one. */
-  | { readonly as: "press"; readonly name: string }
+  /**
+   * Presses the control with this name, in the open dialog when there is one; with `begins` the
+   * first one whose name begins with it.
+   */
+  | { readonly as: "press"; readonly name: string; readonly begins?: true }
   /** Types over the `nth` field with this name. */
   | { readonly as: "fill"; readonly name: string; readonly nth: number; readonly value: string }
   /** Days pass for the tab alone, whose clock says noon of the day it was opened on. */
@@ -65,6 +68,8 @@ export interface Answered {
 export interface Pressed {
   /** Whether the control was there and could be pressed. */
   readonly pressed: boolean;
+  /** The control's whole name. */
+  readonly name: string;
   /** The title of the dialog that was open at the time. */
   readonly dialog: string | null;
   /** The page once it has shown what came of it. */
@@ -161,14 +166,16 @@ const until = async (met: () => boolean | Promise<boolean>): Promise<void> => {
   while (!(await met())) await sleep(10);
 };
 
-const press = async (trial: Trial, name: string): Promise<Pressed> => {
-  const { dialog } = await trial.tab.look();
+const press = async (trial: Trial, wanted: string, begins?: true): Promise<Pressed> => {
+  const { dialog, controls } = await trial.tab.look();
+  const first = begins ? controls.find((each) => each.startsWith(wanted)) : undefined;
+  const name = first ?? wanted;
   const pressed = await trial.tab.press(name);
   await settled(trial);
   // A look takes the alerts with it, and the step's own look comes after this one.
   const { text, alerts } = await trial.tab.look();
   trial.alerts = alerts;
-  return { pressed, dialog: dialog?.title ?? null, after: text };
+  return { pressed, name, dialog: dialog?.title ?? null, after: text };
 };
 
 /** The game host, with its server running, whatever became of it before, and nobody at work on it. */
@@ -301,7 +308,7 @@ const act = async (trial: Trial, call: Call): Promise<Pressed | Answered | null>
     case "open":
       return open(trial, call.page);
     case "press":
-      return press(trial, call.name);
+      return press(trial, call.name, call.begins);
     case "fill":
       if (!(await tab.fill(call.name, call.nth, call.value))) {
         throw new Error(`no field "${call.name}": ${(await tab.look()).text}`);
