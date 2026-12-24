@@ -91,7 +91,8 @@ export default test<Act, State, { stavka: typeof stack }>({
         call: "tick",
         body: {
           ...full,
-          snapshot: { ...full.snapshot, hq: { revision: 1, seat: "vacant", ...hq } },
+          // Other options need another revision.
+          snapshot: { ...full.snapshot, hq: { revision: tickId + 1, seat: "vacant", ...hq } },
         },
       });
       return;
