@@ -14,6 +14,8 @@
 //   itself, also one that is slow to (`STAVKA_STOP_TIMEOUT_SECONDS`, 30).
 // - one-at-a-time: while Podman waits for such a slow one, nobody else's
 //   operation on the server begins, however long it has been.
+// - doctor-agrees: the doctor's `server` finding is `ok` for a server that
+//   runs or was stopped, and not for one the status calls `failed`.
 import { assert, choice, type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { Agent, BUILDS } from "./support/agent.ts";
@@ -39,6 +41,8 @@ type Act =
 
 interface Snap {
   readonly state: unknown;
+  /** The status of the doctor's `server` finding. */
+  readonly doctor: unknown;
   readonly runs: boolean;
   readonly killed: number;
   /** Podman's operations on the server that began while another one ran. */
@@ -88,8 +92,13 @@ const agent = host<Agent, Act, Answer | null, Snap>({
   },
   async observe(trial) {
     const status = await trial.request("GET", "/v1/server");
+    const doctor = await trial.request("GET", "/v1/doctor");
+    const { findings } = doctor.body as {
+      findings?: ReadonlyArray<{ readonly name: string; readonly status: string }>;
+    };
     return {
       state: (status.body as { state?: unknown }).state,
+      doctor: findings?.find((finding) => finding.name === "server")?.status,
       runs: trial.podman.container(SERVER)?.state === "running",
       killed: trial.podman.killed,
       overlapped: trial.podman
@@ -143,9 +152,10 @@ export default test<Act, { expected: string }, { agent: typeof agent }>({
     assert(!text.includes(REFUSAL), "no-internals", text);
   },
   check(w) {
-    const { state, killed, overlapped } = w.snapshots.agent;
+    const { state, doctor, killed, overlapped } = w.snapshots.agent;
     expect(overlapped, "one-at-a-time").toEqual(0);
     expect(state, "the-end-is-told").toEqual(w.state.expected);
+    expect(doctor, "doctor-agrees").toEqual(state === "failed" ? "warning" : "ok");
     expect(killed, "the-game-may-stop").toEqual(0);
   },
 });

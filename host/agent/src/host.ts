@@ -1011,9 +1011,18 @@ export const HostLive = Layer.effect(
       );
 
       const serverInfo = managed.find((container) => container.name === server);
+      // The status tells a crash from a stop; the list above does not say whether memory ran out.
+      const current =
+        serverInfo === undefined ? null : yield* status.pipe(Effect.orElseSucceed(() => null));
       if (version._tag === "Success") {
         if (serverInfo === undefined) {
           note("server", "warning", `the ${server} container has not been created`);
+        } else if (current?.state === "failed") {
+          note(
+            "server",
+            "warning",
+            `${server} is ${serverInfo.state}: it failed (it crashed, or its memory ran out)`,
+          );
         } else note("server", "ok", `${server} is ${serverInfo.state}`);
         const image = yield* podman
           .imageExists(settings.reforgerImage)
@@ -1021,9 +1030,8 @@ export const HostLive = Layer.effect(
         if (image) note("image", "ok", settings.reforgerImage);
         else note("image", "warning", `the image ${settings.reforgerImage} is not on the host`);
       }
-      if (serverInfo?.state === "running") {
-        const current = yield* status.pipe(Effect.orElseSucceed(() => null));
-        if (current !== null) findings.push(...bridgeFindings(current));
+      if (serverInfo?.state === "running" && current !== null) {
+        findings.push(...bridgeFindings(current));
       }
 
       const disk = yield* store.disk;
