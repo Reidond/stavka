@@ -1256,9 +1256,11 @@ change, the task's completion and the victory.
     and while two are left no squad is recruited in their place. A crew on lease
     keeps its lease too, as after a death, while two of it are left and one of
     them can drive (`StavkaHqSquads.Crew`): the delivery or the build goes on
-    with them. With fewer its lease ends, and the one left waits for a task. The
-    game leaves a soldier the player lets go without a group, and Stavka does not
-    take them back.
+    with them. With fewer its lease ends, and the one left waits for a task. A
+    recruited soldier stays where he was; if that is the wheel of the truck, the
+    crew cannot drive, and the delivery ends as that player's action
+    (`CrewFault`), not as a truck that got stuck. The game leaves a soldier the
+    player lets go without a group, and Stavka does not take them back.
   - A squad with no live soldier left in its group is lost: it takes no task
     and holds no capacity. If the game puts a soldier back in the group, the
     squad works again.
@@ -1464,7 +1466,9 @@ file is the disclosed adaptation, and the only one:
    `min(range, 1000) - 100` m, on the line or turned up to 45 degrees. A point
    counts when the game's own rules accept it
    (`SCR_FactionCommanderEstablishBaseMenuHandlerHelper.CanEstablishBase`:
-   420 m from Source bases, 450 m from others; dry land, not steep) and a
+   420 m from Source bases, 450 m from others; dry land, not steep), when it
+   is not within those 450 m of an unbuilt HQ layout that Stavka did not
+   place (the game's rule for a player who places one, `IsNearAnyHQ`), and a
    commander could order it from the map ("How far out" below). A point that placement would refuse as obstructed (the same
    trace, step 3) is not offered, nor one within 200 m of a point the game
    found no way to for the truck, nor one the truck source says no truck can
@@ -1531,9 +1535,19 @@ file is the disclosed adaptation, and the only one:
    price (500) to the truck's pool. A read-only witness around that hook
    records what it took. Only exactly the catalog price counts as paid; no
    work starts before. Anything else (short, more, a second charge, a charge
-   on another entity, nothing within 5 s, or leaving before it was verified)
-   marks the run `RUN INVALID FOR VICTORY PROOF`, places nothing more for
-   that faction and leaves the layout alone (no delete, so no refund).
+   on another entity, nothing within 5 s) marks the run
+   `RUN INVALID FOR VICTORY PROOF`, places nothing more for that faction and
+   leaves the layout alone (no delete, so no refund). The game charges a
+   frame after the placement and the charge is read at the next tick, a
+   second or two later. What happens in between (a player boards the truck,
+   recruits from the crew or takes the role, the crew or the truck is lost)
+   is judged only after the charge is read (`CheckPayment`), so the paid
+   layout gets its next crew or is taken up again like any other. In the
+   frame before the game has charged, nothing can be judged yet: Stavka
+   stops on the build (`Unread`), the following ticks read the charge, and
+   the paid layout is taken up again. A build the seat ended in that frame
+   is read the same way. If no charge comes within the 5 s, only that layout
+   is left alone: nothing a player does and no loss disables placement.
 5. **Work.** Reach is the stock build action's: the true 3D distance to
    the live layout's `userAction` context (the context holding the stock
    build action) within its radius. Both Conflict HQs have no entry of
@@ -1711,20 +1725,34 @@ the loss of the seat stopped, by what stands there:
 | State of the task                       | What Stavka does                                                                       |
 | --------------------------------------- | -------------------------------------------------------------------------------------- |
 | The game ended it during the hold       | Nothing                                                                                |
-| A player may be at work on it           | Leaves it alone and looks again every second (at a paid layout at most 240 s, above)   |
+| A player may be at work on it           | Leaves it alone and looks again every second (at most 240 s or 600 s, below)           |
 | Nothing placed                          | Cancels it through the game; Establish options are listed again once the truck is free |
 | A paid layout stands                    | Leases a squad and builds the same layout on; nothing is placed or charged             |
 | The paid layout was given up            | Cancels the task; the layout stays                                                     |
 | The HQ is built, the task not ended yet | Waits for the game's own task end                                                      |
 | The paid layout was removed             | Cancels the task and bars the site                                                     |
-| The layout's charge was never verified  | Cancels the task; the layout is left alone (`RUN INVALID`)                             |
+| The layout's charge was never verified  | Cancels the task; the layout is left alone                                             |
 
 A player may be at work on it when someone is assigned to the task, when the
 task holds an HQ layout Stavka did not place, or when a living player of the
 faction is within the task's establish radius (100 m) or sits in a truck that
 can place an HQ. A task a player made is never Stavka's to touch: only tasks
 Stavka selected are looked at. While such a sign lasts the task keeps blocking
-other Establish options. The lease for a standing layout goes through the
+other Establish options. A player who is only near a paid layout or in such a
+truck holds it for 240 s at most (above). An assignment or a layout of theirs
+would last for the rest of the match, so it holds the task only while players
+come by: after 600 s with no living player of the side within the radius or in
+such a truck (`LEFT_SECONDS`), Stavka settles the task as the table says, and
+the reason it gives ends "and no player was at it for 600 s". 600 s is the game's
+own figure for an Establish task nobody acts on (`DELETE_TASK_DELAY`), and more
+than twice any other wait here. Players who are on their way for longer than
+600 s in anything but an HQ truck lose the task, and without a live task within
+100 m the game lets them place no HQ when they arrive. Who has laid a layout
+loses only the task: the layout is not touched, and the game makes its base
+when it is built. The 600 s count only while the seat is Stavka's: they start
+again whenever a player is seen and whenever the seat comes back. Stavka then
+offers no site within the game's base distance of that layout while it is not
+built. The lease for a standing layout goes through the
 squads' usual gates, the nearest idle squad first; without a squad it is asked
 again. The release of the seat settles nothing: the task stays with the game.
 

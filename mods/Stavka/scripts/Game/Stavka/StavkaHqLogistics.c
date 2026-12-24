@@ -1515,6 +1515,13 @@ class StavkaHqLogistics : StavkaHqTruckSource
       IEntity controlled = agent.GetControlledEntity();
       if (controlled && players.GetPlayerIdFromControlledEntity(controlled) > 0) return "a player controls a member of the squad";
     }
+    // A soldier a player recruited out of the crew stays where he sat. At the
+    // wheel he is that player's, and the crew that keeps its lease cannot drive.
+    BaseCompartmentSlot pilot;
+    if (delivery.truck) pilot = delivery.truck.GetPilotCompartmentSlot();
+    IEntity driver;
+    if (pilot) driver = pilot.GetOccupant();
+    if (Alive(driver) && !Member(delivery.group, driver) && StavkaHqSquads.RecruitedByPlayer(driver)) return "a player's soldier sits at the wheel of the truck";
     array<AIWaypoint> orders = {};
     delivery.group.GetWaypoints(orders);
     foreach (AIWaypoint order : orders)

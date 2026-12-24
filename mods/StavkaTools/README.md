@@ -1033,7 +1033,21 @@ simulated (`SetFactionCommander` with an id no player has), offline:
 
 `-stavkaSmokeHqHandbackCase drive` takes the role only while the truck is on
 its way, `layout` only with a paid layout partly built; without it both run in
-one match. `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
+one match. `charge` takes it after the game charged the layout and before Stavka
+read that charge: the fixture looks every frame and holds construction's tick
+back until the takeover has landed (the gap is a second at most otherwise). The
+charge must be read, nothing may be marked invalid, and the same layout must be
+built once the role is back (about eight minutes). `boarded` takes no role: in
+that gap the truck source reports a player in the truck
+(`StavkaHqConstruction.TruckUnavailable`), and the build must go on and be
+built. `unread` does the same a frame earlier, before the game has charged: the
+build must wait for its charge and then be built. `abandoned` is `drive` with
+the assignee never taken off the task, a player's HQ layout 60 m from Stavka's
+HQ point (spawned as the game's layout and told to the task as a player's
+placement) and no player anywhere. The role is taken once more for 615 s: the
+task must stay. From the second return on it must be left alone for 600 s, then
+be cancelled through the game; the layout must still stand, and no Establish
+option may lie within the game's base distance of it (about 27 minutes). `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
 fixture answers `degraded`, then `llm` again, after 25 s or
 `-stavkaSmokeHqHandbackLent N`. For less than 300 s the same squad must go on
 with the same task. When the control really ends during the drive (a player, or
@@ -1088,7 +1102,9 @@ truck (`StavkaHqCrewRecruited.c`; no client, the calls his command ends in on th
 server): the three left must keep their lease, drive and build the base, and no
 other squad be recruited (about seven minutes). With `emptied` he recruits two
 and then a third: two must keep the lease, and with one left it must end (two
-minutes).
+minutes). With `driver` he recruits the soldier at the wheel of the moving truck:
+the delivery must end within 15 s as a player's action, with nothing counted
+against the site (three minutes).
 
 ## Seize tasks a player commander leaves
 
