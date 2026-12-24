@@ -486,6 +486,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   protected static IEntity s_Match;
   static const string INVALID_MARKER = "RUN INVALID FOR VICTORY PROOF";
   protected ref array<ref StavkaHqSiteWay> m_Ways = {};
+  protected ref StavkaHqRoads m_Roads;
   protected float m_JudgedAt = -1;
   // By faction: the navmesh around the place its truck stands on (Face).
   protected ref map<string, ref StavkaHqSiteWay> m_WaysOut = new map<string, ref StavkaHqSiteWay>();
@@ -619,6 +620,30 @@ class StavkaHqLogistics : StavkaHqTruckSource
     m_JudgingWith = paths;
     GetGame().GetCallqueue().CallLater(Judge, 0, true);
     return 0;
+  }
+
+  // The truck stands beside a base of its side and drives by the roads from
+  // there: to the base it loads at when its box is short, then to the site.
+  override int Mined(string faction, vector placePos, int supplies, out vector where)
+  {
+    Vehicle truck = FindTruck(faction);
+    if (!truck) return 0;
+    if (!m_Roads) m_Roads = new StavkaHqRoads();
+    SCR_CampaignMilitaryBaseComponent start = FindLoadBase(faction, truck.GetOrigin(), 0, null, 0);
+    if (!start) return 0;
+    vector from = start.GetOwner().GetOrigin();
+    float have = Supplies(truck);
+    if (have < supplies)
+    {
+      SCR_CampaignMilitaryBaseComponent load = FindLoadBase(faction, truck.GetOrigin(), supplies - have, null, 0);
+      if (load && load != start)
+      {
+        int mined = m_Roads.Mined(from, load.GetOwner().GetOrigin(), where);
+        if (mined != 0) return mined;
+        from = load.GetOwner().GetOrigin();
+      }
+    }
+    return m_Roads.Mined(from, placePos, where);
   }
 
   // Every frame while a point is being judged. The truck may be lost first:
