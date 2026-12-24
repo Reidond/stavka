@@ -156,6 +156,8 @@ interface Work {
   readonly asked: number;
   /** Something runs that does not wait for the test. */
   readonly busy: boolean;
+  /** One of those requests has not reached the test, or its answer has just left it. */
+  readonly onTheWay: boolean;
   /** When the next alarm or timer comes; `null` while none is set. */
   readonly nextInMs: number | null;
 }
@@ -571,10 +573,12 @@ export class Stack {
     // Both come after the real time they were set for, wherever the clock is moved to.
     const inMs = ({ setAt, at }: Later): number => at - now + (this.clock?.movedSince(setAt) ?? 0);
     const next = [
-      ...work.flatMap(({ alarm }) => (alarm === null ? [] : [inMs(alarm)])),
+      // An object runs one alarm at a time: while one waits for an answer, the next does not come.
+      ...work.flatMap(({ alarm, alarms }) => (alarm === null || alarms > 0 ? [] : [inMs(alarm)])),
       ...timers.map(inMs).filter((ms) => ms > -GONE_MS),
     ];
     const asked = work.reduce((sum, { decide, classify }) => sum + decide + classify, 0);
+    const onTheWay = asked > held.filter((ms) => ms >= HELD_MS).length;
     return {
       ended: work.reduce((sum, { ended }) => sum + ended, 0),
       asked,
@@ -582,7 +586,8 @@ export class Stack {
         work.some(
           ({ calls, background, decide, alarms, classify }) =>
             calls > 0 || background > decide || (alarms > 0 && classify === 0),
-        ) || asked > held.filter((ms) => ms >= HELD_MS).length,
+        ) || onTheWay,
+      onTheWay,
       nextInMs: next.length === 0 ? null : Math.min(...next),
     };
   }
@@ -615,7 +620,7 @@ export class Stack {
         // without a change is enough.
         if (now >= Math.max(since, started) + WINDOW_MS && last !== null) {
           const next = await read();
-          if (next === last) break;
+          if (next === last && !work.onTheWay) break;
           last = next;
           since = now;
         }
