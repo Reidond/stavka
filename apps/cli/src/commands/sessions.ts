@@ -3,6 +3,7 @@ import {
   filterSessions,
   noLiveSessions,
   noMatchingSessions,
+  SERVER_FAILED,
   sessionGroups,
 } from "@stavka/app/view/session";
 import { STOP_ALL_AI, STOP_FAILED, STOPPED_NEXT, stoppedView } from "@stavka/app/view/stop";
@@ -23,6 +24,7 @@ export const sessionsList = define({
   summary: "Sessions with their mode, link, tick age, groups and AI grant",
   details: [
     "Live sessions come first, followed by disconnected sessions and ended missions.",
+    "With no live session it says so when the game server has failed, as the page does.",
     "The session id and faction of a row are the arguments of every `stavka session` command.",
   ],
   config: {
@@ -35,14 +37,23 @@ export const sessionsList = define({
     Effect.gen(function* () {
       const operator = yield* Operator;
       const list = yield* operator.call((api) => api.sessions.list());
-      yield* emit({ ...list, sessions: filterSessions(list.sessions, search) }, ({ sessions }) => {
+      const shown = filterSessions(list.sessions, search);
+      // As on the Sessions page: with no live session, a game server that failed is said first.
+      const host =
+        search.trim() === "" && sessionGroups(shown).live.length === 0
+          ? yield* operator.call((api) => api.host.status()).pipe(Effect.orElseSucceed(() => null))
+          : null;
+      const serverFailed = host?.reachable === true && host.server.state === "failed";
+      yield* emit({ ...list, sessions: shown }, ({ sessions }) => {
         if (search.trim() !== "" && sessions.length === 0) return noMatchingSessions;
         const now = serverNow();
         const { live, disconnected, ended } = sessionGroups(sessions);
         return blocks(
           live.length === 0
             ? search.trim() === ""
-              ? `No live sessions. ${noLiveSessions}`
+              ? serverFailed
+                ? `${SERVER_FAILED.title}. ${SERVER_FAILED.description}`
+                : `No live sessions. ${noLiveSessions}`
               : null
             : section(`Live sessions (${live.length})`, sessionsTable(live, now)),
           disconnected.length === 0

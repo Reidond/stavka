@@ -8,7 +8,7 @@ import type {
 } from "@stavka/commander-api";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Effect } from "effect";
-import { Fragment, memo, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 
 import { DecisionEndToEnd } from "../components/decision-detail";
 import { Pager, pageText } from "../components/pager";
@@ -338,7 +338,7 @@ function DecisionList(props: {
               {(decider === null
                 ? decisionRuns(rows)
                 : rows.map((decision) => ({ key: decision.id, decisions: [decision], text: null }))
-              ).map((run) => {
+              ).flatMap((run) => {
                 const asked = run.decisions.some(
                   (decision) => decision.id === place.open || decision.id === place.show,
                 );
@@ -349,62 +349,61 @@ function DecisionList(props: {
                   run.text === null || opened
                     ? place.runs
                     : [...place.runs, ...run.decisions.slice(0, 1).map((decision) => decision.id)];
-                return (
-                  <Fragment key={run.key}>
-                    {run.text === null ? null : (
-                      <li className="border-b border-line last:border-b-0">
-                        <RowButton
-                          aria-expanded={unfolded}
-                          onClick={() =>
-                            onPlace(
-                              unfolded
-                                ? {
-                                    runs: place.runs.filter(
-                                      (id) => !run.decisions.some((decision) => decision.id === id),
-                                    ),
-                                    ...(asked ? { open: null, show: null } : {}),
-                                  }
-                                : { runs: kept },
-                            )
-                          }
-                          className="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-1.5 text-left font-sans text-xs text-fg-muted -outline-offset-2 hover:bg-hover"
-                        >
-                          <CaretDownIcon
-                            aria-hidden
-                            className={unfolded ? "shrink-0 rotate-180" : "shrink-0"}
-                          />
-                          {run.text}
-                        </RowButton>
-                      </li>
-                    )}
-                    {(unfolded ? run.decisions : []).map((decision) => (
-                      <Decision
-                        key={decision.id}
-                        sessionId={props.sessionId}
-                        faction={props.faction}
-                        epoch={detail.summary.mission_epoch}
-                        decision={decision}
-                        receipts={detail.receipts}
-                        objectives={detail.objectives}
-                        readAt={
-                          before === undefined && decision.id === rows[0]?.id ? props.readAt : null
+                // Every row is the list's own, so that none is made anew when its run's line changes.
+                return [
+                  run.text === null ? null : (
+                    <li key={run.key} className="border-b border-line last:border-b-0">
+                      <RowButton
+                        aria-expanded={unfolded}
+                        onClick={() =>
+                          onPlace(
+                            unfolded
+                              ? {
+                                  runs: place.runs.filter(
+                                    (id) => !run.decisions.some((decision) => decision.id === id),
+                                  ),
+                                  ...(asked ? { open: null, show: null } : {}),
+                                }
+                              : { runs: kept },
+                          )
                         }
-                        open={place.open === decision.id}
-                        onToggle={() =>
-                          onPlace({
-                            open: place.open === decision.id ? null : decision.id,
-                            runs: kept,
-                          })
-                        }
-                        onShown={
-                          place.show === decision.id
-                            ? () => onPlace({ show: null, runs: kept })
-                            : null
-                        }
-                      />
-                    ))}
-                  </Fragment>
-                );
+                        className="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-1.5 text-left font-sans text-xs text-fg-muted -outline-offset-2 hover:bg-hover"
+                      >
+                        <CaretDownIcon
+                          aria-hidden
+                          className={unfolded ? "shrink-0 rotate-180" : "shrink-0"}
+                        />
+                        {run.text}
+                      </RowButton>
+                    </li>
+                  ),
+                  ...(unfolded ? run.decisions : []).map((decision) => (
+                    <Decision
+                      key={decision.id}
+                      sessionId={props.sessionId}
+                      faction={props.faction}
+                      epoch={detail.summary.mission_epoch}
+                      decision={decision}
+                      receipts={detail.receipts}
+                      objectives={detail.objectives}
+                      readAt={
+                        before === undefined && decision.id === rows[0]?.id ? props.readAt : null
+                      }
+                      open={place.open === decision.id}
+                      onToggle={() =>
+                        onPlace({
+                          open: place.open === decision.id ? null : decision.id,
+                          runs: kept,
+                        })
+                      }
+                      onShown={
+                        place.show === decision.id
+                          ? () => onPlace({ show: null, runs: kept })
+                          : null
+                      }
+                    />
+                  )),
+                ];
               })}
             </ol>
           </Rows>

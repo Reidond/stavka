@@ -238,6 +238,21 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["None: native HQ"],
     never: [],
   },
+  "no live session and a game server that failed": {
+    args: ["sessions", "list"],
+    told: [
+      ...answer(`GET ${O}/sessions`, { sessions: [] }),
+      ...answer(`GET ${O}/host/status`, { server: { state: "failed" } }),
+    ],
+    says: ["The game server failed", "the server is not running"],
+    never: ["No live sessions"],
+  },
+  "no live session and a game server that runs": {
+    args: ["sessions", "list"],
+    told: answer(`GET ${O}/sessions`, { sessions: [] }),
+    says: ["No live sessions"],
+    never: ["The game server failed"],
+  },
   "the numbers of a mission": {
     args: ["session", "show", ...ONE],
     told: [],

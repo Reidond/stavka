@@ -852,7 +852,7 @@ export const hqTaskRows = (
 export const noLiveSessions =
   "A session appears here when a game server with the Stavka addon connects. AI stays off until you grant it.";
 
-/** The Sessions page without a live session while the game server's container has failed. */
+/** The Sessions page and `stavka sessions list` without a live session while the game server's container has failed. */
 export const SERVER_FAILED = {
   title: "The game server failed",
   description:
@@ -942,7 +942,10 @@ const DECISION_RUN = 3;
 
 /** A place in the list of every decider's decisions. */
 export interface DecisionRun {
-  /** The oldest decision of the run. */
+  /**
+   * The run's own name in the list. It stays the same while rounds join the
+   * run and while the list drops the run's oldest.
+   */
   readonly key: string;
   /** Newest first. */
   readonly decisions: ReadonlyArray<DecisionEntry>;
@@ -977,6 +980,14 @@ export const decisionRuns = (rows: ReadonlyArray<DecisionEntry>): ReadonlyArray<
       runs.push([row]);
     }
   }
+  // The list keeps the newest of each decider, so it is a decider's oldest run
+  // that loses its oldest row with every new one: that run is named after the
+  // decider, every other after its oldest row, which stays.
+  const cutInto = new Map<DecisionEntry["actor"], ReadonlyArray<DecisionEntry>>();
+  for (const run of runs) {
+    const first = run[0];
+    if (first !== undefined && run.length >= DECISION_RUN) cutInto.set(first.actor, run);
+  }
   return runs.flatMap((run): ReadonlyArray<DecisionRun> => {
     const newest = run[0];
     const oldest = run.at(-1);
@@ -986,7 +997,10 @@ export const decisionRuns = (rows: ReadonlyArray<DecisionEntry>): ReadonlyArray<
     const orders = run.reduce((sum, decision) => sum + decision.orders.length, 0);
     return [
       {
-        key: oldest.id,
+        key:
+          cutInto.get(newest.actor) === run
+            ? `oldest ${newest.actor} run`
+            : `run from ${oldest.id}`,
         decisions: run,
         text: `${run.length} ${newest.actor === "sergeant" ? "sergeant checks" : "rule rounds"} · ${orders} ${
           orders === 1 ? "order" : "orders"

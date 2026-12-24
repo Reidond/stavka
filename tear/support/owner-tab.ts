@@ -67,6 +67,15 @@ export type Call =
   | { readonly as: "accept-unseen"; readonly ticks: ReadonlyArray<ReadonlyArray<string>> }
   /** The game reports who holds each of the mission's three bases now, in one tick. */
   | { readonly as: "holders"; readonly holders: readonly [Holder, Holder, Holder] }
+  /**
+   * The same for each of these in turn, `everyMs` apart and without waiting
+   * for the page between them; the page has shown the last.
+   */
+  | {
+      readonly as: "holders-in-turn";
+      readonly turns: ReadonlyArray<readonly [Holder, Holder, Holder]>;
+      readonly everyMs: number;
+    }
   /** The page has shown this text. */
   | { readonly as: "shows"; readonly text: string }
   /** The game ends the mission and leaves. */
@@ -454,6 +463,15 @@ export const ownerTabHost = (
           await readOn(trial, edge.asked.length);
           return true;
         }
+        case "holders-in-turn":
+          for (const holders of call.turns) {
+            await tick(trial, null, [], holders);
+            await sleep(call.everyMs);
+          }
+          await until(trial, `tick ${trial.tickId}`, (look) =>
+            look.text.includes(`(tick ${trial.tickId})`),
+          );
+          return true;
         case "accept-unseen":
           await trial.tab.visibility(true);
           for (const commands of call.ticks) await tick(trial, null, receiptsOf(commands));
