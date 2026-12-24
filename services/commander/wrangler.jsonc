@@ -3,7 +3,17 @@
   "name": "stavka-commander-v2",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-02",
-  "compatibility_flags": ["nodejs_compat"],
+  // `durable_object_io_tasks_prevent_eviction`: a model call that is open (the
+  // general's or the debrief's, over the INFERENCE binding) keeps the session's
+  // object in memory until it is answered, for at most 15 minutes. Without it
+  // only the session's own alarms do, one every 30 s while a debrief is
+  // written. Cloudflare can run an alarm up to a minute late, and an object
+  // with no request or alarm for 70 to 140 s can go: the answer, which is
+  // charged, goes with it, and after a match whose server has stopped the
+  // debrief is then the rules' one. The flag is the default from compatibility
+  // date 2026-10-01; alone it changes nothing else. Cost: the object's duration
+  // is charged while such a call is open.
+  "compatibility_flags": ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"],
   // Private service: no route, no workers.dev and no preview origin. The Stavka
   // app reaches it over its COMMANDER service binding.
   "workers_dev": false,
