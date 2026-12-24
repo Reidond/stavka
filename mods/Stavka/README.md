@@ -689,6 +689,40 @@ and the client's:
 The block has not been seen on a client yet; `mods/StavkaTools/README.md`,
 "The players' debrief", has the steps.
 
+**The war's score.** Above those blocks the end screen may hold one more line:
+
+```text
+This war: AI 4, players 3
+```
+
+"AI" is the side whose commander seat Stavka holds, "players" the other. A
+match counts when Stavka's model decided in that seat and the game named a
+winner. The first side with five such matches has won the war, which the line
+of that match says ("The AI has won this war 5 to 3.", "The players have won
+this war 5 to 2."); the next match starts a new war. A match nobody won leaves
+the score as it was, a war without a counted match has no line, and with Stavka
+in both seats there is none.
+
+The Commander keeps the score of the matches before this one and sends it with
+its answers while the match runs (`commander_status.war`, "The war a match
+belongs to" in `packages/protocol/README.md`). The bridge keeps the last one
+on the server (`StavkaWire.IsWarScore` lets through three such numbers). When
+the game mode ends, `StavkaWar.c` adds this match from the game's own result
+and replicates only the finished line (`m_sStavkaWar`), which every machine
+checks as a plain line before it draws it. So the line is shown with the
+Commander away at the end, and no client holds the numbers. **Known gap:** a
+result the Commander never got (it was away when the game ended) is in that
+evening's line and in no later one. An older Commander sends no score, and
+"Forget session" in the war room starts the count again. The server's log
+and the client's:
+
+```text
+[Stavka] The players read after the end, of the war: This war: AI 4, players 3
+[Stavka] End screen: the score of the war is shown to this player (USSR): This war: AI 4, players 3
+```
+
+The line has not been seen on a client yet either.
+
 **What the players are told.** A player whose side Stavka commands, or fights,
 sees the game's own popup (`SCR_PopUpNotification`, the one of a new
 objective), for 8 s:

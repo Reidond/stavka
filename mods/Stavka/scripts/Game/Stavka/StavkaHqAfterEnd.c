@@ -3,7 +3,8 @@
 // players of every side. The lines come from the Commander with its answer to
 // the game's result (StavkaSetAfterEnd in StavkaHqSeat.c), so there are none
 // while a match runs, and this draws none before the game mode says it is
-// over. The viewer's own side first.
+// over. The viewer's own side first. Above them one line about the war this
+// match belongs to (StavkaWar), when there is one.
 modded class SCR_GameOverScreenContentUIComponent
 {
   protected static const ResourceName STAVKA_FONT = "{3E7733BAC8C831F6}UI/Fonts/RobotoCondensed/RobotoCondensed_Regular.fnt";
@@ -15,6 +16,7 @@ modded class SCR_GameOverScreenContentUIComponent
 
   protected ref array<Widget> m_aStavkaAfterEnd = {};
   protected string m_sStavkaShown;
+  protected string m_sStavkaShownWar;
 
   override void InitContent(SCR_GameOverScreenUIContentData endScreenUIContent)
   {
@@ -77,7 +79,8 @@ modded class SCR_GameOverScreenContentUIComponent
     if (!m_wRoot || !workspace || !mode || mode.GetState() != SCR_EGameModeState.POSTGAME) return;
     array<ref StavkaAfterEnd> seats = {};
     StavkaHqSeatView.AfterEnd(seats);
-    if (seats.IsEmpty()) return;
+    string war = StavkaHqSeatView.War();
+    if (seats.IsEmpty() && war.IsEmpty()) return;
     // The column the game's own sentence stands in
     // (UI/layouts/HUD/GameOver/EndScreen/EndScreenContent_Default.layout).
     Widget description = m_wRoot.FindAnyWidget(m_sDebriefingName);
@@ -91,6 +94,12 @@ modded class SCR_GameOverScreenContentUIComponent
     string viewer;
     Faction own = SCR_FactionManager.SGetLocalPlayerFaction();
     if (own) viewer = own.GetFactionKey();
+    if (!war.IsEmpty()) StavkaAddText(workspace, column, war, false, STAVKA_BLOCK_GAP);
+    if (war != m_sStavkaShownWar)
+    {
+      m_sStavkaShownWar = war;
+      if (!war.IsEmpty()) Print("[Stavka] End screen: the score of the war is shown to this player (" + viewer + "): " + war, LogLevel.NORMAL);
+    }
     string shown;
     for (int pass = 0; pass < 2; pass++)
     {
@@ -103,7 +112,7 @@ modded class SCR_GameOverScreenContentUIComponent
         shown += " " + seat.faction + " (" + seat.lines.Count().ToString() + " lines)";
       }
     }
-    if (shown == m_sStavkaShown) return;
+    if (shown == m_sStavkaShown || shown.IsEmpty()) return;
     m_sStavkaShown = shown;
     Print("[Stavka] End screen: the debrief of" + shown + " is shown to this player (" + viewer + ").", LogLevel.NORMAL);
   }

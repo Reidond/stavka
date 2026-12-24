@@ -6,7 +6,8 @@
 // wants is no property: it goes to the players of its side one by one
 // (StavkaSendIntents), so no other machine ever holds it. What a seat's model
 // wanted is a property, for every machine, and stays empty until the game has
-// ended (StavkaSetAfterEnd).
+// ended (StavkaSetAfterEnd); so is the one line about the war (StavkaSetWar).
+// The numbers that line is made of stay on the server.
 //
 // The bits stand on the game mode's own component, beside the game's commander
 // ids. An entity of the addon's own does not work: replication refuses one whose
@@ -29,6 +30,10 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
   // text line. Empty while the match runs.
   [RplProp(onRplName: "StavkaOnAfterEndChanged")]
   protected string m_sStavkaAfterEnd;
+  // For the end screen too: the war's score in one plain line, as StavkaWar
+  // writes it when the game ends. Empty while the match runs.
+  [RplProp(onRplName: "StavkaOnAfterEndChanged")]
+  protected string m_sStavkaWar;
 
   // This machine's own player: what they have been told, and of which side.
   protected static const float STAVKA_NOTICE_SECONDS = 8;
@@ -135,6 +140,23 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
   string StavkaAfterEndText()
   {
     return m_sStavkaAfterEnd;
+  }
+
+  // Server only, when the game has ended (StavkaWar.Publish): the war's score
+  // for every player, one plain line, or empty for none.
+  bool StavkaSetWar(string line)
+  {
+    if (!Replication.IsServer() || (!line.IsEmpty() && !StavkaWire.IsPlayersLine(line))) return false;
+    if (line == m_sStavkaWar) return true;
+    m_sStavkaWar = line;
+    Replication.BumpMe();
+    StavkaOnAfterEndChanged();
+    return true;
+  }
+
+  string StavkaWarText()
+  {
+    return m_sStavkaWar;
   }
 
   // Once a second on a machine with a player: tell them, in the game's own
@@ -251,6 +273,15 @@ class StavkaHqSeatView
     seats.Clear();
     SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
     if (handler) ReadAfterEnd(handler.StavkaAfterEndText(), seats);
+  }
+
+  // On any machine: the war's score for the end screen, or empty. A text that
+  // is no plain line is not shown, the wire's own check again.
+  static string War()
+  {
+    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
+    if (!handler || !StavkaWire.IsPlayersLine(handler.StavkaWarText())) return "";
+    return handler.StavkaWarText();
   }
 
   // Is Stavka acting in this faction's AI commander seat?

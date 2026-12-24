@@ -81,6 +81,16 @@ class StavkaRuntime
   // outcome the bridge sends ticks carrying `mission.outcome` until one is
   // acknowledged, then disconnects with it; `endTick` is that tick.
   bool ended;
+  // The war before this match, as the Commander's last answer told it
+  // (StavkaTickReply.war), and how the game ended this match for this side:
+  // "won", "lost", "none", or empty while it runs and for a result nobody
+  // knows. Kept on the server alone; the players get one line made of them
+  // (StavkaWar).
+  bool war;
+  int warWon;
+  int warLost;
+  int warToWin;
+  string ownResult;
   bool reportOutcome;
   int endTick = -1;
   float endDeadline;
@@ -342,6 +352,12 @@ class StavkaRuntime
         return;
       }
       snapshot.Acknowledge(tick);
+      // The score is the last answer's: one without it takes it back, as a
+      // Commander does whose owner forgot the session.
+      war = reply.war;
+      warWon = reply.warWon;
+      warLost = reply.warLost;
+      warToWin = reply.warToWin;
       // The Commander adopts the outcome only from a tick it applied: a reply
       // asking for a full snapshot did not, and the next tick is full.
       if (ended && endTick >= 0 && tick >= endTick && !reply.full)
@@ -546,6 +562,27 @@ class StavkaRuntime
     return "{\"winner_factions\":" + StavkaSnapshot.Join(winners) + ",\"end_reason\":" + StavkaWire.Quote(reason) + ",\"own_result\":" + StavkaWire.Quote(own) + "}";
   }
 
+  // Of an outcome as Outcome writes it, how the match ended for this side:
+  // "won", "lost" or "none"; empty for no outcome. A quote inside a name is
+  // written with a backslash, so no name can end the text this way.
+  static string OwnResult(string outcomeJson)
+  {
+    foreach (string own : {"won", "lost", "none"})
+    {
+      if (outcomeJson.EndsWith(",\"own_result\":\"" + own + "\"}")) return own;
+    }
+    return "";
+  }
+
+  // What the end screen says of the war, for a bridge that holds the native
+  // seat and whose Commander told a score: that score with this match added.
+  // Empty for any other bridge.
+  string WarLine()
+  {
+    if (!hq || !war) return "";
+    return StavkaWar.Line(warWon, warLost, warToWin, ownResult);
+  }
+
   // The game mode ended (POSTGAME; the world still runs). The seat goes back
   // to the game first. A Commander that asked for the outcome then gets ticks
   // carrying it until one is acknowledged, and the disconnect carries it too;
@@ -556,6 +593,7 @@ class StavkaRuntime
     string outcome = Outcome(endData, config, summary);
     if (!summary.IsEmpty()) Print(Tag() + "Mission ended: " + summary + ".", LogLevel.NORMAL);
     else Print(Tag() + "Mission ended without native end data.", LogLevel.NORMAL);
+    if (!ended) ownResult = OwnResult(outcome);
     Leave("mission ended");
     if (hq) hq.granted = false;
     if (!active || !connected || !reportOutcome || outcome.IsEmpty() || ended)
@@ -627,6 +665,9 @@ modded class SCR_BaseGameMode
     // Each bridge ends on its own; one that has an outcome to deliver keeps
     // running until it is acknowledged (StavkaRuntime.End).
     foreach (StavkaRuntime runtime : m_aStavkaRuntimes) runtime.End(endData);
+    // The war's score needs no answer: it is made of what the bridges hold
+    // now, so the players read it with the Commander away as well.
+    StavkaWar.Publish(m_aStavkaRuntimes);
     super.OnGameModeEnd(endData);
   }
 }

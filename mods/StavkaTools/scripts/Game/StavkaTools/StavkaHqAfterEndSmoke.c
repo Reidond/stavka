@@ -13,8 +13,19 @@
 // sends lines with every reply, as no Commander may. Nothing is published
 // while the match runs; the game then ends for one bridge and for the other,
 // and each seat's lines are published with the answer that took the game's
-// result, and with no other. The result is
-// $profile:stavka-hq-after-end-smoke-result.json.
+// result, and with no other.
+//
+// The war's score (`commander_status.war`, StavkaWar.c) the same way: by
+// tables which score the bridge keeps of a reply, what the line says of a
+// score and a result, and how a result is read from an outcome; then with the
+// seats, whose Commanders send a score with every reply. No line is published
+// while the match runs. When the game has ended for a bridge its line holds
+// this match, before any answer took the result; one seat's line is published
+// and read back, and with a seat on both sides there is none. The game mode's
+// own end (OnGameModeEnd), which publishes for the bridges of the profile, is
+// not run here: the bridges of this run are its own.
+//
+// The result is $profile:stavka-hq-after-end-smoke-result.json.
 class StavkaHqAfterEndSmoke
 {
   static const float SETTLE_SECONDS = 60;
@@ -46,6 +57,9 @@ class StavkaHqAfterEndSmoke
     Replies();
     Records();
     Headings();
+    Scores();
+    WarLines();
+    Results();
     StavkaConfig shared = new StavkaConfig();
     shared.enabled = true;
     shared.hqMode = true;
@@ -167,7 +181,81 @@ class StavkaHqAfterEndSmoke
     Check(SCR_GameOverScreenContentUIComponent.StavkaHeading("US", "") == "US COMMANDER (STAVKA AI)", "somebody of no side reads the faction's key");
   }
 
+  // The tick reply whose `commander_status` carries these keys after its own.
+  static StavkaTickReply Reply(string keys)
+  {
+    return StavkaWire.DecodeTick("{\"protocol_version\":1,\"tick_id\":3,\"tick_rate_hint\":250,\"request_full_snapshot\":false,\"config_updates\":{},\"commander_status\":{\"mode\":\"llm\",\"connected\":true,\"decision_pending\":false,\"active_groups\":0,\"doctrine\":\"balanced\"" + keys + "},\"commands\":[]}", 3);
+  }
+
+  // The score the bridge keeps of a reply that carries this after `"war":`, as
+  // "won:lost:wins", "none", or "refused" for a reply it would not take.
+  static string Scored(string warJson)
+  {
+    string keys;
+    if (!warJson.IsEmpty()) keys = ",\"war\":" + warJson;
+    StavkaTickReply reply = Reply(keys);
+    if (!reply) return "refused";
+    if (!reply.war) return "none";
+    return reply.warWon.ToString() + ":" + reply.warLost.ToString() + ":" + reply.warToWin.ToString();
+  }
+
+  void Scores()
+  {
+    Check(Scored("") == "none", "a Commander that sends no score of the war: none");
+    Check(Scored("[4,3,5]") == "4:3:5", "a score is kept as it is", Scored("[4,3,5]"));
+    Check(Scored("[0,0,5]") == "0:0:5", "none to none is a score", Scored("[0,0,5]"));
+    Check(Scored("[98,0,99]") == "98:0:99", "the largest score there is", Scored("[98,0,99]"));
+    foreach (string bad : {"[5,3,5]", "[3,5,5]", "[-1,3,5]", "[4,-3,5]", "[0,0,0]", "[4,3,100]", "[4,3]", "[4,3,5,1]", "[]", "[\"a\",\"b\",\"c\"]", "17", "null", "\"4:3:5\"", "{\"won\":4,\"lost\":3,\"to_win\":5}"})
+    {
+      Check(Scored(bad) == "none", "a score that is none is not kept, and the reply is taken: " + StavkaHqDualSmoke.Head(bad, 40), Scored(bad));
+    }
+    StavkaTickReply both = Reply(",\"war\":\"4:3:5\",\"players_debrief\":" + Json({OPENING}));
+    Check(both && !both.war && Joined(both.playersDebrief) == OPENING, "a score that is none leaves the lines beside it as they are");
+    both = Reply(",\"players_debrief\":[17],\"war\":[4,3,5]");
+    Check(both && both.war && both.warWon == 4 && both.playersDebrief.IsEmpty(), "lines that are none leave the score beside them as it is");
+  }
+
+  void LineIs(int won, int lost, int toWin, string result, string expected, string label)
+  {
+    string line = StavkaWar.Line(won, lost, toWin, result);
+    Check(line == expected && (line.IsEmpty() || StavkaWire.IsPlayersLine(line)), label, line);
+  }
+
+  void WarLines()
+  {
+    LineIs(4, 3, 5, "none", "This war: AI 4, players 3", "a match nobody won leaves the score as it was");
+    LineIs(4, 3, 5, "", "This war: AI 4, players 3", "a result nobody knows leaves the score as it was");
+    LineIs(3, 3, 5, "won", "This war: AI 4, players 3", "a match the seat's side won is added to the AI");
+    LineIs(4, 2, 5, "lost", "This war: AI 4, players 3", "a match the seat's side lost is added to the players");
+    LineIs(0, 0, 5, "won", "This war: AI 1, players 0", "the first match of a war is counted");
+    LineIs(4, 3, 5, "won", "The AI has won this war 5 to 3.", "the match that reaches the wins names the AI the war's winner");
+    LineIs(2, 4, 5, "lost", "The players have won this war 5 to 2.", "and the players, with their wins first");
+    LineIs(0, 0, 1, "lost", "The players have won this war 1 to 0.", "a war of one match is won with it");
+    LineIs(98, 98, 99, "won", "The AI has won this war 99 to 98.", "the longest line there is is a plain line");
+    LineIs(0, 0, 5, "none", "", "a war nobody has won a match of has no line");
+    LineIs(0, 0, 5, "", "", "nor has it with a result nobody knows");
+    LineIs(5, 3, 5, "", "", "a score at the wins already is none: no line");
+    LineIs(4, 3, 0, "won", "", "nor is one without the wins that end a war");
+  }
+
+  void Results()
+  {
+    string head = "{\"winner_factions\":[\"US\"],\"end_reason\":\"FACTION_VICTORY_SCORE\",\"own_result\":";
+    Check(StavkaRuntime.OwnResult(head + "\"won\"}") == "won" && StavkaRuntime.OwnResult(head + "\"lost\"}") == "lost" && StavkaRuntime.OwnResult(head + "\"none\"}") == "none", "the result of an outcome is read from its end");
+    Check(StavkaRuntime.OwnResult("").IsEmpty() && StavkaRuntime.OwnResult(head + "\"drawn\"}").IsEmpty(), "no outcome, or a result this addon does not write: none");
+    string named = "{\"winner_factions\":[" + StavkaWire.Quote("a\",\"own_result\":\"won\"}") + "],\"end_reason\":\"X\",\"own_result\":\"lost\"}";
+    Check(StavkaRuntime.OwnResult(named) == "lost", "a winner's name cannot stand for the result", StavkaRuntime.OwnResult(named));
+  }
+
   // -------------------------------------------------------------- the seats
+
+  static array<ref StavkaRuntime> Bridges(StavkaRuntime first, StavkaRuntime second = null)
+  {
+    array<ref StavkaRuntime> bridges = {};
+    if (first) bridges.Insert(first);
+    if (second) bridges.Insert(second);
+    return bridges;
+  }
 
   string Published()
   {
@@ -202,13 +290,19 @@ class StavkaHqAfterEndSmoke
       usWire.playersDebriefJson = Json({OPENING, RESULT, LAST});
       ussrWire.mode = "llm";
       ussrWire.playersDebriefJson = Json({OTHER_OPENING, OTHER_RESULT});
+      // And the score of each seat's war before this match.
+      usWire.warJson = "[4,3,5]";
+      ussrWire.warJson = "[1,2,5]";
       return;
     }
     if (phase == 2)
     {
       Check(us.hq.InControl() && ussr.hq.InControl() && usWire.Count("/api/tick") > 2 && ussrWire.Count("/api/tick") > 2, "the match runs and Stavka commands both sides", usWire.Count("/api/tick").ToString() + " and " + ussrWire.Count("/api/tick").ToString() + " ticks");
       Check(Published().IsEmpty(), "while the match runs nothing is published, whatever the Commander sends", Published());
+      Check(us.war && us.warWon == 4 && us.warLost == 3 && us.warToWin == 5 && ussr.war && ussr.warWon == 1, "each bridge keeps the score its Commander sends");
+      Check(StavkaHqSeatView.War().IsEmpty() && StavkaWar.Of(Bridges(us)) == "This war: AI 4, players 3", "while the match runs no score is published; the line would hold no match of this game", StavkaWar.Of(Bridges(us)));
       End(us);
+      Check(StavkaWar.Of(Bridges(us)) == "The AI has won this war 5 to 3.", "the game ends for the US bridge with its victory: its line holds this match before any answer", StavkaWar.Of(Bridges(us)));
       return;
     }
     if (phase == 3)
@@ -216,6 +310,9 @@ class StavkaHqAfterEndSmoke
       Check(!us.active && usWire.Saw("/api/tick", "\"own_result\":\"won\""), "the game ends for the US bridge: its Commander takes the result");
       Check(Published() == "US:" + OPENING + "|" + RESULT + "|" + LAST, "then every machine may read the US seat's lines", Published());
       Check(ussr.active && ussr.hq.InControl(), "the USSR bridge, whose game has not ended, runs on and publishes nothing");
+      StavkaWar.Publish(Bridges(us));
+      Check(StavkaHqSeatView.War() == "The AI has won this war 5 to 3.", "a game with one seat publishes its line, and every machine may read it", StavkaHqSeatView.War());
+      Check(!StavkaHq.Handler().StavkaSetWar("Take <b>Laruns</b>") && StavkaHqSeatView.War() == "The AI has won this war 5 to 3.", "a line that is not plain is not published");
       // The USSR Commander asks for a full snapshot: it has not taken the result.
       ussrWire.requestFull = true;
       End(ussr);
@@ -225,12 +322,16 @@ class StavkaHqAfterEndSmoke
     {
       Check(ussr.active && ussrWire.Saw("/api/tick", "\"own_result\":\"lost\""), "the game ends for the USSR bridge: its ticks carry the result");
       Check(Published() == "US:" + OPENING + "|" + RESULT + "|" + LAST, "an answer that did not take the result publishes nothing, whatever lines it carries", Published());
+      Check(StavkaWar.Of(Bridges(ussr)) == "This war: AI 1, players 3", "the USSR bridge's line holds its defeat, though no answer has taken the result", StavkaWar.Of(Bridges(ussr)));
+      Check(StavkaWar.Of(Bridges(us, ussr)).IsEmpty(), "a game with a seat on both sides has no line");
       ussrWire.requestFull = false;
       return;
     }
     if (phase == 5)
     {
       Check(!ussr.active && Published() == "US:" + OPENING + "|" + RESULT + "|" + LAST + ";USSR:" + OTHER_OPENING + "|" + OTHER_RESULT, "the answer that took it publishes the USSR seat's lines beside the US seat's", Published());
+      StavkaWar.Publish(Bridges(us, ussr));
+      Check(StavkaHqSeatView.War().IsEmpty(), "published for a game with a seat on both sides, no machine reads a score", StavkaHqSeatView.War());
       FactionManager factions = GetGame().GetFactionManager();
       Check(StavkaHq.ForFaction("US") == null && StavkaHq.ForFaction("USSR") == null && !StavkaHqSeatView.Controls(factions.GetFactionByKey("US")) && !StavkaHqSeatView.Controls(factions.GetFactionByKey("USSR")), "both seats are the game's again, and the map header is the game's own");
       Finish();

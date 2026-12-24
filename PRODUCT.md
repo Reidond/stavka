@@ -778,6 +778,19 @@ make it show them earlier. **Not proven:** nobody has seen the block on a
 client; an offline run with two seats proves what is published and when. **Not
 built:** a squad session (Arland) is not asked for the result, so it gets none.
 
+**The war's score** is one more line on that screen, above the blocks: "This
+war: AI 4, players 3". A match counts when Stavka's model decided in the one
+commander seat it held and the game named a winner; the first side with five
+such matches has won the war ("The AI has won this war 5 to 3."), and the next
+match starts a new one. The Commander keeps the score with the session and
+sends it during the match, and the addon adds the match that ends, so the line
+is shown with the service away too. A match without a winner, one the model
+decided nothing in, and a game with Stavka in both seats add nothing or show no
+line; "Forget session" starts at none to none. **Known gap:** a result that
+never reached the Commander (the service was away when the game ended) was in
+that evening's line and is in no later one. **Not proven:** nobody has seen the
+line on a client.
+
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of
   that epoch, and an HQ seat goes back to the game.

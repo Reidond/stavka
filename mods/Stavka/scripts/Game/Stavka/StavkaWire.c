@@ -64,6 +64,15 @@ class StavkaWire
     return true;
   }
 
+  // The score of a war that is not over, as the protocol's
+  // `commander_status.war` lists it: the matches this side won and lost, both
+  // under the wins that end it.
+  static const int MAX_WAR_MATCHES = 99;
+  static bool IsWarScore(int won, int lost, int toWin)
+  {
+    return toWin >= 1 && toWin <= MAX_WAR_MATCHES && won >= 0 && won < toWin && lost >= 0 && lost < toWin;
+  }
+
   // The start of a text that is too long for the wire. Strings are UTF-8 and
   // counted in bytes, so the cut steps back out of a character it would split
   // (its later bytes read -128 to -65), and leaves no space at the end: the
@@ -234,6 +243,21 @@ class StavkaWire
       if (context.ReadValue("players_debrief", lines) && lines && IsPlayersDebrief(lines)) reply.playersDebrief = lines;
       else Print("[Stavka] The Commander's lines for after the match are not one to three plain lines of text; the players see none.", LogLevel.WARNING);
     }
+    // Only for the end screen as well: the war's score before this match. One
+    // that is no score is not kept, and the reply is good.
+    if (context.DoesKeyExist("war"))
+    {
+      // A JSON null reads as no array at all.
+      array<int> score = {};
+      if (context.ReadValue("war", score) && score && score.Count() == 3 && IsWarScore(score[0], score[1], score[2]))
+      {
+        reply.war = true;
+        reply.warWon = score[0];
+        reply.warLost = score[1];
+        reply.warToWin = score[2];
+      }
+      else Print("[Stavka] The Commander's score of the war is not three such numbers; the players see none.", LogLevel.WARNING);
+    }
     if (!context.EndObject()) return null;
     int count;
     if (!context.StartArray("commands", count) || count < 0 || count > MAX_COMMANDS) return null;
@@ -283,6 +307,13 @@ class StavkaTickReply
   // (`commander_status.players_debrief`), or none. The Commander sends it only
   // in answer to a tick that carried the game's own result.
   ref array<string> playersDebrief = {};
+  // The war before this match (`commander_status.war`, three numbers): the
+  // matches the seat's side won and lost, and the wins that end a war. `war`
+  // is false when the Commander sent none.
+  bool war;
+  int warWon;
+  int warLost;
+  int warToWin;
   ref array<ref StavkaCommand> commands = {};
 }
 

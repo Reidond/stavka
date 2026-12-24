@@ -806,6 +806,17 @@ screen, so it reads what a client's end screen reads
   Commander has taken the result, and the USSR's are not. The game ends for the
   USSR bridge while its Commander asks for a full snapshot: nothing is
   published until an answer takes the result.
+- **The war's score** (`commander_status.war`, `StavkaWar.c`): the decoder
+  keeps three numbers that are a score and none that are not (a side at the
+  wins already, a negative number, two or four numbers, no list), and the reply
+  is still good. The line for a score and a result: a win or a loss is added, no
+  winner adds nothing, the match that reaches the wins names the war's winner,
+  and a war without a counted match has no line. With the seats: each bridge
+  keeps the score its fixture Commander sends, no line is published while the
+  match runs, a bridge's line holds its game's result before any answer took
+  it, one seat's line is published and read back, and a game with a seat on
+  both sides has none. **Not run here:** the game mode's own end, which
+  publishes for the profile's bridges (`OnGameModeEnd` in `StavkaRuntime.c`).
 
 **The screen itself** takes a client and a real Commander, so both parts must
 be deployed and the server must run the addon of that commit:
