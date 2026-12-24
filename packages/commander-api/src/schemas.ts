@@ -252,7 +252,10 @@ export type SessionList = typeof SessionList.Type;
 export const StoppedSession = Schema.Struct({
   /** The session after it: without a grant, in `rule`. */
   summary: SessionSummary,
-  /** The grant as it ended. `requests_used` counts a request still on its way to a model. */
+  /**
+   * The grant as it ended. `requests_used` counts a request still on its way
+   * to a model, and one of a sergeants' round that the stop kept from leaving.
+   */
   grant: AiGrant,
 });
 export type StoppedSession = typeof StoppedSession.Type;
