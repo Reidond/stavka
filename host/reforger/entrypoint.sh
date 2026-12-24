@@ -113,15 +113,28 @@ require_profile() {
 # Every game process gets its own mission epoch, so the Commander sees a
 # restart as a new epoch and not as a replay of the old one's tick ids
 # (HTTP 409 TICK_REPLAYED, after which the addon stops its bridge). The epoch
-# is the clock in seconds, kept above the last one given out from this profile
-# directory so a clock that steps back cannot produce a stale epoch, and inside
-# the addon's 32-bit integer. It is passed as `-stavkaEpoch`; the profile file
-# is never read or rewritten for it.
+# is the clock in seconds, inside the addon's 32-bit integer. It is passed as
+# `-stavkaEpoch`; the profile file is never read or rewritten for it.
+#
+# A clock that is behind the last epoch given out from this profile directory
+# was set back, or is wrong now. The last process used one more epoch for each
+# further match, so the next one starts 1000 above it, and at most a day ahead of
+# the clock: the Commander refuses more. It has also refused a last epoch that is
+# itself further ahead, given out by a clock that was wrong, so that one does not
+# count; unless the clock is behind the date of this script, and so wrong now.
 process_epoch() {
   dir="$(profile_dir "$@")"
   epoch="$(date +%s)"; last=""
   if [ -f "$dir/stavka-epoch" ]; then last="$(head -c 16 "$dir/stavka-epoch" | tr -cd '0-9')"; fi
-  if [ -n "$last" ] && [ "$epoch" -le "$last" ]; then epoch=$((last + 1)); fi
+  if [ -n "$last" ] && [ "$epoch" -le "$last" ]; then
+    newest=$((epoch + 86400))
+    if [ "$last" -le "$newest" ]; then
+      epoch=$((last + 1000))
+      [ "$epoch" -le "$newest" ] || epoch="$newest"
+    elif [ "$epoch" -lt "$(date -r "$0" +%s)" ]; then
+      epoch=$((last + 1000))
+    fi
+  fi
   if [ "$epoch" -le 0 ] || [ "$epoch" -gt 2147483647 ]; then
     echo "reforger: mission epoch $epoch does not fit the addon's integer; not starting the server" >&2
     return 1

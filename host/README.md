@@ -549,15 +549,24 @@ volume and addon directory; the live server since the same day).
 ### The mission epoch
 
 Every game process gets its own `mission_epoch`. The image's `server` command
-takes the clock in seconds, keeps it above the last value it gave out
-(`~/stavka/server/profile/stavka-epoch`, a number and nothing else), and
-passes it to the game as `-stavkaEpoch <n>`; the addon uses it in place of the
-profile's `mission_epoch`. A restart, by the agent, by Podman after a crash or
+takes the clock in seconds and passes it to the game as `-stavkaEpoch <n>`; the
+addon uses it in place of the profile's `mission_epoch`, and one more for each
+further match of the process. A restart, by the agent, by Podman after a crash or
 at boot, is therefore a new epoch for the Commander, which starts from tick 0
 again. Without it the second process repeats tick 0 in the old epoch, the
 Commander answers 409 `TICK_REPLAYED` and the addon stops its bridge. The
 profile file is never read or rewritten for this. A check's capture scenario
 is not stamped, so its bodies keep `mission_epoch` 1.
+
+The last epoch given out is in `~/stavka/server/profile/stavka-epoch`, a number
+and nothing else. When the clock is not past it, because the clock was ahead
+then or is behind now, the next process gets that number plus 1000, which leaves
+room for the matches of the process before. A clock that was more than a day
+ahead leaves nothing behind: the Commander refused those epochs (400), and the
+next start with the right clock takes the clock again. A clock that is more than
+a day behind is told from that by the date of the image's script. Only when the
+image is older than that wrong date does the Commander refuse the process (409);
+restart the server once the clock is right.
 
 Restart the game server also after the Commander was rolled back to an older
 version (`AGENTS.md`, "Production deployment"): a running game keeps sending
