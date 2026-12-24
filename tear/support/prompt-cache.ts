@@ -3,9 +3,10 @@
 // general) and on the heavy tier (the debrief), both saved as Opus 5.6, and
 // the provider answers by what the request carried.
 //
-// - marked-for-the-general-only: with `PROMPT_CACHE` set, the general's system
-//   prompt carries the documented marker with that lifetime; a debrief's never
-//   does, and with the variable unset nothing does.
+// - marked-for-the-general-only: as shipped (`PROMPT_CACHE` is `1h` in the
+//   service's `wrangler.jsonc`), the general's system prompt carries the
+//   documented marker with that lifetime; a debrief's never does, and with
+//   `PROMPT_CACHE=off` nothing does.
 // - tokens-in-the-contract: the result's `usage.input_tokens` counts the
 //   cached tokens with the others.
 // - cached-at-its-price: the spend prices tokens read from the cache at $0.20
@@ -58,8 +59,12 @@ const answer = (usage: Readonly<Record<string, number>>) => ({
   json: { content: [{ type: "text", text: '{"ok":true}' }], stop_reason: "end_turn", usage },
 });
 
-export const promptCacheModel = (lifetime: "1h" | null) => {
-  const inference = inferenceHost(lifetime === null ? {} : { vars: { PROMPT_CACHE: lifetime } });
+/** The lifetime the service ships with. */
+const SHIPPED = "1h";
+
+export const promptCacheModel = (setting: "shipped" | "off") => {
+  const lifetime = setting === "off" ? null : SHIPPED;
+  const inference = inferenceHost(setting === "off" ? { vars: { PROMPT_CACHE: "off" } } : {});
   const expected = (act: Decide): (typeof SHAPES)[number] =>
     lifetime !== null && act.tier === "stavka/commander" ? "cached" : "unmarked";
 
@@ -125,7 +130,7 @@ export const promptCacheModel = (lifetime: "1h" | null) => {
           },
           {
             contains: id,
-            lacks: marked(lifetime ?? "1h"),
+            lacks: marked(lifetime ?? SHIPPED),
             answer: answer({ input_tokens: fresh, output_tokens: out + 2 }),
           },
           {

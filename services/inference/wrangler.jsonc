@@ -40,10 +40,10 @@
     "DECIDE_MAX_OUTPUT_TOKENS": "8192",
     // Anthropic's `output_config.effort` of a decision: low to max.
     "DECIDE_EFFORT": "medium",
-    // "off": no cache marker is sent. "5m" or "1h": the general's instructions
-    // are marked for Anthropic's prompt cache, kept that long after their last
-    // use (README, "Prompt cache").
-    "PROMPT_CACHE": "off",
+    // "5m" or "1h": the general's instructions are marked for Anthropic's
+    // prompt cache, kept that long after their last use. "off": no cache
+    // marker is sent (README, "Prompt cache").
+    "PROMPT_CACHE": "1h",
     // Classify on an Anthropic model. "disabled": send `thinking: disabled` to
     // Haiku; every other Claude refuses it and is treated as "model". "model":
     // effort `low`, with room for thinking tokens.
