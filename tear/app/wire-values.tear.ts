@@ -60,6 +60,11 @@ const ended = (outcome: string, index: number) => ({
   outcome,
 });
 const receipt = (index: number) => ({ command_id: `c1-${1000 + index}`, status: "completed" });
+/** The bases with what an addon asked with `report_hq_facts` says of each. */
+const bases = (facts: ReadonlyArray<Readonly<Record<string, unknown>>>): Change => ({
+  snapshot: { objectives: OBJECTIVES.map((base, index) => ({ ...base, ...facts[index] })) },
+});
+const victory = { needed: 3, total: 5, hold_seconds: 300, held: 0 };
 
 /** What differs from a plain tick: keys of the tick, of its snapshot and of its `hq`. */
 interface Change {
@@ -120,6 +125,20 @@ const TAKEN: Readonly<Record<string, Change>> = {
   "every end of a task": {
     hq: { ended_tasks: ["completed", "cancelled", "failed", "deleted"].map(ended) },
   },
+  "every fact of a base": bases([
+    { control_point: true, radio_range_meters: 1 },
+    { control_point: false, radio_range_meters: 2000.5 },
+    { control_point: true },
+  ]),
+  "the win rule": { hq: { victory } },
+  "a win timer at its end": { hq: { victory: { ...victory, held: 5, seconds_left: 0 } } },
+  "no squad and no supplies": {
+    hq: {
+      squads: { total: 0, free: 0 },
+      supplies: { available: 0, kept: 0, squad_price: 0 },
+    },
+  },
+  "squads without a price": { hq: { squads: { total: 20, free: 20 } } },
 };
 
 const REFUSED: Readonly<Record<string, Change>> = {
@@ -129,6 +148,12 @@ const REFUSED: Readonly<Record<string, Change>> = {
   "a name of 129 characters": squads([{ id: "g".repeat(129) }]),
   "a squad that is resting": squads([{ status: "resting" }]),
   "33 options": { hq: { options: many(33, option) } },
+  "a radio range below zero": bases([{ control_point: true, radio_range_meters: -1 }]),
+  "a base that counts a little": bases([{ control_point: 1 }]),
+  "a win timer below zero": { hq: { victory: { ...victory, seconds_left: -1 } } },
+  "a win rule without its count": { hq: { victory: { needed: 3, total: 5, hold_seconds: 300 } } },
+  "half a squad": { hq: { squads: { total: 1.5, free: 0 } } },
+  "supplies without a price": { hq: { supplies: { available: 800, kept: 500 } } },
   "a key nobody knows": { tick: { weather: "rain" } },
   "a key of a squad nobody knows": squads([{ morale: 3 }]),
 };
