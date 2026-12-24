@@ -67,6 +67,8 @@ working directory, terminal and exit code.
 - A failure is printed on stderr with its code and, when the CLI knows it, the command to run next.
   That includes a command line it does not understand: stdout stays empty and the message names the
   `--help` to read.
+- When the connection breaks before the answer (`REQUEST_FAILED`), a change may have been made all the
+  same. The failure says so and names the command that shows it.
 - With `--json` stderr is JSON too, one document per line: `{ "note" }` for a hint, and for a failure
   a last line `{ "error": { "code", "message", "kind", "hint"?, "detail"? } }`. `detail` holds the
   probes of a rejected save.

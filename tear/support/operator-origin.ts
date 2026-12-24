@@ -33,6 +33,8 @@ export interface Told {
   readonly answers: ReadonlyArray<
     /** `aheadMs`: how far its clock is ahead of the owner's computer (`Date`, as Cloudflare adds it). */
     | { readonly but: unknown; readonly aheadMs?: number }
+    /** The request arrives, and the connection breaks before an answer. */
+    | { readonly lost: true }
     | { readonly status: number; readonly code: string; readonly probes?: true }
     | { readonly redirect: string }
   >;
@@ -524,6 +526,10 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
         });
         const own = told.get(token ?? "")?.find((entry) => entry.route === `${method} ${path}`);
         const next = own !== undefined && own.left.length > 1 ? own.left.shift() : own?.left[0];
+        if (next !== undefined && "lost" in next) {
+          request.socket.destroy();
+          return;
+        }
         if (next !== undefined && "redirect" in next) {
           response.writeHead(302, { location: next.redirect });
           response.end();
