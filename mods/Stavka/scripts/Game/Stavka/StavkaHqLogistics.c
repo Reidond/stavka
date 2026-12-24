@@ -811,10 +811,13 @@ class StavkaHqLogistics : StavkaHqTruckSource
       if (!berth.waits) berth.done = true;
       return;
     }
-    // Somebody drove it off, or it got away by itself.
+    // Somebody drove it off, or it got away by itself. But one that waits and
+    // is not clear of its place yet goes on waiting: its delivery may have
+    // ended for another reason (crew killed, task cancelled), and the next
+    // one may end stuck from there.
     if (off > 1 && !failed)
     {
-      berth.done = true;
+      if (!berth.waits || off > StavkaHqTruckJam.FREE_METRES) berth.done = true;
       return;
     }
     bool gone = berth.next >= 0 && Gone(berth.others[berth.next], berth.places[berth.next]);
