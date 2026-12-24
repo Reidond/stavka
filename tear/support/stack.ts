@@ -124,6 +124,8 @@ const WINDOW_MS = 330;
 const QUIET_LIMIT_MS = 5_000;
 /** The time a call takes at most from here to the test's fake service, and an answer back. */
 const HELD_MS = 150;
+/** How long a wait is patient with a call that takes longer: some never get there. */
+const ON_THE_WAY_MS = 1_000;
 
 /** When something is set to run, and when that was set, in the stack's time. */
 interface Later {
@@ -620,7 +622,7 @@ export class Stack {
         // without a change is enough.
         if (now >= Math.max(since, started) + WINDOW_MS && last !== null) {
           const next = await read();
-          if (next === last && !work.onTheWay) break;
+          if (next === last && (!work.onTheWay || now - started >= ON_THE_WAY_MS)) break;
           last = next;
           since = now;
         }
