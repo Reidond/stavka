@@ -29,7 +29,7 @@
 //   Alarm               An alarm can be late, as Cloudflare documents of its own: a
 //                       request to the inference Worker with the header
 //                       `tear-late-alarm` holds that Worker's alarms back for so
-//                       many milliseconds.
+//                       many milliseconds, after the first `tear-alarms-on-time`.
 //   Broken sessions     A Durable Object can fail each call or answer none, as one
 //                       that cannot start or is stuck does. On request the
 //                       Commander's calls to the objects a test names by their
@@ -154,12 +154,20 @@ const inferenceWorker = (() => {
     export default worker;
     export class ${store} extends Store {
       #heldUntil = 0;
+      #onTime = 0;
       fetch(request) {
         const late = Number(request.headers.get("tear-late-alarm"));
-        if (late > 0) this.#heldUntil = Date.now() + late;
+        if (late > 0) {
+          this.#heldUntil = Date.now() + late;
+          this.#onTime = Number(request.headers.get("tear-alarms-on-time"));
+        }
         return super.fetch(request);
       }
       async alarm() {
+        if (this.#onTime > 0) {
+          this.#onTime -= 1;
+          return super.alarm();
+        }
         const left = this.#heldUntil - Date.now();
         if (left > 0) await new Promise((done) => setTimeout(done, left));
         return super.alarm();
@@ -498,6 +506,14 @@ spawn("sh", ["-c", 'cat; sleep 1; rm -rf "$0"', storage], {
 });
 process.env.TMPDIR = storage;
 
+/** The documented settings of a service, with those a test chose; one it made null is absent. */
+const withChosen = (name, settings) =>
+  Object.fromEntries(
+    Object.entries({ ...settings, ...JSON.parse(process.env[name] ?? "{}") }).filter(
+      ([, value]) => value !== null,
+    ),
+  );
+
 const options = {
   host: "127.0.0.1",
   port: 0,
@@ -506,7 +522,7 @@ const options = {
   workers: [
     {
       ...app.worker,
-      bindings: {
+      bindings: withChosen("APP_VARS", {
         ...app.vars,
         // The Access stand-in: issuer of the JWT and origin of the JWKS.
         ACCESS_TEAM_DOMAIN: controlUrl,
@@ -515,22 +531,18 @@ const options = {
         // With the newline a secret piped from a file ends in.
         GAME_BEARER: `${gameBearer}\n`,
         HOST_AGENT_BEARER: `${hostBearer}\n`,
-      },
+      }),
       serviceBindings: { ...app.worker.serviceBindings, HOST_AGENT: forwardToHost },
       ...appAssets,
     },
     {
       ...commanderWorker,
-      // COMMANDER_VARS: the Commander's documented tuning variables
-      // (services/commander/README.md), chosen by the test.
-      bindings: { ...commander.vars, ...JSON.parse(process.env.COMMANDER_VARS ?? "{}") },
+      bindings: withChosen("COMMANDER_VARS", commander.vars),
       unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
     },
     {
       ...inferenceWorker,
-      // INFERENCE_VARS: the inference service's documented variables
-      // (services/inference/README.md, "Configuration"), chosen by the test.
-      bindings: { ...inference.vars, ...JSON.parse(process.env.INFERENCE_VARS ?? "{}") },
+      bindings: withChosen("INFERENCE_VARS", inference.vars),
       // What a service binding reaches, on a socket of its own for the tests.
       unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
       // The real binding, with this process where Cloudflare would be.
@@ -555,8 +567,6 @@ const options = {
     },
   ],
 };
-// APP_WITHOUT: a variable of the app the operator has not set.
-delete options.workers[0].bindings[process.env.APP_WITHOUT];
 const miniflare = new Miniflare(convertV4MiniflareOptions(options));
 
 const appUrl = String(await miniflare.ready).replace(/\/$/, "");

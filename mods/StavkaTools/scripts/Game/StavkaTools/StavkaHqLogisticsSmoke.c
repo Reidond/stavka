@@ -142,6 +142,7 @@ class StavkaHqLogisticsSmoke
   string taskId;
   string squadId;
   ref array<IEntity> starters = {};
+  ref StavkaHqBerthCheck berths = new StavkaHqBerthCheck();
   // Activity seen while moving, until it is seen on the wire.
   string movingJson;
   float movingAt;
@@ -352,6 +353,7 @@ class StavkaHqLogisticsSmoke
     if (now - lastStep < 1) return;
     lastStep = now;
     HqSupplies();
+    berths.Update(this, now);
     if (!caseTriggered && StavkaHqLogistics.s_StavkaBrought.Contains(engine))
     {
       caseTriggered = true;
@@ -377,6 +379,8 @@ class StavkaHqLogisticsSmoke
       if (now - startedAt < SETTLE_SECONDS) return;
       Check(wire.Saw("/api/connect", "\"hq_construction\":true") && hq.ConstructionAccepted(), engine + ": the connect declared hq_construction and its 200 accepted it");
       Holds(StavkaHqConstructionChecks.NotAsked(other), other + ": a faction that never negotiated hq_construction is not asked");
+      Starters();
+      berths.Remember(starters);
       wire.mode = "llm";
       wire.reportOutcome = true;
       Enter("control", now);
@@ -391,7 +395,6 @@ class StavkaHqLogisticsSmoke
         return;
       }
       Check(true, engine + ": a tick reply in mode llm puts Stavka in control of the seat");
-      Starters();
       Covered(coveredBefore);
       Check(!starters.IsEmpty(), engine + ": the game gave the HQ its starting vehicles", starters.Count().ToString() + " vehicles");
       Enter("option", now);

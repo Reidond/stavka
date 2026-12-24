@@ -139,6 +139,17 @@ export default test<Act, State, { stavka: typeof stack }>({
         `the log for ${call.id} says ${changes}, and the owner ended the mission`,
       );
     }
+    const { notes = [] } = (w.snapshots.stavka.detail ?? {}) as {
+      notes?: ReadonlyArray<{ readonly text: string }>;
+    };
+    const unnamed = notes.find(
+      ({ text }) => text.includes("to rewrite it") && !text.includes(ADDRESS),
+    );
+    assert(
+      unnamed === undefined,
+      "the-log-names-who-asked-for-a-rewrite",
+      `the log says "${unnamed?.text}"`,
+    );
     const debrief = w.snapshots.stavka.debrief as { markdown?: unknown } | null;
     if (typeof debrief?.markdown !== "string") return;
     const named = debrief.markdown.split("\n").find((line) => line.includes(ADDRESS));
