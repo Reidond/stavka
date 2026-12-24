@@ -8,6 +8,8 @@
 // - shown-as-asked: a list holds the entries the flags ask for, and `--out`
 //   the file.
 // - reads-on: `--json` says where a list goes on, or that it does not.
+import { isDeepStrictEqual } from "node:util";
+
 import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
 
 import { BUILD, FACTION, SESSION, type Told } from "../support/operator-origin.ts";
@@ -29,8 +31,11 @@ interface Case {
   readonly args: ReadonlyArray<string>;
   readonly told?: ReadonlyArray<Told>;
   readonly out?: true;
-  /** The route the flags are about, and what it is sent: `null` for no request at all. */
-  readonly sent?: { readonly route: string; readonly holds: object | null };
+  /** The route the flags are about, and what it is sent, by the time of the run: `null` for no request at all. */
+  readonly sent?: {
+    readonly route: string;
+    readonly holds: object | null | ((now: number) => object);
+  };
   /** The queries of every request to a route that is read page by page. */
   readonly asked?: { readonly route: string; readonly queries: ReadonlyArray<object> };
   /** What the run shows: the ids of a list, or the text of the file. */
@@ -39,8 +44,8 @@ interface Case {
   readonly next?: string | null;
 }
 
-const day = (back: number): string =>
-  new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+const day = (at: number, back: number): string =>
+  new Date(at - back * 86_400_000).toISOString().slice(0, 10);
 
 /** The whole list of decisions, newest first, as the session itself answers it. */
 const DECISIONS: Case = {
@@ -168,7 +173,10 @@ const CASES: Readonly<Record<string, Case>> = {
   "try a save": save(["--commander-cap", "12.5", "--dry-run"], null),
   usage: {
     args: ["models", "usage"],
-    sent: { route: `GET ${O}/models/usage`, holds: { from: day(6), to: day(0) } },
+    sent: {
+      route: `GET ${O}/models/usage`,
+      holds: (now) => ({ from: day(now, 6), to: day(now, 0) }),
+    },
   },
   "usage up to a day": {
     args: ["models", "usage", "--to", "2026-03-03"],
@@ -298,10 +306,14 @@ export default test<string, { done: string[] }, { cli: typeof cli }>({
       const request = outcome.requests.find(
         ({ method, path }) => `${method} ${path}` === sent.route,
       );
-      expect(
-        request === undefined ? null : (request.body ?? request.query),
-        "sent-as-asked",
-      ).toEqual(sent.holds);
+      const got = request === undefined ? null : (request.body ?? request.query);
+      const { holds } = sent;
+      // Midnight may have passed since the command read the clock.
+      const wanted =
+        typeof holds === "function" ? [0, 60_000].map((ago) => holds(Date.now() - ago)) : [holds];
+      expect(got, "sent-as-asked").toEqual(
+        wanted.find((each) => isDeepStrictEqual(each, got)) ?? wanted[0],
+      );
     }
     if (asked !== undefined) {
       const queries = outcome.requests
