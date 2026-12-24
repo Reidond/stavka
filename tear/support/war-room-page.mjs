@@ -230,6 +230,12 @@ const focusName = () => {
   return active.tagName === "MAIN" ? "main" : nameOf(active);
 };
 
+/** The name of the tab that is in front; `null` on a page without tabs. */
+const tabName = () => {
+  const tab = window.document.querySelector('[role="tab"][aria-selected="true"]');
+  return tab === null ? null : nameOf(tab);
+};
+
 const look = () => {
   const dialog = openDialog();
   return {
@@ -248,6 +254,7 @@ const look = () => {
       .filter((element) => nameOf(element) === "" || element.closest('[role="img"]') !== null)
       .map((element) => element.outerHTML.slice(0, 200)),
     focus: focusName(),
+    tab: tabName(),
     stops: stops().map(nameOf),
     alerts: said.splice(0),
     panel: [

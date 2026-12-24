@@ -14,7 +14,9 @@
 // - rounds-are-one-line: among every decider's, three rule rounds in a row or
 //   more are one line that counts them, until the owner opens it; then each
 //   round is listed, also the ones that come after, and the line closes them
-//   again.
+//   again. Open or closed, the line is there and counts as many rounds as the
+//   tab says the list has decisions: without a grant every decision is a rule
+//   round.
 // - the-line-keeps-the-keyboard: the keyboard stays on the line the owner
 //   pressed while rounds join its run and while the list drops the run's oldest.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
@@ -56,6 +58,19 @@ const CHANGES = Array.from({ length: 42 }, (_, at) => (at % 2 === 0 ? TAKEN : HE
 
 const lines = (snap: Snap): number =>
   snap.look.controls.filter((name) => new RegExp(LINE).test(name)).length;
+
+/** How many rounds each line of rule rounds says it stands for. */
+const counted = (snap: Snap): ReadonlyArray<number> =>
+  snap.look.controls.flatMap((name) => {
+    const count = /^(\d+) rule rounds · /.exec(name)?.[1];
+    return count === undefined ? [] : [Number(count)];
+  });
+
+/** How many decisions the Decisions tab says the list has ("Decisions 12", "Decisions 100+"); `null` when it is not there. */
+const listed = (snap: Snap): number | null => {
+  const count = snap.look.controls.flatMap((name) => /^Decisions (\d+)\+?$/.exec(name)?.[1] ?? []);
+  return count[0] === undefined ? null : Number(count[0]);
+};
 
 /** The longest run of rule rounds that stand as rows of their own, one after the other. */
 const inARow = (snap: Snap): number => {
@@ -134,11 +149,20 @@ export default test<Act, State, { page: typeof page }>({
       `the page shows the Commander's code ${shown.join(", ")}: ${look.text}`,
     );
     const row = inARow(snap);
+    const all = listed(snap);
+    if (snap.summary?.hq_mode !== true && all !== null) {
+      const want = all < RUN ? [] : [all];
+      assert(
+        counted(snap).join() === want.join(),
+        "rounds-are-one-line",
+        `the list has ${all} rule rounds, and the lines that count them say ${counted(snap).join(", ") || "nothing: there is none"}: ${look.controls.join(" | ")}`,
+      );
+    }
     if (w.state.opened) {
       assert(
-        row >= RUN,
+        row >= RUN && (all === null || row === all),
         "rounds-are-one-line",
-        `the line of rule rounds is open and ${row} rounds are listed: ${look.controls.join(" | ")}`,
+        `the line of rule rounds is open and ${row} of ${all ?? "?"} rounds are listed: ${look.controls.join(" | ")}`,
       );
     } else {
       assert(

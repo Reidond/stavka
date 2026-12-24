@@ -344,6 +344,8 @@ export interface Look {
   readonly nameless: ReadonlyArray<string>;
   /** Where the keyboard is: the focused element's name, or `null` when it is nowhere. */
   readonly focus: string | null;
+  /** The war room's tab that is in front, by its name; `null` on a page without tabs. */
+  readonly tab: string | null;
   /** The names of what Tab goes through from the top, in the open dialog when there is one. */
   readonly stops: ReadonlyArray<string>;
   /** The texts the page's alerts have had since the last look, each once. */
