@@ -5,6 +5,10 @@
 // - private-services-have-no-address: inference and the Commander are reached
 //   through service bindings only, so neither goes live with a `workers.dev`
 //   or a preview address, whatever its `wrangler.jsonc` came to say.
+// - commander-runs-one-version: the Commander goes live with its Durable
+//   Objects told to restart on the uploaded code at once, so its Worker never
+//   calls an object of the version before for minutes
+//   (`docs/release/rollback.md`). The two others keep Cloudflare's default.
 // - uploads-what-the-checkout-holds: every service goes live under its own
 //   name, with its Durable Object classes, the code of this tree and the
 //   truth about whether that is a commit; or none does.
@@ -95,6 +99,13 @@ export default test<Call, undefined, { task: typeof task }>({
         worker === "stavka-app" || addresses.length === 0,
         "private-services-have-no-address",
         `${worker} went live with ${addresses.join(" and ")}`,
+      );
+    }
+    for (const { worker, objectUpdates } of uploads) {
+      assert(
+        (objectUpdates === "immediate") === (worker === "stavka-commander-v2"),
+        "commander-runs-one-version",
+        `${worker} went live with ${objectUpdates} code updates`,
       );
     }
     if (odd.is === "credentials" && odd.has !== "both") {
