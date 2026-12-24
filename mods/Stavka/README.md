@@ -1041,7 +1041,8 @@ change, the task's completion and the victory.
   - `CanRequestAI`, the size of the requester's group.
   In their place: at most one recruitment per faction every 15 s (60 s after
   a refusal), and at most two squads per task. A refused squad for a Seize task
-  does not make a build's crew wait.
+  does not make a build's crew wait, nor a refused crew a squad: another base may
+  pay it.
 - **Bases AI cannot take.** A base whose seizing component requires a player
   (`m_bCapturingRequiresPlayer`; on Everon HQC only Saules) gets no squad and
   no spending. Its options carry `"squads":"cannot_capture"`, and are listed
@@ -1077,7 +1078,9 @@ change, the task's completion and the victory.
   player or an outside order, or while Stavka is not in control.
 - **Arrived.** The game completes a move waypoint when any one member is
   there. The squad has then arrived, also when the others are far behind: it
-  gets its Defend waypoint, and they follow.
+  gets its Defend waypoint, and they follow. When nobody is in the area any more
+  and the base is not taken yet (the one who was there died, say), the squad is on
+  its way again: the next two rules hold for it.
 - **Dropped waypoints.** A waypoint the engine drops with nobody in the seizing
   area (the `EMoveError` is logged) is given again, up to three times: to the
   base's own position, to the side of the area the squad comes from, and to the

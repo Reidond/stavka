@@ -2,7 +2,7 @@
 // it is there (StavkaHqSquads.c), enabled only by the authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
-// credentials, model or players; about twelve minutes.
+// credentials, model or players; about seventeen minutes.
 //
 // The seat is a real bridge (StavkaRuntime) that declares hq_squads; only its
 // transport is the acceptance fixture. The run makes its Seize tasks with the
@@ -19,6 +19,10 @@
 //   ahead   one soldier stands at the waypoint, the others far behind, and the
 //           GAME completes the waypoint: the squad has arrived, and the others
 //           follow;
+//   gone    the one who had arrived is no longer there (SIMULATED: moved back to the
+//           others) and the order is dropped: the squad goes on to the base;
+//   stands  the same with the order still there, and nobody walks (SIMULATED: the
+//           soldiers' AI is switched off): one new order, then it leaves the task;
 //   pinned  an enemy squad stands between the squad and its base, and it gets no
 //           further (SIMULATED: nobody can be hurt, and both are put back when
 //           they leave their places): it fights, so it keeps its order.
@@ -27,7 +31,7 @@ class StavkaHqDropsSmoke
 {
   static const float SETTLE_SECONDS = 60;
   static const float CONTROL_SECONDS = 20;
-  static const float WALL_SECONDS = 22 * 60;
+  static const float WALL_SECONDS = 28 * 60;
   static const float SQUAD_SECONDS = 90;
   static const float FAR_ENOUGH = 600;
   // Time for the tick that sees a waypoint gone and the one that gives another.
@@ -46,6 +50,7 @@ class StavkaHqDropsSmoke
   // A squad that stands still has a new order after 120 s and leaves its task
   // after 120 s more.
   static const float PINNED_SECONDS = 270;
+  static const float ORDERED_SECONDS = 135;
   static const float PLACE_METRES = 6;
 
   ref StavkaRuntime bridge;
@@ -59,7 +64,7 @@ class StavkaHqDropsSmoke
   float startedAt = -1;
   float lastStep;
   // settle | control | squad | closer | same | back | other | ahead | follow |
-  // pinned
+  // gone | stands | pinned
   string phase = "settle";
   float phaseAt;
   SCR_CampaignMilitaryBaseComponent first;
@@ -71,6 +76,7 @@ class StavkaHqDropsSmoke
   float droppedAt;
   bool kept;
   string said;
+  AIWaypoint standing;
   // The points the squad was sent to while it stood at one place.
   ref array<vector> points = {};
   // The squad that pins it, where both stand, and how often it was in sight.
@@ -489,6 +495,55 @@ class StavkaHqDropsSmoke
       foreach (IEntity member : squad.members) if (StavkaHqSquads.Alive(member) && vector.DistanceXZ(member.GetOrigin(), At(second)) <= StavkaHqSquads.SeizeRadius(second)) there++;
       if (there < squad.alive && waited < FOLLOW_SECONDS) return;
       Check(there >= StavkaHqSquads.SQUAD_SOLDIERS, "ahead: the others follow into the seizing area", there.ToString() + " of " + squad.alive.ToString() + " after " + Math.Round(waited).ToString() + " s;" + Say());
+      Send(firstTask, first, BEHIND_METRES, now);
+      Enter("gone", now);
+      return;
+    }
+    if (phase == "gone" || phase == "stands")
+    {
+      if (waited < ANSWER_SECONDS) return;
+      if (drops == 0)
+      {
+        if (!Going(firstTask)) { Check(false, phase + ": the squad is on its way to the first base", Say()); Finish("not set up"); return; }
+        Put(squad.waypoint.GetOrigin(), StavkaHqSquads.SQUAD_SOLDIERS - 1);
+        drops = 1;
+        droppedAt = now;
+        return;
+      }
+      if (drops == 1)
+      {
+        if (squad.phase != "holding" && now - droppedAt < AHEAD_SECONDS) return;
+        if (!Check(squad.phase == "holding" && squad.target == first && squad.waypoint != null, phase + ": the squad has arrived with one soldier", Say())) { Finish("not set up"); return; }
+        standing = squad.waypoint;
+        Put(executor.Position(squad));
+        if (phase == "gone") squad.group.CompleteWaypoint(squad.waypoint);
+        else { executor.StavkaMaySleep(true); StavkaHqLapseSmoke.Freeze(squad, true); }
+        Print("[StavkaHqDropsSmoke] SIMULATED: the one who had arrived is back with the others, " + Math.Round(vector.DistanceXZ(executor.Position(squad), At(first))).ToString() + " m from the base.", LogLevel.NORMAL);
+        drops = 2;
+        droppedAt = now;
+        return;
+      }
+      float since = now - droppedAt;
+      string after = "after " + Math.Round(since).ToString() + " s;" + Say();
+      if (phase == "gone")
+      {
+        if (!Going(firstTask) && since < STEP_ASIDE_SECONDS + ANSWER_SECONDS) return;
+        Check(Going(firstTask), "gone: a squad with nobody at the base any more and no order goes on to it", after);
+        Send(firstTask, first, 400, now);
+        Enter("stands", now);
+        return;
+      }
+      if (drops == 2)
+      {
+        if (since < ORDERED_SECONDS) return;
+        Check(squad.phase == "moving" && squad.taskId == firstTask && squad.waypoint != null && squad.waypoint != standing, "stands: one that stands still outside the base it had arrived at has a new order after 120 s", after);
+        drops = 3;
+        return;
+      }
+      if (since < PINNED_SECONDS) return;
+      Check(squad.taskId != firstTask, "stands: then it leaves the task, so another squad may have it", after);
+      StavkaHqLapseSmoke.Freeze(squad, false);
+      executor.StavkaMaySleep(false);
       if (!Check(Field(), "there is open ground near the first base")) { Finish("no open ground"); return; }
       squad.bannedTask = "";
       Put(place);

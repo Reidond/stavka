@@ -287,9 +287,11 @@ class StavkaHqSquads
   bool stopped;
   int sequence;
   float nextRecruit;
-  // After a refused recruitment for a Seize task, the next try for one. A
-  // build's crew does not wait for it.
+  // After a refused recruitment for a Seize task, the next try for one, and
+  // after a refused crew the next try for a crew. Neither waits for the other:
+  // the base that cannot pay a crew need not be the one that pays a squad.
   float nextSeize;
+  float nextCrew;
   string lastRefusal;
   float lastCapacity;
   float lastTick;
@@ -884,6 +886,16 @@ class StavkaHqSquads
         continue;
       }
       if (inControl) EndFlights(squad);
+      // One soldier in the area is enough to arrive, and the others may never get
+      // there. With nobody in the area of a base that is still to be taken, the
+      // squad is on its way again.
+      if (squad.phase == "holding" && !squad.taskId.IsEmpty() && OwnerOf(squad.target) != faction && Nearest(squad, squad.target.GetOwner().GetOrigin()) > SeizeRadius(squad.target))
+      {
+        squad.phase = "moving";
+        squad.wentFrom = Middle(squad);
+        squad.lastProgressAt = now;
+        Log(squad.id + " has nobody in " + BaseLabel(squad.target) + "'s seizing area any more; it is on its way again.");
+      }
       if (squad.phase != "moving" || !squad.target) continue;
       float distance = vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin());
       vector middle = Middle(squad);
@@ -1919,7 +1931,8 @@ class StavkaHqSquads
     why = LeaseGate();
     if (!why.IsEmpty()) return false;
     if (IdleNear(near)) return true;
-    if (Now() < nextRecruit) { why = "the next recruitment is in " + Math.Ceil(nextRecruit - Now()).ToString() + " s"; return false; }
+    float next = Math.Max(nextRecruit, nextCrew);
+    if (Now() < next) { why = "the next recruitment is in " + Math.Ceil(next - Now()).ToString() + " s"; return false; }
     string kind;
     SCR_EntityCatalogEntry entry;
     bool bootstrap;
@@ -1954,7 +1967,8 @@ class StavkaHqSquads
     StavkaHqSquad squad = IdleNear(near, avoid);
     if (!squad)
     {
-      if (now < nextRecruit) { why = "the next recruitment is in " + Math.Ceil(nextRecruit - now).ToString() + " s"; return ""; }
+      float next = Math.Max(nextRecruit, nextCrew);
+      if (now < next) { why = "the next recruitment is in " + Math.Ceil(next - now).ToString() + " s"; return ""; }
       string kind;
       SCR_EntityCatalogEntry entry;
       int cost;
@@ -1962,7 +1976,7 @@ class StavkaHqSquads
       bool bootstrap;
       vector at;
       SCR_ResourceConsumer consumer;
-      if (!Recruitable(near, true, why, kind, entry, cost, source, bootstrap, at, consumer)) { Refuse(why, kind == "capacity"); nextRecruit = now + REFUSED_SECONDS; return ""; }
+      if (!Recruitable(near, true, why, kind, entry, cost, source, bootstrap, at, consumer)) { Refuse(why, kind == "capacity"); nextCrew = now + REFUSED_SECONDS; return ""; }
       squad = Hire(establishTaskId, entry, cost, source, bootstrap, at, consumer, now);
       if (!squad) { why = "the squad could not be recruited"; return ""; }
     }

@@ -622,7 +622,7 @@ The crew that leaves its truck is checked in the handback run (case `drive`).
 ## A waypoint that goes before the squad is there
 
 `-stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about twelve minutes, with no
+`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about seventeen minutes, with no
 player. The seat's own code recruits one squad. A failed move is simulated with
 the call and the reason the game uses for one; the last case is the game's own.
 It checks that:
@@ -635,6 +635,10 @@ It checks that:
 - when one soldier stands at the waypoint and the others are 200 m behind, the
   game completes the waypoint, the squad has arrived, and the others follow into
   the seizing area;
+- when that one soldier is no longer there (the run moves him back) and the order is
+  dropped, the squad goes on to the base; when the order is still there and nobody
+  walks (the soldiers' AI is switched off), it has one new order after 120 s and then
+  leaves the task;
 - a squad that an enemy squad pins on its way (nobody can be hurt, and both are put
   back when they leave their places) still has its task after 270 s. That a squad
   that only stands still leaves it is checked in the lapse run.
@@ -682,7 +686,9 @@ made on the base nearest that point. The seat's own code recruits. It checks tha
   it cost and what the base has left; the other side's players read nothing of
   it, and nobody does while a player commands;
 - the game's own barracks sells no squad;
-- a refusal for supplies names every base that was asked.
+- a refusal for supplies names every base that was asked;
+- a build's crew nobody can pay, asked for every second, is refused once a minute
+  and holds up no squad for a Seize task that the control point can pay.
 
 ## Where squads stand up at every base
 
