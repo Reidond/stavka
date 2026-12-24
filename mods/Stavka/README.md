@@ -1460,16 +1460,26 @@ approach or a build value gain, whatever the reasons or comings and goings in
 between. Before placement that gives the site up: the game cancels the task, and
 options come back after a 300 s back-off; 30 s when the truck source reported
 `unreachable`, since the truck and the squad are sound and free for another
-site. A site is given up at once when it failed itself (no way to it, or
-nothing gained there for 240 s). A crew or a truck that failed on the way says
-nothing about the site, so that gives it up only the second time. A site given
-up, and every point within 200 m of one the truck found no way to, is offered
-again only when the side has no other site left and its time is over: 600 s
-after the first failure there, twice as long after each further one. The first
-time a base relays the side's radio that time is over at once, since the trucks
-have a new place to drive from. So the seat's options do not change while there
-is another site, and no site is tried in a circle. A site where supplies were
-spent for nothing stays given up for the match. A player who
+site. Whether the site is given up depends on what stopped the build:
+
+| What stopped it | The site |
+|---|---|
+| `unreachable` more than 50 m from the HQ point; 240 s without a placement for water, a slope, an obstruction, no place to work from or a point too far from the task or the truck | given up, and with `unreachable` every point within 200 m of it too |
+| the truck stuck on its last leg (the drive to the site); `unreachable` nearer than that; no crew at the truck, or nothing gained for no reason known, for 240 s | given up the second time |
+| anything else: the truck never left, the crew could not board, the truck or the crew was lost, a player, supplies or another order was in the way | stays |
+| supplies were spent there for nothing | given up for the match |
+
+A site given up is offered again only when the side has no other site left and
+its time is over: 10 minutes after the first failure there, twice as long after
+each further one. The first time a base relays the side's radio that time is
+over at once, since the trucks have a new place to drive from. When no site is
+left even then, those the truck source finds no way to ("Logistics" below) are
+offered: it reads only the roads around a site, once, and nobody has driven
+there. So the seat's options do not change while there is another site, and no
+site is tried in a circle. The log says each of it once: `the site at grid <grid>
+toward <name> (<id>) is given up for 10 min and while there is another: <why>`,
+`… stays, and is given up the next time: <why>` or `… stays: <why> says nothing
+against it`. A player who
 gets into the truck or takes the crew before the layout is placed is no failure
 at all: the task stays, and another truck and crew are asked for. When none can
 be had for 60 s the task is cancelled, and options come back as soon as a truck

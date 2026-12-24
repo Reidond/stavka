@@ -28,6 +28,31 @@
 // - two builds toward one control point that fail. The tasks are the game's,
 //   made by selections; the failure is the truck source's own report.
 // The result is $profile:stavka-hq-choices-smoke-result.json.
+
+// A truck source that finds no way to any site until it is told to doubt that,
+// and says how far from the site a delivery ended.
+class StavkaHqChoicesTrucks : StavkaHqTruckSource
+{
+  ref array<vector> doubted = {};
+  float left = -1;
+
+  override int Way(string faction, vector placePos)
+  {
+    foreach (vector place : doubted) if (vector.DistanceXZ(place, placePos) < 1) return 2;
+    return -1;
+  }
+
+  override void Doubt(vector placePos)
+  {
+    doubted.Insert(placePos);
+  }
+
+  override float LastLeg(string faction, string taskId)
+  {
+    return left;
+  }
+}
+
 class StavkaHqChoicesSmoke
 {
   static const float SETTLE_SECONDS = 60;
@@ -237,6 +262,8 @@ class StavkaHqChoicesSmoke
         targetId = site.targetId;
         Marks(construction, site);
         GivenUp(construction);
+        NoWayAnywhere(construction);
+        Verdicts(construction);
       }
       wire.Queue("hq-choices-smoke-" + failures.ToString(), site.id, hq.revision);
       Enter("task", now);
@@ -248,7 +275,12 @@ class StavkaHqChoicesSmoke
       StavkaHqConstruction.TruckUnavailable(engine, build.taskId, "smoke_truck_lost");
       failures++;
       Counted(construction, build);
-      if (failures == 2) { Finish("complete"); return; }
+      if (failures == 2)
+      {
+        Check(construction.failedSites.IsEmpty(), "two builds that lost their truck give no site up", construction.failedSites.Count().ToString() + " given up");
+        Finish("complete");
+        return;
+      }
       Enter("option", now);
       return;
     }
@@ -513,7 +545,7 @@ class StavkaHqChoicesSmoke
     {
       array<string> ids = {};
       foreach (StavkaHqSite site : construction.sites) ids.Insert(site.id);
-      foreach (string id : ids) construction.SetBackSite(id, false);
+      foreach (string id : ids) construction.SetBackSite(id, false, "smoke");
       count += ids.Count();
       construction.Look(bridge.registry);
     }
@@ -529,7 +561,7 @@ class StavkaHqChoicesSmoke
     construction.Look(bridge.registry);
     int usual = construction.looked;
     StavkaHqSite first = construction.sites[0];
-    construction.SetBackSite(first.id, false);
+    construction.SetBackSite(first.id, false, "smoke");
     construction.SetBackPoint(first.position);
     construction.Look(bridge.registry);
     bool beside;
@@ -546,14 +578,14 @@ class StavkaHqChoicesSmoke
     Check(construction.shortSteps && construction.looked > usual, "shorter steps are looked at when no other point is left", usual.ToString() + " points before, " + construction.looked.ToString() + " with them");
     construction.Look(bridge.registry);
     Check(construction.sites.Count() == 1 && Has(construction, first.id), "it is back when no other site is left and its time is over", Sites(construction));
-    construction.SetBackSite(first.id, false);
+    construction.SetBackSite(first.id, false, "smoke");
     construction.SetBackPoint(first.position);
     float second = place.until - StavkaHqConstruction.Now();
     Check(Math.Round(wait) == StavkaHqConstruction.SETBACK_SECONDS && Math.Round(second) == wait * 2, "it is out twice as long after the second failure", Math.Round(wait).ToString() + " s, then " + Math.Round(second).ToString() + " s");
     construction.Look(bridge.registry);
     construction.Look(bridge.registry);
     Check(construction.siteless && construction.sites.IsEmpty(), "with every site given up none is offered, and the log says why", construction.TurnedDown());
-    construction.SetBackSite(first.id, true);
+    construction.SetBackSite(first.id, true, "smoke");
     construction.NewRelay(-1);
     construction.lookAt = 0;
     construction.Look(bridge.registry);
@@ -571,6 +603,65 @@ class StavkaHqChoicesSmoke
     construction.lookAt = 0;
     StavkaHqConstruction.RegisterTruckSource(trucks);
     construction.Look(bridge.registry);
+  }
+
+  // Every site is refused by the truck source, which looks at the roads only.
+  void NoWayAnywhere(StavkaHqConstruction construction)
+  {
+    StavkaHqTruckSource trucks = StavkaHqConstruction.StavkaTruckSource();
+    ref map<string, bool> barred = construction.barred;
+    ref map<string, bool> noRoad = construction.noRoad;
+    construction.barred = new map<string, bool>();
+    construction.noRoad = new map<string, bool>();
+    StavkaHqChoicesTrucks refusing = new StavkaHqChoicesTrucks();
+    StavkaHqConstruction.RegisterTruckSource(refusing);
+    int looks;
+    while (refusing.doubted.IsEmpty() && looks < 300)
+    {
+      construction.Look(bridge.registry);
+      looks++;
+    }
+    bool none = construction.sites.IsEmpty();
+    for (int i = 0; i < 4; i++) construction.Look(bridge.registry);
+    Check(none && !construction.sites.IsEmpty(), "when the truck source finds no way to any site, they are offered all the same, so that a drive tells", refusing.doubted.Count().ToString() + " refused; " + Sites(construction));
+    construction.barred = barred;
+    construction.noRoad = noRoad;
+    StavkaHqConstruction.RegisterTruckSource(trucks);
+    construction.Look(bridge.registry);
+  }
+
+  // What each end of a delivery or a build says against its site.
+  void Verdicts(StavkaHqConstruction construction)
+  {
+    StavkaHqTruckSource trucks = StavkaHqConstruction.StavkaTruckSource();
+    StavkaHqChoicesTrucks ended = new StavkaHqChoicesTrucks();
+    StavkaHqConstruction.RegisterTruckSource(ended);
+    StavkaHqBuild build = new StavkaHqBuild();
+    string said = Said(construction, ended, build, "stuck", -1) + Said(construction, ended, build, "no_squad", 300) + Said(construction, ended, build, "lost", 300) + Said(construction, ended, build, "no_truck", -1);
+    Check(said == "0000", "a truck that never left, a crew that could not board, and a truck or a crew lost say nothing against the site", said);
+    said = Said(construction, ended, build, "stuck", 1092) + Said(construction, ended, build, "unreachable", 33);
+    Check(said == "11", "a truck stuck on its last leg, or with no way for the last metres, gives the site up only the second time", said);
+    said = Said(construction, ended, build, "unreachable", 84);
+    Check(said == "2", "a drive with no way that ends 84 m short gives the site up", said);
+    array<string> reasons = {"player_in_truck", "not_enough_supplies", "other_orders", "no_crew_at_truck", "obstructed", "slope"};
+    said = "";
+    foreach (string reason : reasons)
+    {
+      build.blocked = reason;
+      said += Said(construction, ended, build, "stalled_" + reason, -1);
+    }
+    Check(said == "000122", "240 s without a placement count against the site only when its own ground is in the way", said);
+    build.blocked = "";
+    build.payment = "paid";
+    said = Said(construction, ended, build, "lost", -1);
+    Check(said == "2", "a site where supplies were lost is given up", said);
+    StavkaHqConstruction.RegisterTruckSource(trucks);
+  }
+
+  static string Said(StavkaHqConstruction construction, StavkaHqChoicesTrucks ended, StavkaHqBuild build, string why, float left)
+  {
+    ended.left = left;
+    return construction.Verdict(build, why).ToString();
   }
 
   // The notes of a site's label: at first only whether a base there brings its

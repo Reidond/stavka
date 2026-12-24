@@ -64,6 +64,19 @@ class StavkaHqTruckSource
     return 1;
   }
 
+  // No other site is left: Way answers 2 for placePos from now on, whatever the
+  // roads around it say, so that a drive tells.
+  void Doubt(vector placePos)
+  {
+  }
+
+  // Metres from the truck to the site's HQ point when the delivery ended on its
+  // last leg, the drive there with the load aboard; -1 when it ended before.
+  float LastLeg(string faction, string taskId)
+  {
+    return -1;
+  }
+
   // Start delivering for the game's Establish task `taskId`.
   void Want(string faction, string taskId, vector sitePos, vector placePos, int supplies)
   {
@@ -104,8 +117,8 @@ class StavkaHqTruckSource
 }
 
 // A site, or a point with no way to it, given up after a failed build: how
-// often, and until when it is out at least. It is back only once no other site
-// is left (Lift).
+// often, and until when at least. It is back only once no other site is left
+// (Lift).
 class StavkaHqSetback
 {
   vector at;
@@ -327,6 +340,11 @@ class StavkaHqConstruction
   // How long a site is out after its first failed build. Twice as long after
   // the second, and so on.
   static const float SETBACK_SECONDS = 600;
+  // A drive that ends UNREACHABLE this near to the HQ point had a way there:
+  // the truck parks 20 m from it.
+  static const float NEAR_METRES = 50;
+  // What keeps an HQ from being placed or built that is the site's own.
+  static const string SITE_REFUSES = " water slope obstructed outside_establish_radius outside_provider_radius no_work_position ";
   static const float SITELESS_SECONDS = 10;
   // The first minutes of a match, by its own clock (Played), in which a side's
   // players may want its truck.
@@ -418,6 +436,7 @@ class StavkaHqConstruction
   string disabledWhy;
   ref array<ref StavkaHqSite> sites = {};
   ref array<ref StavkaHqBuild> builds = {};
+  // Sites the truck source says no truck can get to.
   ref map<string, bool> barred = new map<string, bool>();
   // Sites with no road near to tell if a truck can get there.
   ref map<string, bool> noRoad = new map<string, bool>();
@@ -425,7 +444,7 @@ class StavkaHqConstruction
   // back, by "<task id>><that point's callsign>", and those whose time is over.
   ref map<string, float> openingSince = new map<string, float>();
   ref map<string, bool> openingOver = new map<string, bool>();
-  // Sites a crew or a truck once failed to get to: barred the second time.
+  // Sites one failed build speaks against (Verdict): given up the second time.
   ref map<string, bool> faulted = new map<string, bool>();
   // Builds that failed, by the base they were to reach. The Commander reads
   // the count in the labels and chooses.
@@ -999,7 +1018,7 @@ class StavkaHqConstruction
   }
 
   // `paid`: supplies were spent there, so it is out for the match.
-  void SetBackSite(string siteId, bool paid)
+  void SetBackSite(string siteId, bool paid, string why)
   {
     StavkaHqSetback place = failedSites.Get(siteId);
     if (!place)
@@ -1009,6 +1028,37 @@ class StavkaHqConstruction
     }
     SetBack(place);
     if (paid) place.until = float.MAX;
+    string time = "for the match";
+    if (!paid) time = "for " + Math.Round((place.until - Now()) / 60).ToString() + " min and while there is another";
+    Print("[Stavka] build " + faction + ": " + SiteName(siteId) + " is given up " + time + ": " + why + ".", LogLevel.NORMAL);
+  }
+
+  string SiteName(string siteId)
+  {
+    StavkaHqSite site = known.Get(siteId);
+    if (!site) return "the site " + siteId;
+    return "the site at grid " + SCR_MapEntity.GetGridLabel(site.position) + " toward " + site.targetName + " (" + siteId + ")";
+  }
+
+  // What a failed build says against its site: 2 enough, 1 something, the
+  // second time enough, 0 nothing. Of a delivery only its last leg counts: a
+  // truck that never left, a crew that could not board, a truck or a crew lost
+  // or a player in the way would have failed at any site.
+  int Verdict(StavkaHqBuild build, string why)
+  {
+    if (build.payment == "paid") return 2;
+    if (why == "unreachable" || why == "stuck")
+    {
+      float left = -1;
+      if (s_Source) left = s_Source.LastLeg(faction, build.taskId);
+      if (why == "unreachable" && left > NEAR_METRES) return 2;
+      if (why == "unreachable" || left >= 0) return 1;
+      return 0;
+    }
+    if (!why.StartsWith("stalled_") && !why.StartsWith("no_progress_")) return 0;
+    if (SITE_REFUSES.Contains(" " + build.blocked + " ")) return 2;
+    if (build.blocked.IsEmpty() || build.blocked == "no_crew_at_truck") return 1;
+    return 0;
   }
 
   void SetBackPoint(vector at)
@@ -1036,7 +1086,8 @@ class StavkaHqConstruction
 
   // No other site is left: those whose time is over are back until a build
   // there fails again. Not before, so that the seat's options change no more
-  // often than they have to.
+  // often than they have to. When there are none, those the truck source said
+  // no to: nobody has driven there yet.
   bool Lift()
   {
     int lifted;
@@ -1052,8 +1103,17 @@ class StavkaHqConstruction
       site.off = false;
       lifted++;
     }
+    if (lifted == 0 && s_Source)
+    {
+      foreach (string refused, bool judged : barred)
+      {
+        s_Source.Doubt(known.Get(refused).position);
+        lifted++;
+      }
+      barred.Clear();
+    }
     if (lifted == 0) return false;
-    Print("[Stavka] build " + faction + ": no other site for a new base is left; " + lifted.ToString() + " place(s) given up earlier may be tried again.", LogLevel.NORMAL);
+    Print("[Stavka] build " + faction + ": no other site for a new base is left; " + lifted.ToString() + " site(s) or point(s) given up earlier are looked at again.", LogLevel.NORMAL);
     lookAt = 0;
     return true;
   }
@@ -1448,15 +1508,18 @@ class StavkaHqConstruction
     if (build.lapsed && why == "no_squad") { Cancel(build, "the delivery ended while the commander seat was not Stavka's"); return; }
     Print("[Stavka] build " + faction + ": task " + build.taskId + " unserviceable (" + why + ").", LogLevel.NORMAL);
     failedBuilds.Set(build.targetId, failedBuilds.Get(build.targetId) + 1);
-    // What stopped it at the site bars that site at once; a crew or a truck
-    // that failed on the way says nothing about it the first time.
-    bool ofSite = build.payment == "paid" || why == "unreachable" || why.StartsWith("stalled_") || why.StartsWith("no_progress_");
-    if (ofSite || faulted.Contains(build.siteId)) SetBackSite(build.siteId, build.payment == "paid");
-    else faulted.Set(build.siteId, true);
+    int verdict = Verdict(build, why);
+    if (verdict == 2 || (verdict == 1 && faulted.Contains(build.siteId))) SetBackSite(build.siteId, build.payment == "paid", why);
+    else if (verdict == 1)
+    {
+      faulted.Set(build.siteId, true);
+      Print("[Stavka] build " + faction + ": " + SiteName(build.siteId) + " stays, and is given up the next time: " + why + ".", LogLevel.NORMAL);
+    }
+    else Print("[Stavka] build " + faction + ": " + SiteName(build.siteId) + " stays: " + why + " says nothing against it.", LogLevel.NORMAL);
     backoffUntil = Now() + BACKOFF_SECONDS;
     if (why == "unreachable")
     {
-      SetBackPoint(build.placePos);
+      if (verdict == 2) SetBackPoint(build.placePos);
       backoffUntil = Now() + NO_WAY_BACKOFF_SECONDS;
     }
     if (build.placeAttempted) Close(build, "unserviceable", why);
@@ -1522,7 +1585,7 @@ class StavkaHqConstruction
     if (layout) value = Math.Round(layout.GetCurrentBuildValue()).ToString() + "/" + layout.GetToBuildValue().ToString();
     Print("[Stavka] build " + faction + ": " + build.taskId + " given up after " + build.crewsFailed.ToString() + " crews in a row gained nothing (last: " + why + "). Lost: " + Math.Round(build.paid).ToString() + " supplies and build value " + value + " in the HQ layout at grid " + SCR_MapEntity.GetGridLabel(build.placePos) + ", which stays for a player to finish.", LogLevel.WARNING);
     failedBuilds.Set(build.targetId, failedBuilds.Get(build.targetId) + 1);
-    SetBackSite(build.siteId, true);
+    SetBackSite(build.siteId, true, why);
     backoffUntil = Now() + BACKOFF_SECONDS;
     Close(build, "unserviceable", why);
   }
@@ -3343,7 +3406,7 @@ class StavkaHqConstruction
       if (!over && (build.composition || build.madeBase)) { Reopen(build); continue; }
       build.takeBack = false;
       // Somebody removed the paid layout: not at that site again.
-      if (build.payment == "paid") SetBackSite(build.siteId, true);
+      if (build.payment == "paid") SetBackSite(build.siteId, true, "somebody removed the paid layout");
       string left = "no HQ layout of Stavka's stands";
       if (over) left = "Stavka gave the build up";
       Print("[Stavka] build " + faction + ": " + build.taskId + " cancelled through the game: the seat is Stavka's and " + left + ".", LogLevel.NORMAL);
