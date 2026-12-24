@@ -90,7 +90,7 @@ export const stopEffects = (players: number | null): string =>
   `The server stops and stays stopped until it is started again. ${dropped(players)} and the running mission ends.`;
 
 const GOES_BACK =
-  "If the server crashes on the build, or the bridge does not connect where it was connected before, the host goes back to the build before, once, which can take some minutes more.";
+  "If the server does not stay up on the build, or the bridge does not connect where it was connected before, the host goes back to the build before, once, which can take some minutes more.";
 
 /** What an install does, for the question that is asked before one. */
 export const installEffects = (server: ServerStatus | null, waitSeconds: number): string =>

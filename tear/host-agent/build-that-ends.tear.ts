@@ -8,23 +8,10 @@
 // - a-build-that-ends-is-left: an install that waits goes back from such a
 //   build, once, to the one that ran before.
 // - an-owners-stop-is-no-fault: it keeps the build when it was the owner who
-//   stopped the server, and starts nothing again.
-import {
-  assert,
-  choice,
-  type Choice,
-  expect,
-  g,
-  generated,
-  host,
-  knownBug,
-  test,
-} from "@anomaly/tear/mbt";
+//   stopped the server, starts nothing again, and says that it was stopped.
+import { assert, choice, type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { Agent, BUILDS } from "./support/agent.ts";
-
-/** No issue could be filed: GitHub's sign-in was away on 2026-12-24. The fix follows on this branch. */
-const ISSUE = "not filed (branch host/install-falls-back)";
 
 /** Long enough for the owner to come in between; a healthy bridge connects at once. */
 const WAIT_SECONDS = 4;
@@ -135,6 +122,7 @@ export default test<Act, { last: { act: Act; before: Snap } | null }, { agent: t
         state,
         restarts: 1,
       });
+      assert(/was stopped while/.test(message), "an-owners-stop-is-no-fault", message);
       return;
     }
     if (act.game === "connects") {
@@ -148,9 +136,6 @@ export default test<Act, { last: { act: Act; before: Snap } | null }, { agent: t
     }
     // `missing`: its unit was started again before the install.
     const old = ["running", "missing"].includes(before.state) ? before.runs : null;
-    if (old !== null && seen.status === "installed") {
-      knownBug("a-build-that-ends-the-game-stays", { issue: ISSUE });
-    }
     expect(seen, "a-build-that-ends-is-left").toEqual(
       old === null
         ? { status: "installed", runs: act.build, state: "stopped", restarts: 1 }

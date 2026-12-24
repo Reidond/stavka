@@ -172,9 +172,9 @@ export type InstallAddonRequest = typeof InstallAddonRequest.Type;
  * `connected`: installed, restarted and the bridge connected. `installed`: the
  * server restarted on the build but the bridge did not connect: the marker did
  * not appear in time, or the bridge stopped (`server.bridge` says why) and the
- * wait ended at once. `failed`: the server crashed on the build, or its bridge
- * did not connect where the one before it was connected, and the host went back
- * to that build; `server` is the server after that.
+ * wait ended at once. `failed`: the server crashed or ended by itself on the
+ * build, or its bridge did not connect where the one before it was connected,
+ * and the host went back to that build; `server` is the server after that.
  */
 export const InstallAddonResult = Schema.Struct({
   build: Slug,

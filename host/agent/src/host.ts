@@ -180,6 +180,23 @@ export const addonSource = (info: ContainerInfo): AddonSource | null =>
 
 const isUp = (state: ServerState): boolean => state === "running" || state === "starting";
 
+/**
+ * How the server went down since the agent restarted it, without anybody
+ * stopping it: it crashed, whether or not Podman started it again (the agent's
+ * restart set that count to 0), or it ended with code 0, as the game does when
+ * the addon does not compile; Podman leaves that one alone. `null` while it
+ * runs, and for one that somebody stopped or whose container is gone, as after
+ * a stop of its unit.
+ */
+const wentDown = (found: Option.Option<ContainerInfo>): "crashed" | "ended" | null => {
+  if (Option.isNone(found)) return null;
+  const info = found.value;
+  if ((info.restarts ?? 0) > 0) return "crashed";
+  if (info.stoppedByUser === true) return null;
+  if (serverState(info) === "failed") return "crashed";
+  return info.state === "exited" || info.state === "stopped" ? "ended" : null;
+};
+
 const isLive = (run: CheckRun): boolean => run.status === "queued" || run.status === "running";
 
 const cut = (text: string, length: number): string => text.slice(0, length);
@@ -280,10 +297,11 @@ export const HostLive = Layer.effect(
           () => store.releaseLock(name),
         );
 
-    const status: HostShape["status"] = Effect.gen(function* () {
+    const statusOf = Effect.fnUntraced(function* (
+      found: Option.Option<ContainerInfo>,
+    ): Effect.fn.Return<ServerStatus, Infra> {
       const now = yield* Clock.currentTimeMillis;
       const recorded = yield* store.addonBuild;
-      const found = yield* podman.inspect(server);
       if (Option.isNone(found)) {
         return {
           state: "missing",
@@ -361,6 +379,7 @@ export const HostLive = Layer.effect(
         checked_at_ms: now,
       };
     });
+    const status: HostShape["status"] = Effect.flatMap(podman.inspect(server), statusOf);
 
     const requireServer = podman.inspect(server).pipe(
       Effect.flatMap((found) =>
@@ -481,20 +500,17 @@ export const HostLive = Layer.effect(
      */
     const follow = (deadline: number, crashEnds: boolean) =>
       Effect.gen(function* () {
-        // The restart before this set Podman's count to 0, so any other is from a crash since.
         const look = Effect.gen(function* () {
           const atMs = yield* Clock.currentTimeMillis;
           const found = yield* podman.inspect(server);
-          const current = yield* status;
-          const again = Option.isSome(found) && (found.value.restarts ?? 0) > 0;
-          return { atMs, current, crashed: again || current.state === "failed" };
+          return { atMs, current: yield* statusOf(found), down: wentDown(found) };
         });
         let seen = yield* look;
         while (
           seen.current.bridge?.state !== "connected" &&
           seen.current.bridge?.state !== "stopped" &&
           isUp(seen.current.state) &&
-          !(crashEnds && seen.crashed) &&
+          !(crashEnds && seen.down !== null) &&
           seen.atMs < deadline
         ) {
           yield* Effect.sleep(Duration.millis(settings.pollIntervalMs));
@@ -538,7 +554,7 @@ export const HostLive = Layer.effect(
           before?.connected === true
             ? Math.max(running.wait_seconds, settings.wayBackSeconds)
             : running.wait_seconds;
-        const { current, crashed } = yield* follow(up + patience * 1000, before !== null);
+        const { current, down } = yield* follow(up + patience * 1000, before !== null);
         const bridge = current.bridge?.state;
         const stops = bridgeStops(current).map(bridgeStopMessage);
         const stopped = stops.length === 0 ? null : stops.join(" ");
@@ -546,12 +562,14 @@ export const HostLive = Layer.effect(
         const fault =
           before === null
             ? null
-            : crashed
+            : down === "crashed"
               ? "The game server crashed on it."
-              : bridge !== "connected" && before.connected && isUp(current.state)
-                ? (stopped ??
-                  `Its bridge did not connect within ${patience} s, and the one of the build before it was connected.`)
-                : null;
+              : down === "ended"
+                ? "The game server ended by itself on it, as it does when the addon does not compile."
+                : bridge !== "connected" && before.connected && isUp(current.state)
+                  ? (stopped ??
+                    `Its bridge did not connect within ${patience} s, and the one of the build before it was connected.`)
+                  : null;
         const result: InstallAddonResult =
           before === null || fault === null
             ? {
@@ -564,7 +582,9 @@ export const HostLive = Layer.effect(
                     ? cut(stopped, 2000)
                     : isUp(current.state)
                       ? null
-                      : `The game server did not stay up after the restart: it is ${current.state}. Read the server log.`,
+                      : down === null
+                        ? "The game server was stopped while the host waited for the bridge, so nobody knows yet whether the build works."
+                        : `The game server did not stay up after the restart: it is ${current.state}. Read the server log.`,
               }
             : {
                 build: running.build,
