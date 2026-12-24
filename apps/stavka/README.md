@@ -199,13 +199,15 @@ The Sessions page shows it above the live sessions, every other page as a chip w
 wrong, and the CLI as `stavka alarm`.
 
 A session is watched while it has a grant that has not expired, unless the owner switched it to the
-rules. With no such session nothing is watched, and a stopped server is no trouble. A grant for one
+rules. With no such session nothing is watched, and a stopped server is no trouble. A crash is told
+all the same while a game is connected: the server that Podman started again begins a new mission,
+which ends a grant for one mission, so there is no session left to watch. A grant for one
 mission whose requests are used up is told until it is renewed or revoked, also after a switch to the
 rules: the Commander records that switch only for a grant that covers later missions.
 
 | Trouble     | When                                                                          |
 | ----------- | ----------------------------------------------------------------------------- |
-| `commander` | The Commander does not answer. The only one that needs no grant.              |
+| `commander` | The Commander does not answer. Needs no grant.                                |
 | `host`      | The host agent does not answer: the host, its network or the tunnel is down.  |
 | `server`    | The game server is not running.                                               |
 | `crash`     | The game server went down and Podman started it again in the last 15 minutes. |

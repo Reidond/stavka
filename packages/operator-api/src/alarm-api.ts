@@ -24,7 +24,8 @@ export type Trouble = typeof Trouble.Type;
 /**
  * Whether the evening goes as the owner granted it. A session is watched while
  * it has a grant that has not expired, unless the owner switched it to the
- * rules; with none, nothing is watched and nothing is wrong. The Worker's
+ * rules; with none, nothing is watched, and only a crash of the server of a
+ * connected game is told, because it ends a grant for one mission. The Worker's
  * schedule makes the same check, and a run that finds a trouble fails, which is
  * what an alert of the platform counts (`apps/stavka/README.md`, "The alarm").
  */

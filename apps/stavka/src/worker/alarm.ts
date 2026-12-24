@@ -142,7 +142,17 @@ const hostTroubles = Effect.gen(function* () {
   ),
 );
 
-/** The host is asked only while a session is watched: without one, a stopped server is no trouble. */
+/**
+ * A new game process has a new mission epoch, which ends a grant for one
+ * mission: once it has connected, no session is watched. Of the host only the
+ * crash is then news, not that it does not answer.
+ */
+const crashTroubles = Effect.gen(function* () {
+  const host = yield* HostAgent;
+  return restartTroubles(yield* host.call((agent) => agent.server.status()));
+}).pipe(Effect.catch(() => Effect.succeed([])));
+
+/** The host is asked only while a session is watched or a game is connected: without one, a stopped server is no trouble. */
 export const checkAlarm = Effect.gen(function* () {
   const commander = yield* Commander;
   const checked_at_ms = yield* Clock.currentTimeMillis;
@@ -158,6 +168,7 @@ export const checkAlarm = Effect.gen(function* () {
     troubles.push(...found);
   }
   if (watched.length > 0) troubles.unshift(...(yield* hostTroubles));
+  else if (sessions.some(({ connected }) => connected)) troubles.push(...(yield* crashTroubles));
   return { checked_at_ms, watched, troubles } satisfies Alarm;
 }).pipe(
   Effect.catch((error) =>
