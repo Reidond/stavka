@@ -87,12 +87,14 @@ export const checkGroup = (context: PlannerContext, groupId: string): Rejection 
 
 /**
  * Every check of `PRODUCT.md` section 5.3 for one order. `spawnsBefore` is the
- * number of spawns accepted earlier in the same batch.
+ * number of spawns accepted earlier in the same batch, `leaving` the number of
+ * squads sent away earlier in it: the game carries the orders out in turn.
  */
 export const checkOrder = (
   context: PlannerContext,
   body: CommandBody,
   spawnsBefore = 0,
+  leaving = 0,
 ): Rejection | null => {
   if (!isCommand({ ...body, command_id: "check" })) return "invalid_command";
 
@@ -133,7 +135,9 @@ export const checkOrder = (
       if (resources === null) return "no_resources_reported";
       const pending = context.pendingSpawns + spawnsBefore;
       if (resources.reinforcement_cooldown_seconds > 0) return "reinforcement_cooldown";
-      if (context.world.groups.length + pending >= resources.max_active_units) return "group_cap";
+      if (context.world.groups.length - leaving + pending >= resources.max_active_units) {
+        return "group_cap";
+      }
       if (resources.manpower - SPAWN_COST * (pending + 1) < context.reserveManpower) {
         return "manpower_reserve";
       }
@@ -238,6 +242,7 @@ export const planOrders = (
 ): ReadonlyArray<PlannedOrder> => {
   const seenGroups = new Set<string>();
   let spawns = 0;
+  let leaving = 0;
   let accepted = 0;
   return drafts.map((draft) => {
     const reject = (rejection: Rejection): PlannedOrder => ({ draft, rejection });
@@ -245,7 +250,7 @@ export const planOrders = (
     const groupId = groupIdOf(draft.body);
     if (groupId !== null && seenGroups.has(groupId)) return reject("duplicate_group_order");
     const rejection =
-      checkOrder(context, draft.body, spawns) ??
+      checkOrder(context, draft.body, spawns, leaving) ??
       checkAttack(context, draft.body, draft.objective_id);
     if (rejection !== null) return reject(rejection);
     if (groupId !== null) {
@@ -255,6 +260,7 @@ export const planOrders = (
       if (keeps !== null) return { draft, rejection: "already_ordered", keeps };
     }
     if (draft.body.type === "spawn_group") spawns += 1;
+    if (draft.body.type === "despawn_group") leaving += 1;
     accepted += 1;
     return { draft, rejection: null };
   });

@@ -16,12 +16,14 @@ import {
 import { distance, nearest, round, wirePosition } from "../session/world";
 import {
   CAPTURE_RADIUS_METERS,
+  type CurrentOrder,
   currentOrders,
   heldObjectives,
   positionOf,
   shownStatus,
 } from "./orders";
 import { SPAWN_COST, SPAWN_TEMPLATES } from "./planner";
+import { squadToReplace } from "./replacement";
 import { DEFEND_RADIUS_METERS } from "./rules";
 import { CASUALTY_WINDOW_MS } from "./sergeant";
 import { coolingDown } from "./setbacks";
@@ -209,14 +211,27 @@ export interface SituationInput {
   readonly nowMs: number;
 }
 
+/** Why the game refused a reinforcement or the squad that was to make room for it. */
+const REFUSALS: Readonly<Record<string, string>> = {
+  ai_limit: "ai_limit: the game has no room for 6 more soldiers yet",
+  cannot_despawn_now: "cannot_despawn_now: a player would see it go",
+};
+
 /** What became of an order, in words that do not call a replaced one a failure. */
 const describeOutcome = (command: CommandRecord): string =>
   command.reason === "superseded"
     ? "replaced by a newer order"
-    : `${command.status}${command.reason === null ? "" : ` (${command.reason})`}`;
+    : `${command.status}${command.reason === null ? "" : ` (${REFUSALS[command.reason] ?? command.reason})`}`;
 
-/** How many spawns the planner would accept now at a held objective, `onTheWay` counted. */
-const reinforcementsLeft = (input: SituationInput, onTheWay: number): number => {
+/**
+ * How many spawns are accepted now at a held objective, `onTheWay` counted:
+ * with the cap reached one, when a spent squad can go for it (`withRoom`).
+ */
+const reinforcementsLeft = (
+  input: SituationInput,
+  current: Readonly<Record<string, CurrentOrder>>,
+  onTheWay: number,
+): number => {
   const { resources, groups, objectives } = input.world;
   if (
     resources === null ||
@@ -225,11 +240,12 @@ const reinforcementsLeft = (input: SituationInput, onTheWay: number): number => 
   ) {
     return 0;
   }
+  const room = onTheWay === 0 && squadToReplace({ ...input, current }) !== undefined ? 1 : 0;
   return Math.max(
     0,
     Math.min(
       Math.floor((resources.manpower - input.reserveManpower) / SPAWN_COST),
-      resources.max_active_units - groups.length,
+      resources.max_active_units - groups.length + room,
     ) - onTheWay,
   );
 };
@@ -300,7 +316,7 @@ export const buildSituation = (input: SituationInput) => {
             manpower: world.resources.manpower,
             spawn_cost: SPAWN_COST,
             reserve: input.reserveManpower,
-            reinforcements_left: reinforcementsLeft(input, reinforcements),
+            reinforcements_left: reinforcementsLeft(input, current, reinforcements),
             squads_on_the_way: reinforcements,
             groups: world.groups.length,
             group_cap: world.resources.max_active_units,
