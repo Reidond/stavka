@@ -337,10 +337,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       "seat-held-while-deciding",
       `a tick sent while the grant's model call was open was answered in ${tick.commander_status.mode}`,
     );
-    // An hq epoch asks only how the game and its tasks ended, never for a squad report.
+    // An hq epoch asks how the game and its tasks ended and for what the seat is told, never for a squad report.
     const config = (got.body as { config_updates?: unknown }).config_updates;
     assert(
-      JSON.stringify(config) === JSON.stringify({ report_outcome: true, report_ended_tasks: true }),
+      JSON.stringify(config) ===
+        JSON.stringify({ report_outcome: true, report_ended_tasks: true, report_hq_facts: true }),
       "hq-asks-no-squad-reports",
       `an hq reply asked for ${JSON.stringify(config)}`,
     );

@@ -19,6 +19,9 @@
 //   that it sends no ticks, however wrong the clock of the owner's computer is.
 // - unknown-is-not-zero: the game reports no count of the other side's
 //   players, and the page does not say there are none.
+// - the-win-count-is-shown: the page of a native seat says how many of the
+//   control points a win needs the side holds, as the game reported it
+//   (`packages/protocol/README.md`, "What the seat is told").
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { ownerTabHost, type Seat, type Snap } from "../support/owner-tab.ts";
@@ -43,6 +46,7 @@ const OPEN = ["A grant reaches the seat at any time", "A new grant takes it back
 const RULES = "The rule commander has the session.";
 const CONTROL = "Stavka can create HQ tasks";
 const SILENT = "The game sends no ticks";
+const COUNT = "3 of the 5 control points a win needs are held (7 on the map)";
 
 interface State {
   seat: Seat;
@@ -98,6 +102,7 @@ export default test<Act, State, { page: typeof page }>({
       w.state.seat = action.seat;
       w.state.silent = false;
       tab.send({ as: "mission", seat: action.seat });
+      if (action.seat === "native") tab.send({ as: "shows", text: COUNT });
     } else if (action.op === "grant") {
       w.state.granted = true;
       tab.send({ as: "model", refuses: action.model === "refuses" });
@@ -145,6 +150,11 @@ export default test<Act, State, { page: typeof page }>({
       !(w.state.ticked && text.includes(SILENT)),
       "ticks-are-not-silence",
       `the game has just ticked, and the page says: ${SILENT}`,
+    );
+    assert(
+      w.state.seat !== "native" || text.includes(COUNT),
+      "the-win-count-is-shown",
+      `the game reported 3 of 5 held, and the page does not say so: ${text}`,
     );
     assert(
       !(w.state.players && text.includes("friendly, 0 enemy")),

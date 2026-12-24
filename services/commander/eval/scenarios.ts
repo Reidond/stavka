@@ -1401,6 +1401,97 @@ const hqEveronCaptureOpens: Scenario = {
   ],
 };
 
+// The same trial at 11:41, as an addon that was asked (`report_hq_facts`) says
+// it: which bases count for the win, how far each base on the USSR map passes
+// the radio on (the game's ranges on 1.9.0.42: a control point 2000 m, a base
+// the faction built 1000 m, the main base 1000 m, a harbour none), the win
+// rule, the seat's squads and its supplies. A built base carries the name of
+// its map square. The supplies are stand-ins: the log does not hold them. The
+// map's other four control points are left out: the log has no place for them.
+const told = (base: ReturnType<typeof objective>, controlPoint: boolean, range?: number) => ({
+  ...base,
+  control_point: controlPoint,
+  ...(range === undefined ? {} : { radio_range_meters: range }),
+});
+const everonTold = () => [
+  told(EVERON.hq, false, 1000),
+  told(EVERON.wharf, false, 1),
+  told({ ...EVERON.first, name: "Built base at grid 28 49" }, false, 1000),
+  told({ ...EVERON.second, name: "Built base at grid 36 52" }, false, 1000),
+  told(objective(CALVARY_HILL, "Calvary Hill", [3513, 182, 5814], "enemy"), true, 2000),
+  // Out of radio reach: the map shows neither the owner nor the radio.
+  told(objective(MONTIGNAC, "Montignac", [4826, 167, 7079], "neutral"), true),
+  told(objective(SPANIARDS_BAY, "Spaniards Bay Pier", [3376, 1, 7211], "neutral"), false),
+  told(objective(TRANSFORMER_STATION, "Transformer Station", [5610, 91, 5900], "neutral"), true),
+];
+const seatTold = (revision: number, options: HqState["options"]): HqState => ({
+  ...seat(revision, options, [seizeCalvaryHill(1)]),
+  victory: { needed: 5, total: 7, hold_seconds: 900, held: 0 },
+  squads: { total: 1, free: 0 },
+  supplies: { available: 730, kept: 670, squad_price: 300 },
+});
+
+const hqEveronToldFacts: Scenario = {
+  name: "hq-everon-told-facts",
+  description:
+    "The native seat on Everon at 11:41 of the live trial of 23 December 2026, where the model built toward Montignac while its squad moved on Calvary Hill, now with what an addon that was asked says: the control points and their reach, the win rule and the count, the seat's squads and supplies, and that the running capture of Calvary Hill opens Montignac by its own radio. The same two sites are offered. A situation for comparing instructions: does the model still build toward a control point that its live task opens, with no squad free and too few supplies for another.",
+  startMs: START,
+  script: sequence({
+    general: [
+      decided({
+        intent:
+          "Take Calvary Hill first: its radio reaches Montignac, so that control point opens with no build.",
+        reason:
+          "The live seize task on Calvary Hill opens Montignac. No squad is free and the supplies beyond what the bases keep do not pay for one, so a new task would only wait.",
+      }),
+    ],
+  }),
+  steps: [
+    {
+      do: "connect",
+      body: connectBody({
+        map_name: "Everon",
+        hq_mode: true,
+        hq_squads: true,
+        hq_construction: true,
+      }),
+    },
+    {
+      do: "tick",
+      body: everonTick(
+        fullTick({ tickId: 1, elapsed: 1196, objectives: everonTold() }),
+        seatTold(15, []),
+      ),
+    },
+    {
+      do: "grant",
+      request: grantRequest(START, {
+        request_budget: 10,
+        hq_squads: true,
+        hq_construction: true,
+      }),
+    },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: everonTick(
+        deltaTick({ tickId: 2, sinceTick: 1, elapsed: 1207, objectives: everonTold() }),
+        seatTold(16, sites),
+      ),
+    },
+    { do: "advance", ms: 2_500 },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: everonTick(
+        deltaTick({ tickId: 3, sinceTick: 2, elapsed: 1212, objectives: everonTold() }),
+        seatTold(16, sites),
+      ),
+    },
+  ],
+};
+
 const townOnly = () => [
   objective("obj-hq", "HQ", HQ, "friendly"),
   objective("obj-town", "Town", TOWN, "enemy"),
@@ -1530,6 +1621,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
   hqSeatToVictory,
   hqRefusedThenOther,
   hqEveronCaptureOpens,
+  hqEveronToldFacts,
   ruleGathers,
   ruleSquadStuck,
 ];
