@@ -11,7 +11,7 @@ export const alarmView = (alarm: Alarm) => {
         ? "Something is wrong"
         : watched.length === 0
           ? "No session is watched"
-          : `Nothing is wrong with the ${sessions} you granted`,
+          : `Nothing is wrong with the ${sessions} the alarm watches`,
     note:
       watched.length === 0 && troubles.length === 0
         ? "The alarm watches a session while it has a grant that has not expired."

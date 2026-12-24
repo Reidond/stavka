@@ -72,6 +72,8 @@ working directory, terminal and exit code.
 - While the deployment is down Cloudflare answers in its place, with 502 to 504 or 520 to 530. The CLI
   then says that the deployment does not answer, in the words of the pages, and what to do
   (`DEPLOYMENT_DOWN`, exit 1). Another status the contract does not have is `UNEXPECTED_STATUS`.
+- When the connection breaks before the answer (`REQUEST_FAILED`), a change may have been made all the
+  same. The failure says so and names the command that shows it.
 - With `--json` stderr is JSON too, one document per line: `{ "note" }` for a hint, and for a failure
   a last line `{ "error": { "code", "message", "kind", "hint"?, "detail"? } }`. `detail` holds the
   probes of a rejected save.

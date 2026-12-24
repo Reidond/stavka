@@ -2,7 +2,7 @@ import { unreachableAdvice } from "@stavka/app/view/host";
 import { DEPLOYMENT_DOWN, OUTAGE_NEXT, outageText } from "@stavka/app/view/outage";
 import { operatorErrorStatus } from "@stavka/operator-api";
 import { Data, Runtime, Schema } from "effect";
-import { HttpClientError } from "effect/http";
+import { HttpClientError, type HttpClientRequest } from "effect/http";
 
 /**
  * How a command ended when it did not succeed.
@@ -77,6 +77,24 @@ const NEXT_STEP: Readonly<Record<string, string>> = {
   ...unreachableAdvice,
 };
 
+/** The command that shows whether a write was done, by the path it was sent to; the first that fits. */
+const SHOWN_BY: ReadonlyArray<readonly [path: RegExp, command: string]> = [
+  [/\/debrief\/rewrite$/, "stavka session debrief <session> <faction>"],
+  [/\/(grant|mode|end)$/, "stavka session show <session> <faction>"],
+  [/\/sessions\//, "stavka sessions list"],
+  [/\/host\/server\/addon/, "stavka host install-status"],
+  [/\/host\/checks$/, "stavka host checks"],
+  [/\/host\//, "stavka host status"],
+  [/\/models\//, "stavka models tiers"],
+];
+
+/** What to do about a request that got no answer. Anything but a read may have been carried out all the same. */
+const unansweredHint = ({ method, url }: HttpClientRequest.HttpClientRequest): string => {
+  if (method === "GET") return NETWORK_HINT;
+  const command = SHOWN_BY.find(([path]) => path.test(url))?.[1];
+  return `What you asked may still have been done: look before you repeat it${command === undefined ? "" : `, with \`${command}\``}. ${NETWORK_HINT}`;
+};
+
 /**
  * Whether the same read may succeed a moment later: the network, Cloudflare or
  * a service behind the app did not answer it. A reply outside the contract
@@ -115,7 +133,7 @@ export const fromCallError =
           "failure",
           "REQUEST_FAILED",
           `The request to ${origin} did not complete.`,
-          NETWORK_HINT,
+          unansweredHint(error.request),
         );
       }
       // Access answers before the app does: a redirect to its login page, or

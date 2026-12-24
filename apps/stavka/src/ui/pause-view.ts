@@ -1,9 +1,15 @@
-import type { ModelPause } from "@stavka/commander-api";
+import type { ModelPause, SessionSummary } from "@stavka/commander-api";
 
 /** The Commander's reason for a tier whose daily spend cap is reached. */
 export const SPEND_CAP_REASON = "limited (spend_cap)";
 /** The Commander's reason for a key the provider rejects. */
 export const KEY_REJECTED_REASON = "unauthenticated";
+
+/** Who plays a session whose grant ran out, and what brings the model back: the war room's notice and the alarm. */
+export const withoutGrantText = ({ hq_mode }: Pick<SessionSummary, "hq_mode">): string =>
+  hq_mode === true
+    ? "The game's AI commander has the seat. Renew the grant and Stavka takes it back within a minute."
+    : "The rule commander has the session. Renew the grant and the model commands again.";
 
 /**
  * Why a tier is not asked, in the owner's words: the war room's notices, the
