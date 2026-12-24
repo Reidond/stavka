@@ -86,10 +86,12 @@ class StavkaHqMoveFailedWatch
     if (moveResult != EMoveError.STUCK && moveResult != EMoveError.UNREACHABLE) return;
     if (!truck || vehicleUsed != truck || !isWaypointRelated) return;
     if (delivery.stage != "to_site" && delivery.stage != "to_load") return;
-    if (!delivery.group || !delivery.current || delivery.group.GetCurrentWaypoint() != delivery.current) return;
-    if (vector.DistanceXZ(moveLocation, delivery.issuedPoint) > 1) return;
     float now = StavkaHqSquads.Now();
     if (delivery.issuedAt < 0 || now <= delivery.issuedAt) return;
+    // Of a back-off's own move too.
+    if (moveResult == EMoveError.STUCK) delivery.putOut = delivery.orders;
+    if (!delivery.group || !delivery.current || delivery.group.GetCurrentWaypoint() != delivery.current) return;
+    if (vector.DistanceXZ(moveLocation, delivery.issuedPoint) > 1) return;
     if (moveResult == EMoveError.UNREACHABLE)
     {
       delivery.unreachableOrder = delivery.orders;
@@ -196,6 +198,9 @@ class StavkaHqDelivery
   // drive since, no pause) are a recovery after it.
   int stuckOrder = -1;
   float stuckAt = -1;
+  // The drive order on which the game gave up on this truck and ordered the
+  // crew out (-1: none). Once they are in again it is backed off first.
+  int putOut = -1;
   // The drive order the game reported UNREACHABLE for this truck (-1: none).
   int unreachableOrder = -1;
   // Is the crewed truck getting anywhere at all on its way.
@@ -1557,8 +1562,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return false;
   }
 
-  // The same door, but it is the driver who stands outside: two of the squad
-  // sit in the cab beside the empty wheel, and every try gives the wheel to the
+  // The same door, but it is the driver who stands outside: others sit
+  // in the cab beside the empty wheel, and every try gives the wheel to the
   // one who cannot get in. So one of them moves over, by the call with which the
   // game's own AI changes seats (SCR_AIChangeCompartment), and the get-in order
   // completes on the leader, as above.
@@ -2242,7 +2247,6 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     delivery.issuedPoint = point;
     Issued(delivery);
-    delivery.jam.Restart();
     delivery.repeated = false;
     AIWaypoint waypoint = SpawnWaypoint(MOVE_WAYPOINT, point);
     if (!waypoint)
@@ -2270,6 +2274,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.issuedAt = StavkaHqSquads.Now();
     delivery.issuedFrom = delivery.truck.GetOrigin();
     delivery.departed = false;
+    delivery.jam.Restart(delivery.issuedFrom, delivery.issuedAt);
   }
 
   // The truck has not moved since its drive order and still has time to.
@@ -2631,21 +2636,28 @@ class StavkaHqLogistics : StavkaHqTruckSource
       if (delivery.gateWaited < GATE_SECONDS)
       {
         delivery.gateWaited += TICK_SECONDS;
-        delivery.jam.Restart();
+        delivery.jam.Restart(delivery.truck.GetOrigin(), now);
         delivery.noDriver = 0;
         if (delivery.windowAt >= 0) delivery.windowAt += TICK_SECONDS;
         return;
       }
     }
     // No squad member at the wheel: not a navigation problem. One new
-    // boarding after NO_DRIVER_SECONDS, then stuck.
+    // boarding after NO_DRIVER_SECONDS, then stuck. But a crew the game put out
+    // of a jammed truck boards as often as that one has tries left to back off,
+    // and not at all once it has none.
     if (!driver)
     {
       delivery.noDriver += TICK_SECONDS;
       delivery.why = "no_driver";
       if (delivery.noDriver < NO_DRIVER_SECONDS) return;
       delivery.noDriver = 0;
-      if (++delivery.reboards > 1)
+      if (delivery.putOut == delivery.orders && delivery.jam.Spent(delivery.truck.GetOrigin(), now))
+      {
+        Jammed(delivery, distance);
+        return;
+      }
+      if (delivery.putOut != delivery.orders && ++delivery.reboards > 1)
       {
         string gone = string.Format("no squad driver with the leader stayed in the truck, %1 m from the goal", Math.Round(distance));
         Halt(delivery, gone);
@@ -2671,16 +2683,20 @@ class StavkaHqLogistics : StavkaHqTruckSource
       Again(delivery, "the game ended the drive order " + Math.Round(distance).ToString() + " m from the goal");
       return;
     }
-    // Jammed on the way.
-    if (distance > NEAR_SITE && !Starting(delivery, now))
+    // Jammed on the way, or near the goal too once the game gave up on the
+    // truck (STUCK). The crew is getting out then: the back-off waits for the
+    // drive after the new boarding.
+    bool stuck = delivery.putOut >= 0 && delivery.putOut != delivery.orders;
+    if (stuck || (delivery.putOut < 0 && distance > NEAR_SITE && !Starting(delivery, now)))
     {
-      if (!delivery.departed && !delivery.repeated)
+      if (!stuck && !delivery.departed && !delivery.repeated)
       {
         delivery.repeated = true;
         Again(delivery, "the truck has not moved in " + START_SECONDS.ToString() + " s");
         return;
       }
-      int jammed = delivery.jam.Observe(delivery.truck.GetOrigin(), now);
+      delivery.putOut = -1;
+      int jammed = delivery.jam.Observe(delivery.truck.GetOrigin(), now, stuck);
       if (jammed == 1)
       {
         BackOff(delivery, distance);
@@ -2688,9 +2704,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       }
       if (jammed == 2)
       {
-        string held = string.Format("navigation: the truck is jammed at %1 and did not get free in %2 tries, %3 m from the goal", delivery.truck.GetOrigin(), StavkaHqTruckJam.TRIES, Math.Round(distance));
-        Halt(delivery, held);
-        Unavailable(delivery, "stuck", held);
+        Jammed(delivery, distance);
         return;
       }
     }
@@ -2764,6 +2778,13 @@ class StavkaHqLogistics : StavkaHqTruckSource
     DriveTo(delivery, delivery.stage, delivery.target, delivery.targetRadius);
   }
 
+  protected void Jammed(StavkaHqDelivery delivery, float distance)
+  {
+    string held = string.Format("navigation: the truck is jammed at %1 and did not get free in %2 tries and %3 s, %4 m from the goal", delivery.truck.GetOrigin(), delivery.jam.tries, Math.Round(StavkaHqSquads.Now() - delivery.jam.firstAt), Math.Round(distance));
+    Halt(delivery, held);
+    Unavailable(delivery, "stuck", held);
+  }
+
   // The game stops a truck at a closed gate on its way, sends a soldier to open
   // it, waits until he is back in his seat and drives on
   // (HandleFailedNavlinkDoor.bt). A new order in that time calls it all off and
@@ -2825,7 +2846,6 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     Issued(delivery);
-    delivery.jam.Restart();
     delivery.repeated = true;
     if (via)
     {

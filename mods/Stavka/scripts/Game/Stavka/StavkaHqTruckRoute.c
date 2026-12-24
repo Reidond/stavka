@@ -411,6 +411,9 @@ class StavkaHqTruckJam
   // The least time a back-off gets to show.
   static const float TRY_SECONDS = 12;
   static const int TRIES = 6;
+  // And the longest it keeps its squad and its site at one place: a crew the
+  // game puts out each time may need minutes to board again.
+  static const float HELD_SECONDS = 600;
   // This far from where it first jammed, the truck is free again.
   static const float FREE_METRES = 60;
   // Within the driver's own limit for reversing (seen: it backs up to a point
@@ -428,18 +431,23 @@ class StavkaHqTruckJam
   float stillAt = -1;
   float triedAt = -1;
   vector first;
+  float firstAt;
   int tries;
 
-  // A new drive order: the clock starts again, the tries stay spent.
-  void Restart()
+  // A new drive order: the clock starts again, the tries stay spent. It runs
+  // from the order on: a truck that never moves off is jammed as soon as its
+  // time to start is over (Starting). The game's STUCK often comes in the 8 s
+  // after that.
+  void Restart(vector position, float now)
   {
     anchorAt = -1;
-    stillAt = -1;
+    still = position;
+    stillAt = now;
   }
 
   // Once a second on a crewed drive: 0 fine, 1 jammed, 2 jammed again with
-  // every try spent.
-  int Observe(vector position, float now)
+  // every try or its time spent. stuck: the game gave up on it here, so it is jammed.
+  int Observe(vector position, float now, bool stuck)
   {
     if (tries > 0 && vector.DistanceXZ(position, first) > FREE_METRES) tries = 0;
     if (stillAt < 0 || vector.DistanceXZ(position, still) > STILL_METRES)
@@ -452,14 +460,25 @@ class StavkaHqTruckJam
       anchor = position;
       anchorAt = now;
     }
-    if (now - anchorAt < SECONDS && now - stillAt < STILL_SECONDS) return 0;
+    if (!stuck && now - anchorAt < SECONDS && now - stillAt < STILL_SECONDS) return 0;
     if (tries > 0 && now - triedAt < TRY_SECONDS) return 0;
-    Restart();
+    Restart(position, now);
     triedAt = now;
-    if (tries >= TRIES) return 2;
-    if (tries == 0) first = position;
+    if (Spent(position, now)) return 2;
+    if (tries == 0)
+    {
+      first = position;
+      firstAt = now;
+    }
     tries++;
     return 1;
+  }
+
+  // Jammed there once more, it is given up.
+  bool Spent(vector position, float now)
+  {
+    if (tries == 0 || vector.DistanceXZ(position, first) > FREE_METRES) return false;
+    return tries >= TRIES || now - firstAt >= HELD_SECONDS;
   }
 
   // The point to back off to: straight behind, or up to 30 degrees to either
