@@ -42,15 +42,17 @@ export const TEAR_RUNS = "10";
 const GIB = 1024 ** 3;
 
 /**
- * How many models run at once. A model mostly waits for its Workers to go
- * quiet, so two per CPU still leave it time, against Tear's own default of one.
- * With its stack of Workers nine of ten take under 0.7 GB, and the largest 1.3
- * (measured on 2026-12-23). `available` is what other work on the machine
- * leaves, such as a game server; 1 GB of it stays free. The limit of 16 is for
- * a large workstation, which does other work as well.
+ * How many models run at once. A model waits for its Workers and its processes
+ * about as long as it computes, so five on two CPUs keep them busy, against
+ * Tear's own default of one per CPU. Nine at once need 0.55 GB each with their
+ * stacks of Workers (measured on 2026-12-23). `available` is what other work on
+ * the machine leaves, such as a game server; 1 GB of it stays free. The limit
+ * of 16 is for a large workstation, which does other work as well.
  */
 const tearJobs = (cpus: number, available: number): string =>
-  String(Math.max(1, Math.min(16, 2 * cpus, Math.floor((available / GIB - 1) / 0.7))));
+  String(
+    Math.max(1, Math.min(16, Math.floor(2.5 * cpus), Math.floor((available / GIB - 1) / 0.65))),
+  );
 
 /**
  * How long Tear lets one step take before it calls the host hung. Its default
@@ -63,8 +65,7 @@ const TEAR_STEP_LIMIT_MS = "30000";
  * The Tear models in `tear/`, against the Workers as they are built: the three
  * Workers are bundled with esbuild exactly as the production task bundles them
  * (no Cloudflare tool runs), the host agent the way its image bundles it, then
- * every `*.tear.ts` runs, or only `files` when it names some. The app's client
- * assets come from `build`.
+ * `files` run, started in that order. The app's client assets come from `build`.
  */
 const tearModels = (files: ReadonlyArray<string>): ReadonlyArray<TaskCommand> => [
   pnpm("Worker bundles", "--filter", "@stavka/tasks", "run", "bundle-workers"),
@@ -90,20 +91,66 @@ const tearModels = (files: ReadonlyArray<string>): ReadonlyArray<TaskCommand> =>
 ];
 
 /** `pnpm test:tear`: builds what the models run against, then runs them. */
-export const tearTask: ReadonlyArray<TaskCommand> = [
+export const tearTask = (files: ReadonlyArray<string>): ReadonlyArray<TaskCommand> => [
   pnpm("build", "--recursive", "--if-present", "run", "build"),
-  ...tearModels([]),
+  ...tearModels(files),
 ];
 
 /**
- * The model files of one part of `total`, counted from 0: every `total`-th
- * one, so the parts together are all files whatever is added.
+ * The seconds of the models that take much longer than the rest, measured on
+ * Boat on 2026-12-24. They say which runner takes a model and when, never
+ * whether it runs: an old or a missing number only makes a run longer.
+ */
+const LONG_MODELS: Readonly<Record<string, number>> = {
+  "commander/keeps-playing": 260,
+  "app/install-goes-back": 170,
+  "app/stop-all-ai": 170,
+  "app/live-updates": 160,
+  "app/bridge-sides": 160,
+  "cli/follow-decisions": 130,
+  "app/long-lists": 120,
+  "app/script-errors": 110,
+  "tasks/replay-notices": 110,
+  "app/owner-forms": 110,
+  "commander/sergeants-after-stop": 110,
+  "player/player": 110,
+  "tasks/deploy-settings": 110,
+  "tasks/help": 90,
+  "app/page-facts": 90,
+  "app/lost-answers": 90,
+  "tasks/pack": 90,
+  "commander/sergeants": 90,
+  "app/seat-told": 80,
+  "cli/asks-first": 80,
+  "app/matches-shown": 80,
+  "app/refusal-told": 80,
+  "tasks/deploy": 80,
+};
+const USUAL_SECONDS = 35;
+
+const seconds = (file: string): number =>
+  LONG_MODELS[file.replace(/\.tear\.ts$/, "")] ?? USUAL_SECONDS;
+
+/**
+ * The model files of one part of `total`, counted from 0, the longest first,
+ * so that none of them is left to run alone at the end. Each file goes to the
+ * part with the least to do so far: the parts together are all files whatever
+ * is added.
  */
 export const tearPart = (
   files: ReadonlyArray<string>,
   index: number,
   total: number,
-): ReadonlyArray<string> => files.filter((_file, position) => position % total === index);
+): ReadonlyArray<string> => {
+  if (!(total >= 1)) return [];
+  const parts = Array.from({ length: total }, () => ({ load: 0, files: [] as Array<string> }));
+  for (const file of [...files].sort((a, b) => seconds(b) - seconds(a))) {
+    const least = parts.reduce((least, part) => (part.load < least.load ? part : least));
+    least.load += seconds(file);
+    least.files.push(file);
+  }
+  return parts[index]?.files ?? [];
+};
 
 /**
  * `pnpm verify`: lint, format check, Tailwind diagnostics, typecheck, operator

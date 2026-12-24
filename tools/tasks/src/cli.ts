@@ -2,8 +2,9 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Config, Console, Data, Effect, FileSystem, Option } from "effect";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Config, Console, Data, Effect, FileSystem } from "effect";
 
 import { bundleWorkers, deployProduction } from "./deploy";
 import { asksForHelp, isTask, misfit, overview, taskHelp } from "./help";
@@ -33,13 +34,12 @@ const repositoryRoot = resolve(packageRoot, "../..");
 const runAll = (commands: ReadonlyArray<TaskCommand>) => runSequentially(repositoryRoot, commands);
 
 /**
- * `TEAR_PART=<index>/<total>`, set by CI: the model files this runner takes.
- * Without it there is no list and Tear finds every model itself.
+ * The model files to run: every one, or those of this runner when CI sets
+ * `TEAR_PART=<index>/<total>`.
  */
 const modelFiles = Effect.gen(function* () {
-  const part = yield* Config.option(Config.String("TEAR_PART"));
-  if (Option.isNone(part)) return [];
-  const [index = NaN, total = NaN] = part.value.split("/").map(Number);
+  const part = yield* Config.String("TEAR_PART").pipe(Config.withDefault("0/1"));
+  const [index = NaN, total = NaN] = part.split("/").map(Number);
   const files = (yield* (yield* FileSystem.FileSystem).readDirectory(
     resolve(repositoryRoot, "tear"),
     { recursive: true },
@@ -48,9 +48,9 @@ const modelFiles = Effect.gen(function* () {
     .sort();
   const own = tearPart(files, index, total);
   if (own.length === 0) {
-    return yield* new TaskUsageError({ message: `TEAR_PART=${part.value} names no model file` });
+    return yield* new TaskUsageError({ message: `TEAR_PART=${part} names no model file` });
   }
-  yield* Console.error(`TEAR_PART=${part.value}: ${own.length} of ${files.length} model files`);
+  yield* Console.error(`TEAR_PART=${part}: ${own.length} of ${files.length} model files`);
   return own;
 });
 
@@ -119,7 +119,7 @@ const program = Effect.gen(function* () {
     case "session-replay":
       return yield* sessionReplay(repositoryRoot, args);
     case "test-tear":
-      return yield* runAll(tearTask);
+      return yield* runAll(tearTask(yield* modelFiles));
   }
 }).pipe(
   Effect.tapError((error) => Console.error(`\n${error._tag}: ${JSON.stringify(error)}`)),

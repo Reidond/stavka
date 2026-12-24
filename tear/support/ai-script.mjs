@@ -153,9 +153,10 @@ export const logCall = (model, path, text) => {
 
 /**
  * Answers a call from the script, or returns `false` to leave it to the
- * stand-in's other paths.
+ * stand-in's other paths. `onHold` is told of a call that is answered late or
+ * never, `onAnswer` when a late answer goes out.
  */
-export const answerFromScript = async (call, response) => {
+export const answerFromScript = async (call, response, onHold, onAnswer) => {
   const entry = take(call.model, call.text);
   if (entry === null) return false;
   call.entry = entry.id;
@@ -167,10 +168,15 @@ export const answerFromScript = async (call, response) => {
   });
   if (answer.hold === true) {
     // Held until the binding closes the connection.
+    onHold();
     await new Promise((done) => response.on("close", done));
     return true;
   }
-  if (typeof answer.delayMs === "number" && answer.delayMs > 0) await sleep(answer.delayMs);
+  if (typeof answer.delayMs === "number" && answer.delayMs > 0) {
+    onHold();
+    await sleep(answer.delayMs);
+    onAnswer();
+  }
   if (gone) return true;
   if (answer.drop === "unanswered") {
     call.closed = "aborted";

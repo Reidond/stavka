@@ -156,19 +156,35 @@ const read = () => {
 
 const visibleText = (element) => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 
-/** An element's accessible name, by the parts of the computation the page uses. */
-const nameOf = (element) => {
-  const by = element.getAttribute("aria-labelledby");
-  if (by !== null) {
-    const named = by.split(/\s+/).map((id) => visibleText(window.document.getElementById(id)));
-    if (named.join("") !== "") return named.join(" ");
+/**
+ * An element's accessible name on the page as it stands now, by the parts of
+ * the computation the page uses. A long page has hundreds of controls, and a
+ * look asks for most of them three times: each name is computed once.
+ */
+const names = () => {
+  const labels = new Map();
+  for (const label of window.document.querySelectorAll("label[for]")) {
+    const id = label.getAttribute("for");
+    if (!labels.has(id)) labels.set(id, label);
   }
-  const label = element.getAttribute("aria-label");
-  if (label !== null && label.trim() !== "") return label.trim();
-  const id = element.getAttribute("id");
-  const labels = id === null ? null : window.document.querySelector(`label[for="${id}"]`);
-  if (labels !== null) return visibleText(labels);
-  return visibleText(element) || (element.getAttribute("title") ?? "").trim();
+  const computed = (element) => {
+    const by = element.getAttribute("aria-labelledby");
+    if (by !== null) {
+      const named = by.split(/\s+/).map((id) => visibleText(window.document.getElementById(id)));
+      if (named.join("") !== "") return named.join(" ");
+    }
+    const label = element.getAttribute("aria-label");
+    if (label !== null && label.trim() !== "") return label.trim();
+    const labelled = labels.get(element.getAttribute("id"));
+    if (labelled !== undefined) return visibleText(labelled);
+    return visibleText(element) || (element.getAttribute("title") ?? "").trim();
+  };
+  const known = new Map();
+  return (element) => {
+    let name = known.get(element);
+    if (name === undefined) known.set(element, (name = computed(element)));
+    return name;
+  };
 };
 
 const CONTROLS =
@@ -223,7 +239,7 @@ new window.MutationObserver(listen).observe(window.document, {
 });
 
 /** The name of what the keyboard is on; `null` when it is nowhere. */
-const focusName = () => {
+const focusName = (nameOf = names()) => {
   const active = window.document.activeElement;
   if (active === null || active === window.document.body) return null;
   return active.tagName === "MAIN" ? "main" : nameOf(active);
@@ -231,6 +247,7 @@ const focusName = () => {
 
 const look = () => {
   const dialog = openDialog();
+  const nameOf = names();
   return {
     title: window.document.title,
     path: window.location.pathname,
@@ -246,7 +263,7 @@ const look = () => {
     nameless: [...window.document.querySelectorAll(CONTROLS)]
       .filter((element) => nameOf(element) === "" || element.closest('[role="img"]') !== null)
       .map((element) => element.outerHTML.slice(0, 200)),
-    focus: focusName(),
+    focus: focusName(nameOf),
     stops: stops().map(nameOf),
     alerts: said.splice(0),
     panel: [
@@ -280,15 +297,18 @@ const key = (name) => {
 };
 
 /** Where the map draws each thing: a marker is an option moved to its place. */
-const markers = () =>
-  [...window.document.querySelectorAll('svg [role="option"][transform]')].map((element) => {
+const markers = () => {
+  const nameOf = names();
+  return [...window.document.querySelectorAll('svg [role="option"][transform]')].map((element) => {
     const [, x, y] = /translate\(([-\d.e]+)[ ,]+([-\d.e]+)\)/.exec(
       element.getAttribute("transform"),
     );
     return { name: nameOf(element), x: Number(x), y: Number(y) };
   });
+};
 
 const press = (name) => {
+  const nameOf = names();
   const control = controls().find((element) => usable(element) && nameOf(element) === name);
   if (control === undefined) return false;
   control.focus();
@@ -304,6 +324,7 @@ const press = (name) => {
  * does not: React reads it to show the outcome before the next event.
  */
 const fill = ({ name, nth, value }) => {
+  const nameOf = names();
   const field = controls().filter((element) => usable(element) && nameOf(element) === name)[nth];
   if (field === undefined) return false;
   const event = new window.Event("input", { bubbles: true });

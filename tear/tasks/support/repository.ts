@@ -1,8 +1,9 @@
 // A small repository of its own for a trial of one of `@stavka/tasks`: the
 // task package's own files, with the packages this repository has installed.
-import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { type ChildProcessByStdio, spawn, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 export const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
@@ -37,6 +38,27 @@ export const linkModules = (from: string, to: string): void => {
   for (const name of readdirSync(from)) {
     if (!name.startsWith(".") && name !== "cf") symlinkSync(join(from, name), join(to, name));
   }
+};
+
+/**
+ * `pnpm --filter @stavka/tasks <name> <words>` in `root`: the script of the
+ * package as pnpm runs it, without pnpm, which costs more than most tasks do.
+ */
+export const taskProcess = (
+  root: string,
+  name: string,
+  words: ReadonlyArray<string>,
+  env: NodeJS.ProcessEnv = process.env,
+): ChildProcessByStdio<null, Readable, Readable> => {
+  const directory = join(root, "tools/tasks");
+  const { scripts } = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as {
+    readonly scripts: Readonly<Record<string, string>>;
+  };
+  return spawn("sh", ["-c", `${scripts[name]} "$@"`, "sh", ...words], {
+    cwd: directory,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...env, INIT_CWD: root },
+  });
 };
 
 /** Puts the task package, and the packages it reads by path or by name, into `root`. */

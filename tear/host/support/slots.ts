@@ -1,8 +1,8 @@
 // `host/bin/test-slot` as a Tear host: a scratch `~/stavka` per trial, and jobs
 // on it that run until the trial ends them. A `test` runs through the script; an
 // `alone` job takes the host's lock with plain `flock`, as an install does.
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { type ChildProcessWithoutNullStreams, execFileSync, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,8 +11,12 @@ import { host } from "@anomaly/tear/mbt";
 
 const SCRIPT = fileURLToPath(new URL("../../../host/bin/test-slot", import.meta.url));
 
-/** Longer than the second a waiting script sleeps between two looks at the locks. */
-const LOOK_MS = 1600;
+/** A waiting script sleeps a second between two looks at the locks; here a tenth of it. */
+const SLEEP = `#!/bin/sh
+exec ${execFileSync("sh", ["-c", "command -v sleep"], { encoding: "utf8" }).trim()} 0.1
+`;
+/** Longer than that and the look. */
+const LOOK_MS = 700;
 const EXIT = 7;
 
 /** What a job does once it may run: name its slot, then wait to be ended. */
@@ -62,6 +66,7 @@ const running = (trial: Trial): ReadonlyArray<Job> =>
  */
 const environment = (trial: Trial, quiet: string): NodeJS.ProcessEnv => ({
   ...process.env,
+  PATH: `${join(trial.root, "bin")}:${process.env["PATH"]}`,
   STAVKA_TEST_SLOT: undefined,
   STAVKA_HOST_ROOT: trial.root,
   STAVKA_SLOT_QUIET: quiet,
@@ -109,13 +114,12 @@ const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(do
 
 export const slots = () =>
   host<Trial, Call, GaveUp | null, Snap>({
-    open: () =>
-      Promise.resolve({
-        root: mkdtempSync(join(tmpdir(), "tear-slots-")),
-        jobs: [],
-        overtaken: false,
-        changedAt: 0,
-      }),
+    open() {
+      const root = mkdtempSync(join(tmpdir(), "tear-slots-"));
+      mkdirSync(join(root, "bin"));
+      writeFileSync(join(root, "bin", "sleep"), SLEEP, { mode: 0o755 });
+      return Promise.resolve({ root, jobs: [], overtaken: false, changedAt: 0 });
+    },
     act(trial, call) {
       trial.changedAt = Date.now();
       if (call.as === "start-busy") return startBusy(trial);

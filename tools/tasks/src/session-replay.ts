@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { NodeHttpClient } from "@effect/platform-node";
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import {
   Cause,
   Clock,

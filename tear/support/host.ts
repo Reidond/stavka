@@ -11,6 +11,7 @@ import {
   type HttpReply,
   type Identity,
   ITS_ROW,
+  type Rest,
   type ScriptEntry,
   type Stack,
   stavka,
@@ -76,7 +77,7 @@ export interface Trial {
   /** The factions of the session this trial plays: one, or both sides of one game. */
   readonly factions: ReadonlyArray<string>;
   /** What the last settle ended on; `null` once something was sent since. */
-  settled: string | null;
+  settled: Rest | null;
   readonly openedAt: number;
   /** Whether a look opens every match of the session (`Snap.matches`). */
   readonly opensMatches: boolean;

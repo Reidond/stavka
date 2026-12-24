@@ -16,6 +16,8 @@ export interface Clock {
   readonly now: () => number;
   /** Moves the stack's time forward, by whole seconds. */
   readonly forward: (seconds: number) => void;
+  /** By how many milliseconds it was moved since it was `atMs` there. */
+  readonly movedSince: (atMs: number) => number;
 }
 
 const written = (seconds: number): Buffer => {
@@ -35,10 +37,14 @@ export const movableClock = (): Clock => {
   // Written in place: the stack has the file mapped.
   const file = openSync(path, "r+");
   let ahead = 0;
+  const moves: Array<{ readonly atMs: number; readonly byMs: number }> = [];
   return {
     env: { LD_PRELOAD: library, CLOCK_AHEAD: path },
     now: () => Date.now() + ahead * 1000,
+    movedSince: (atMs) =>
+      moves.reduce((sum, move) => (move.atMs >= atMs ? sum + move.byMs : sum), 0),
     forward: (seconds) => {
+      moves.push({ atMs: Date.now() + ahead * 1000, byMs: seconds * 1000 });
       ahead += seconds;
       writeSync(file, written(ahead), 0, 8, 0);
     },

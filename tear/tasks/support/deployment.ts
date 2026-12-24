@@ -6,14 +6,13 @@
 // files, three services with the names and the settings the contract asks for,
 // and `origin/main`. The stand-in writes down what it made live, so a test
 // knows it from there and not from what the task says.
-import { spawn } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { host } from "@anomaly/tear/mbt";
 
-import { git, GIT_ENV, taskPackage, write } from "./repository.ts";
+import { git, GIT_ENV, taskPackage, taskProcess, write } from "./repository.ts";
 
 /** The three services in the order production is deployed (`AGENTS.md`). */
 export const WORKERS = ["stavka-inference-v2", "stavka-commander-v2", "stavka-app"] as const;
@@ -281,23 +280,15 @@ const run = (
     const env = Object.fromEntries(
       Object.entries(GIT_ENV).filter(([name]) => !/^(CLOUDFLARE|CF|DEPLOY)_/.test(name)),
     );
-    const child = spawn(
-      "pnpm",
-      ["--filter", "@stavka/tasks", "deploy:production", ...(dryRun ? ["--dry-run"] : [])],
-      {
-        cwd: trial.root,
-        stdio: ["ignore", "pipe", "pipe"],
-        env: {
-          ...env,
-          ...odd,
-          HOME: trial.root,
-          XDG_CONFIG_HOME: join(trial.root, ".config"),
-          CF_UPLOADS: trial.uploads,
-          CF_ELSEWHERE: JSON.stringify(elsewhere),
-          CF_FAILS: fault === null ? "" : `${fault.at} ${fault.worker}`,
-        },
-      },
-    );
+    const child = taskProcess(trial.root, "deploy:production", dryRun ? ["--dry-run"] : [], {
+      ...env,
+      ...odd,
+      HOME: trial.root,
+      XDG_CONFIG_HOME: join(trial.root, ".config"),
+      CF_UPLOADS: trial.uploads,
+      CF_ELSEWHERE: JSON.stringify(elsewhere),
+      CF_FAILS: fault === null ? "" : `${fault.at} ${fault.worker}`,
+    });
     let printed = "";
     child.stdout.on("data", (chunk: Buffer) => (printed += chunk.toString("utf8")));
     child.stderr.on("data", (chunk: Buffer) => (printed += chunk.toString("utf8")));

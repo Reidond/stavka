@@ -119,6 +119,47 @@ const RS256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" } as const;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
+/** `Stack.quiet`: how long nothing may have changed, and when it stops waiting for that. */
+const WINDOW_MS = 330;
+const QUIET_LIMIT_MS = 5_000;
+/** The time a call takes at most from here to the test's fake service, and an answer back. */
+const HELD_MS = 150;
+
+/** One session's work, as `stack-process.mjs` counts it. */
+interface SessionWork {
+  /** Calls, alarms and background work that run, and the last two that have ended. */
+  readonly calls: number;
+  readonly alarms: number;
+  readonly background: number;
+  readonly ended: number;
+  /** Requests to the inference Worker that wait: of background work, and of an alarm. */
+  readonly decide: number;
+  readonly classify: number;
+  /** The alarm that is set, in the stack's time. */
+  readonly alarm: { readonly setAt: number; readonly at: number } | null;
+}
+
+/** That of all sessions together. */
+interface Work {
+  readonly ended: number;
+  /** Requests to the inference Worker that wait. */
+  readonly asked: number;
+  /** Something runs that does not wait for the test. */
+  readonly busy: boolean;
+  /** When the next alarm comes; `null` while none is set. */
+  readonly alarmInMs: number | null;
+}
+
+/** What a wait of `Stack.quiet` ended on. */
+export interface Rest {
+  /** When the last change was seen. */
+  readonly since: number;
+  /** How much work had ended by then. */
+  readonly ended: number;
+  /** What was read last; `null` when nothing had to be. */
+  readonly last: string | null;
+}
+
 /** `Stack.lostTime`: the pause between two beats, and what one takes on a machine that keeps up. */
 const BEAT_MS = 50;
 const BEAT_COST_MS = 20;
@@ -147,6 +188,8 @@ export class Stack {
   readonly #accessKey: CryptoKey;
   readonly #foreignKey: CryptoKey;
   #sessions = 0;
+  /** The assertion each identity has now: like Access, one serves many requests. */
+  readonly #jwts = new Map<Identity, { readonly minute: number; readonly jwt: Promise<string> }>();
 
   constructor(
     info: StackInfo,
@@ -185,6 +228,16 @@ export class Stack {
   /** The `Cf-Access-Jwt-Assertion` Access would add for this identity, or none. */
   async accessJwt(identity: Identity): Promise<string | null> {
     if (identity === "none") return null;
+    const minute = Math.floor(this.now() / 60_000);
+    let made = this.#jwts.get(identity);
+    if (made?.minute !== minute) {
+      made = { minute, jwt: this.#assertion(identity) };
+      this.#jwts.set(identity, made);
+    }
+    return made.jwt;
+  }
+
+  #assertion(identity: Exclude<Identity, "none">): Promise<string> {
     const now = Math.floor(this.now() / 1000);
     const common = {
       iss: this.info.issuer,
@@ -496,35 +549,73 @@ export class Stack {
     return stats.ai;
   }
 
+  /** What the Commander's sessions have under way (`stack-process.mjs`). */
+  async #work(): Promise<Work> {
+    const response = await fetch(`${this.info.controlUrl}/__control/work`);
+    const { sessions, held } = (await response.json()) as {
+      sessions: ReadonlyArray<SessionWork>;
+      held: ReadonlyArray<number>;
+    };
+    const now = this.now();
+    const alarms = sessions.flatMap(({ alarm }) => {
+      if (alarm === null) return [];
+      // An alarm comes after the real time it was set for, wherever the clock is moved to.
+      const passed = now - alarm.setAt - (this.clock?.movedSince(alarm.setAt) ?? 0);
+      return [alarm.at - alarm.setAt - passed];
+    });
+    const asked = sessions.reduce((sum, { decide, classify }) => sum + decide + classify, 0);
+    return {
+      ended: sessions.reduce((sum, session) => sum + session.ended, 0),
+      asked,
+      busy:
+        sessions.some(
+          ({ calls, background, decide, alarms, classify }) =>
+            calls > 0 || background > decide || (alarms > 0 && classify === 0),
+        ) || asked > held.filter((ms) => ms >= HELD_MS).length,
+      alarmInMs: alarms.length === 0 ? null : Math.min(...alarms),
+    };
+  }
+
   /**
-   * Waits until what `read` returns has stopped changing. The Commander works
-   * on Durable Object alarms no test can see or fire, at least 250 ms apart,
-   * so a step is over when a whole alarm period passed with nothing new.
+   * Waits until the Commander is at rest: nothing it has under way can change
+   * what `read` returns, and no alarm comes within `WINDOW_MS` of the last
+   * change. It works on Durable Object alarms at least 250 ms apart, so that
+   * is a whole period with nothing new. A model call that only the test can
+   * answer is no work, but one a test has just answered is.
+   *
+   * `before`: the last rest, when nothing was sent since.
    */
-  async quiet(
-    read: () => Promise<string>,
-    /** What the last wait ended on, when nothing was sent since: then a short look is enough. */
-    settled: string | null = null,
-    windowMs = 330,
-    timeoutMs = 5000,
-  ): Promise<string> {
-    const deadline = Date.now() + timeoutMs;
-    let last = await read();
-    if (settled !== null && last === settled) {
-      await sleep(60);
-      last = await read();
-      if (last === settled) return last;
-    }
-    let stableSince = Date.now();
-    while (Date.now() < deadline) {
-      await sleep(50);
-      const next = await read();
-      if (next !== last) {
+  async quiet(read: () => Promise<string>, before: Rest | null = null): Promise<Rest> {
+    const started = Date.now();
+    let { since, ended, last } = before ?? { since: started, ended: -1, last: null };
+    while (Date.now() - started < QUIET_LIMIT_MS) {
+      const work = await this.#work();
+      const now = Date.now();
+      const until = since + WINDOW_MS;
+      const soon = work.alarmInMs !== null && now + work.alarmInMs < until;
+      if (ended === -1) ended = work.ended;
+      if (work.ended !== ended || (last === null && (work.busy || soon))) {
+        const next = await read();
+        if (next !== last) since = now;
         last = next;
-        stableSince = Date.now();
-      } else if (Date.now() - stableSince >= windowMs) break;
+        ended = work.ended;
+      } else if (work.busy) {
+        // Work that lasts, such as the pause before a call is tried again: a window of this wait
+        // without a change is enough.
+        if (now >= Math.max(since, started) + WINDOW_MS && last !== null) {
+          const next = await read();
+          if (next === last) break;
+          last = next;
+          since = now;
+        }
+        await sleep(10);
+      } else if (work.asked > 0 && now - started < HELD_MS) {
+        await sleep(HELD_MS - (now - started));
+      } else if (soon) {
+        await sleep(Math.max(5, work.alarmInMs ?? 0));
+      } else break;
     }
-    return last;
+    return { since, ended, last };
   }
 }
 
