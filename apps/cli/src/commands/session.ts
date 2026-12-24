@@ -34,6 +34,7 @@ import {
   HQ_LAST_TASKS,
   hqSeatShort,
   hqSeatText,
+  hqVictoryText,
   hqControl,
   hqTaskRows,
   matchText,
@@ -237,6 +238,7 @@ const showText = (detail: SessionDetail): string => {
           blocks(
             nativeHqOf(summary)!.text,
             hqSeatText(detail.hq, !summary.mission_ended && summary.connected),
+            hqVictoryText(detail.hq, !summary.mission_ended && summary.connected),
             detail.hq === undefined || (detail.hq.tasks ?? []).length === 0
               ? null
               : blocks(

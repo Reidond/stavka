@@ -698,6 +698,19 @@ export const hqSeatText = (hq: HqState | undefined, live = true): string =>
         : "No player holds the commander seat.";
 
 /**
+ * The game's win rule and where the faction stands in it, as the addon last
+ * said; `null` when it does not say (an addon that was not asked, or does not
+ * know `report_hq_facts`).
+ */
+export const hqVictoryText = (hq: HqState | undefined, live = true): string | null => {
+  const victory = hq?.victory;
+  if (victory === undefined) return null;
+  const left =
+    victory.seconds_left === undefined ? "" : ` ${span(victory.seconds_left)} of that are left.`;
+  return `${live ? "" : "Last reported: "}${victory.held} of the ${victory.needed} control points a win needs are held (${victory.total} on the map). A win takes holding ${victory.needed} for ${span(victory.hold_seconds)}.${left}`;
+};
+
+/**
  * A native-seat session (`hq_mode`) by name, wherever a session is shown: the
  * Sessions page, the war room and the CLI. Such a session plays the game's own
  * commander seat, so the squad roster, manpower and group cap do not apply.

@@ -82,9 +82,10 @@ import {
   checkSelection,
   playersLine,
   selectableOptions,
-  hqInstructions,
+  HQ_INSTRUCTIONS,
   HQ_OUTPUT_SCHEMA,
   HqOutput,
+  hqWatched,
   toHqPlan,
 } from "../brain/hq";
 import {
@@ -1957,6 +1958,10 @@ export const makeSessionEngine = Effect.gen(function* () {
           // change of activity alone does not call the model again.
           tasks: (hq.tasks ?? []).map(({ activity: _activity, ...task }) => task),
           recalls: meta.general_recalls ?? 0,
+          // Whether a new task would get a squad, and whether the win timer
+          // runs: a "nothing" that waited for supplies is asked again at the
+          // next look after they came in, not after the longest silence.
+          ...hqWatched(hq),
         }),
       );
       const unchanged =
@@ -2000,7 +2005,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const request: DecideRequest = {
         request_id: nextRequestId(state, "h"),
         tier: "stavka/commander",
-        instructions: hqInstructions(input),
+        instructions: HQ_INSTRUCTIONS,
         input: input as unknown as DecideRequest["input"],
         output_schema: HQ_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
         deadline_ms: settings.generalDeadlineMs,
@@ -3334,6 +3339,15 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       if (
         hq !== undefined &&
+        !hqSquads(state.meta) &&
+        (hq.supplies !== undefined || hq.squads !== undefined)
+      ) {
+        return yield* new BadRequest({
+          message: "hq supplies and squads are sent only in an epoch whose connect set hq_squads",
+        });
+      }
+      if (
+        hq !== undefined &&
         !hqConstruction(state.meta) &&
         [...hq.options, ...(hq.tasks ?? []), ...(hq.ended_tasks ?? [])].some(
           (item) => item.kind === "establish",
@@ -3523,7 +3537,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
         request_full_snapshot: requestFull,
         config_updates: isHq(state.meta)
-          ? { report_outcome: true, report_ended_tasks: true }
+          ? { report_outcome: true, report_ended_tasks: true, report_hq_facts: true }
           : { report_capturable: true, report_player_control: true },
         commander_status: {
           mode: shownMode(state.meta),

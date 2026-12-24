@@ -889,6 +889,29 @@ Anything else, such as a Game Master's cancel, has no reason. A task still live
 when the seat is given back for good is not followed further. In the log:
 `[Stavka] HQ US task US_SeizeCampaignMilitaryBase_47 ended: cancelled (…).`
 
+**What the seat is told.** To a Commander that sent
+`config_updates.report_hq_facts` the seat says, read from the game on every
+tick and never moving the revision (`packages/protocol/README.md`, "What the
+seat is told"); the log then says `HQ: the win rule, the seat's squads and
+supplies, and each base's radio will be reported (hq facts).`
+
+- On every base: `control_point` (`IsControlPoint()`), and
+  `radio_range_meters` (`GetRadioRange()`, the range the game's radio rule
+  uses) unless the faction's map does not show the base.
+- `hq.victory`: `GetControlPointTreshold()`, the number of control points,
+  `GetVictoryTimer()`, the faction's `GetControlPointsHeld()`, and
+  `seconds_left` from `GetVictoryTimestamp()` while the game has set one,
+  measured from `GetPauseByBlockTimestamp()` while the timer is held.
+- `hq.squads` and `hq.supplies`, with squad execution accepted: the squads that
+  live and those of them that are idle with a live soldier; and, of the bases
+  that raise squads, the stock, what recruitment leaves there (`Keep`) and the
+  catalog's price of one squad. The executor is started for it on the first
+  tick Stavka is in control, and spends nothing.
+
+The game calls every base built in the match "Base"; an objective names it by
+its map square, `Built base at grid 39 61`, as the Establish option that made
+it was named. This does not wait for a request.
+
 **For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the
 unreleased seat or null; `InControl()` is false while it is lent to the game. `GetOnTaskMade()` is invoked (faction, task id, base)
 after a Stavka selection is read back, whether it made the task or took one

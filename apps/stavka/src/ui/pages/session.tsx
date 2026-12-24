@@ -56,6 +56,7 @@ import {
   HQ_LAST_TASKS,
   hqSeatParts,
   hqSeatText,
+  hqVictoryText,
   grantGoesOn,
   hqControl,
   hqTaskRows,
@@ -999,6 +1000,10 @@ function HqSeat(props: { readonly detail: SessionDetail; readonly readAt: number
   const hq = props.detail.hq;
   const tasks = hq === undefined ? [] : hqTaskRows(hq, props.detail.objectives);
   const control = hqControl(props.detail, props.readAt);
+  const victory = hqVictoryText(
+    hq,
+    !props.detail.summary.mission_ended && props.detail.summary.connected,
+  );
   return (
     <Panel
       title="Native commander seat"
@@ -1009,6 +1014,7 @@ function HqSeat(props: { readonly detail: SessionDetail; readonly readAt: number
         <p className="m-0">
           {hqSeatText(hq, !props.detail.summary.mission_ended && props.detail.summary.connected)}
         </p>
+        {victory === null ? null : <p className="m-0">{victory}</p>}
         {control.detail === null ? null : <p className="m-0 text-xs text-warn">{control.detail}</p>}
         {tasks.length === 0 ||
         (!props.detail.summary.mission_ended && props.detail.summary.connected) ? null : (
