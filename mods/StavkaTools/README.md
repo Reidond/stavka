@@ -24,6 +24,7 @@ playable one needs no hook:
 | `StavkaEvening.c` | Hours of matches in one server process |
 | `StavkaWireSmoke.c` | What the bridge writes and reads, at its limits |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
+| `StavkaPatrolsSmoke.c` | The game's patrols beside both seats |
 | `StavkaFramesRun.c`, `StavkaFrameCost.c` | What Stavka costs the server's frames: the run, and the clock with the parts it times |
 | `StavkaHungRun.c` | A soldier's run from an unsafe area that never ends, given to a soldier by a run below |
 | `StavkaReporter.c` | What a test needs to know about the players ("The report about the players", below) |
@@ -74,6 +75,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
 | `-stavkaSmokeHqAwake 1` | Squads far from every player | `stavka-hq-awake-smoke-result.json` |
+| `-stavkaSmokePatrols hold`, `roam` or `off`, with `-stavkaHqStockFlags 1` | The game's patrols beside both seats | `stavka-patrols-smoke-result.json` |
 | `-stavkaSmokeHqErrors 1` | What one script error costs | `stavka-hq-errors-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
@@ -709,6 +711,35 @@ seat with an id no player has. It checks that:
 (`StavkaEye.c`). The log then says every 30 s how long a soldier was switched
 off, by what the squad did: `[StavkaEye] 12 soldiers seen, the longest switched
 off 1 s, …; moving 1 s, logistics to_site 0 s, construction building 0 s`.
+
+## The game's patrols beside both seats
+
+`-stavkaSmoke 1 -stavkaSmokePatrols hold -stavkaHqStockFlags 1` runs
+`StavkaPatrolsSmoke.c` on Conflict HQ Commander, about seven minutes, with no
+player. Four of the engine's own observers stand at the four bases nearest to the
+middle between both headquarters and wake the patrols as players do. Both seats
+are real bridges with `hq_squads`; the run keeps their headquarters full of
+supplies. It counts the patrols' soldiers itself, twice a second, and checks that:
+
+- the patrols get 48 soldiers and the others are held, while a group of the same
+  tier and faction that is no patrol gets its soldiers;
+- both seats then recruit 32 soldiers each and the engine's limit is not reached;
+- when three patrols die (the run kills them), held ones come in their place;
+- there are never more than 48, and no living one left the world with an observer
+  near;
+- the patrols stay held when the first bridge stops, and come when the second does.
+
+It logs what the test in front of the game's group calls costs (`COST`).
+
+`-stavkaSmokePatrols roam` takes about 22 minutes. In place of the killing, the
+observers drive for 15 minutes at 15 m/s from base to base and stop 60 s at each.
+Held patrols must come, and there must be patrols at most of the stops.
+
+`-stavkaSmokePatrols off` takes two minutes: with `"opposition": false` the patrols
+fill the world as in the game, and Stavka asks about none.
+
+An observer is not a player's soldier. The game's rule that a patrol is gone for
+good when a player reaches its place while the server is full does not run here.
 
 ## What players are told about who commands
 

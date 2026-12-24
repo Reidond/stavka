@@ -73,6 +73,8 @@ class StavkaRuntime
   // The observers that wake the engine's ambient patrols near commanded
   // squads; null when the profile turns the opposition off.
   ref StavkaOpposition opposition;
+  // Whether this bridge holds the game's ambient patrols to their number.
+  bool holdsPatrols;
   // The native HQ seat; null unless the profile or `-stavkaHqMode 1` asks.
   ref StavkaHq hq;
   // HQ mode: when the bridge started.
@@ -185,6 +187,8 @@ class StavkaRuntime
     nextRequest = registry.Now() + 2;
     Print(Tag() + "Authority bridge enabled; protocol 1.", LogLevel.NORMAL);
     Print(Tag() + "Mission epoch " + config.epoch.ToString() + ".", LogLevel.NORMAL);
+    if (config.opposition) HoldPatrols(true);
+    else if (hq) Print(Tag() + "Opposition: off in the profile; the game's ambient patrols are not held back.", LogLevel.NORMAL);
     if (hq)
     {
       Print(Tag() + "HQ mode: session " + config.sessionId + ", mission " + config.missionId + ", map " + config.mapName + ", faction " + config.engineFaction + ".", LogLevel.NORMAL);
@@ -572,8 +576,17 @@ class StavkaRuntime
   void Leave(string why)
   {
     if (opposition) { opposition.Stop(); opposition = null; }
+    HoldPatrols(false);
     if (registry) registry.Leave();
     if (hq) hq.Release(why);
+  }
+
+  void HoldPatrols(bool on)
+  {
+    SCR_AmbientPatrolSystem patrols = SCR_AmbientPatrolSystem.GetInstance();
+    if (on == holdsPatrols || !patrols) return;
+    holdsPatrols = on;
+    patrols.StavkaHold(on);
   }
 
   void Stop()

@@ -125,13 +125,35 @@ While the bridge runs and the profile's `opposition` is not `false`, the
 authority sets the flag, lets the system run again, and keeps one temporary
 observer (`ObserversSystem.InsertObserverSP`) on every squad the commander
 controls, moved once a second and removed with the squad. The patrols, their
-faction, strength, waypoints, distances and the active-AI budget (ambient
-patrols appear until the server's limit is full) are the engine's. So is
+faction, strength, waypoints and distances are the engine's. So is
 what follows a capture: `SCR_CampaignMilitaryBaseComponent` sends a base's
 living patrols to retake it and retires those that never appeared. When the
-bridge stops, the observers go and the flag goes back. The log:
+bridge stops, the observers go and the flag goes back.
+
+**At most 48 patrol soldiers at a time** (`StavkaPatrols.c`,
+`SCR_AmbientPatrolSystem.STAVKA_SOLDIERS`), on Arland and in the HQ seat. The
+engine lets patrols appear until all 128 AI soldiers are in use, and on Everon
+players at two places are enough for that. Then no seat recruits and no player
+hires (`docs/release/server.md`). Two seats have 64, so 16 stay for the
+soldiers players hire and for the defenders of their bases.
+
+- A patrol that would pass the number is held: it gets no soldiers yet. The game
+  asks again each second while a player is within the spawn distance, so it
+  comes when others are dead or gone. Which held patrol comes first is chance;
+  all of them have a player near. Only a capture ends the wait: the game retires
+  a base's patrols that have nobody in the world then.
+- A patrol with soldiers in the world is never touched, also when a bridge
+  starts with more than 48 of them.
+- Only groups of the game's patrol points count
+  (`SCR_AmbientPatrolSpawnPointComponent`). Base defenders, soldiers players
+  hire and Stavka's squads are not held and do not count.
+- With both seats the patrols stay held until the second bridge stops. Then the
+  held ones come as in the plain game.
+
+The log:
 
 ```text
+[Stavka] Opposition: the game's ambient patrols are held to 48 soldiers at a time.
 [Stavka] Opposition: game flag SpawnAI set, as the Conflict mission header sets it; this server had none.
 [Stavka] Opposition: on. Commanded squads count as observers for the engine's ambient patrols; 87 patrol points, 0 with a group; patrols appear within 776 m of a squad; active AI 0 of 128.
 [Stavka] Opposition: FIA patrol of 5 at base-MossHill, 125 m from the nearest commanded squad.
@@ -140,11 +162,15 @@ bridge stops, the observers go and the flag goes back. The log:
 [Stavka] Opposition: patrol at base-MossHill destroyed (3 -> 0).
 [Stavka] Opposition: patrol at base-MossHill withdrawn by the engine with 2 alive.
 [Stavka] Opposition: off; 2 observers removed.
+[Stavka] Opposition: the game's ambient patrols are not held back any more.
 ```
 
 To go back to undefended bases, set `"opposition": false` in
 `$profile:stavka.json` and restart the server; the log then says `Opposition:
-off in the profile; the engine's ambient patrols stay asleep.` A server that
+off in the profile; the engine's ambient patrols stay asleep.` In the HQ seat
+the game's own mission wakes the patrols, not Stavka, so there `false` only
+ends the hold: they come until the limit is full, and the log says `Opposition:
+off in the profile; the game's ambient patrols are not held back.` A server that
 only loads the addon, with no enabled profile, is unchanged.
 
 When the bridge stops, for good or at the mission's end, the rest of the match
@@ -992,13 +1018,14 @@ change, the task's completion and the victory.
   limit (`SCR_SpawnerAIGroupManagerComponent.IsAtAILimit`, which is
   `AIWorld.CanActivateGroup`), and that the squad's four soldiers fit below
   90% of the active-AI limit (115 of 128). The rest is for the soldiers players
-  recruit, as far as the game's patrols leave it: the engine refuses nobody below
-  the full limit. Its shares for each tier (`SCR_EAISpawnImportance`) do not hold.
+  recruit. The engine refuses nobody below the full limit: its shares for each
+  tier (`SCR_EAISpawnImportance`) do not hold. With 48 patrol soldiers and more
+  than three hired ones, the last squad of the second seat has to wait.
 - **A seat's share.** The squads of one seat are at most a quarter of that limit
   (32 soldiers, eight squads), also when there is only one seat. The 64 of two
   seats in one fight is about what a server frame at 60 FPS holds (measured on
-  2026-12-24, `docs/release/server.md`). A smaller share would give players
-  nothing: the game's patrols take what is free. A build's crew is not held back
+  2026-12-24, `docs/release/server.md`). The game's patrols have a number of
+  their own ("At most 48 patrol soldiers" above). A build's crew is not held back
   by this.
 - **Awake far from the players.** As soon as one player is on the server, the
   engine switches off every soldier more than about 1 km from all players (the
@@ -1176,8 +1203,10 @@ stopped one, with its counters.
 [Stavka] Capacity v1 f=US live=2 chars=8 tasks=1 assigned=2 moving=2 stuck=0 reached=0 captures=0 spawn_fail=0 refused_res=0 refused_cap=0 lost=0 wp_drop=0 orders=2 lag_ms=0
 ```
 
-A `Capacity v1` line per faction, and one `f=*` line with `active_ai` and
-`ai_limit`, come every 5 s.
+A `Capacity v1` line per faction, and one `f=*` line with `active_ai`,
+`ai_limit`, `patrols` (the soldiers of the game's patrols, in the world or on
+their way) and `patrols_held` (patrols near a player that wait for room), come
+every 5 s.
 
 **Stock header flags.** `-server` with a world and no mission header leaves
 the game flags at 0, so SpawnAI and SpawnVehicles are off, unlike the stock
