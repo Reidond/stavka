@@ -642,7 +642,9 @@ Squads: 2 to Levie, 1 taking Laruns, 1 holding Morton, 1 waiting. Truck: on its 
 The addon puts it together from its own state (`StavkaHqReport`); no word of it
 is the model's, and nothing is marked on the map. An empty line parts it from the
 general's sentence, and both stand in a shaded box at the header's right edge,
-because snow and bare rock are as white on the map as the words. It goes the way of the
+because snow and bare rock are as white on the map as the words. The game's own
+messages ("… objective has been canceled") begin at the same height; while there
+are any, the box stands below the last of them. It goes the way of the
 general's line, so the other side's machines never have it, and there is none
 while Stavka is not in control. A squad that a player leads or ordered is left
 out. What is left is the stock right after the purchase; how much of it stays

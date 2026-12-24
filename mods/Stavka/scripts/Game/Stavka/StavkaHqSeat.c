@@ -438,7 +438,7 @@ modded class SCR_CampaignMapInfoDisplay
   // more while the countdown to the end runs between them.
   protected static const float STAVKA_INTENT_TOP = 84;
   protected static const float STAVKA_COUNTDOWN = 70;
-  protected static const float STAVKA_HEADER_HEIGHT = 400;
+  protected static const float STAVKA_HEADER_HEIGHT = 600;
   protected static const float STAVKA_INTENT_WIDTH = 356;
   protected static const float STAVKA_INTENT_SIDES = 8;
   protected static const float STAVKA_INTENT_ENDS = 4;
@@ -448,6 +448,10 @@ modded class SCR_CampaignMapInfoDisplay
   protected static const ResourceName STAVKA_INTENT_FONT = "{EABA4FE9D014CCEF}UI/Fonts/RobotoCondensed/RobotoCondensed_Bold.fnt";
   protected Widget m_wStavkaIntentBox;
   protected TextWidget m_wStavkaIntent;
+  // The game's own messages (an objective made or cancelled, a base lost) begin
+  // at the same height, for ten seconds each and up to six at a time.
+  protected Widget m_wStavkaMessages;
+  protected float m_fStavkaIntentTop = -1;
 
   // A plain text widget that looks up no string table, so the line is shown as
   // it is written.
@@ -466,6 +470,7 @@ modded class SCR_CampaignMapInfoDisplay
     OverlaySlot.SetHorizontalAlign(box, LayoutHorizontalAlign.Right);
     OverlaySlot.SetVerticalAlign(box, LayoutVerticalAlign.Top);
     m_wStavkaIntentBox = box;
+    m_fStavkaIntentTop = -1;
     Widget layers = workspace.CreateWidget(WidgetType.OverlayWidgetTypeID, flags, Color.White, 0, box);
     if (!layers) return false;
     SizeLayoutSlot.SetHorizontalAlign(layers, LayoutHorizontalAlign.Stretch);
@@ -497,11 +502,50 @@ modded class SCR_CampaignMapInfoDisplay
       return;
     }
     if (!StavkaMakeIntent()) return;
-    float top = STAVKA_INTENT_TOP;
-    if (m_wCountdownOverlay && m_wCountdownOverlay.IsVisible()) top += STAVKA_COUNTDOWN;
-    OverlaySlot.SetPadding(m_wStavkaIntentBox, 0, top, 8, 0);
     m_wStavkaIntent.SetText(line);
     m_wStavkaIntentBox.SetVisible(true);
+    StavkaPlaceIntent();
+  }
+
+  // Under the commander's name, and under the game's messages while there are any.
+  protected void StavkaPlaceIntent()
+  {
+    if (!m_wStavkaIntentBox || !m_wStavkaIntentBox.IsVisible()) return;
+    float top = STAVKA_INTENT_TOP;
+    if (m_wCountdownOverlay && m_wCountdownOverlay.IsVisible()) top += STAVKA_COUNTDOWN;
+    top = Math.Max(top, StavkaMessagesEnd());
+    if (top == m_fStavkaIntentTop) return;
+    m_fStavkaIntentTop = top;
+    OverlaySlot.SetPadding(m_wStavkaIntentBox, 0, top, 8, 0);
+  }
+
+  // How far below the header's top the last of the game's messages ends, or 0.
+  protected float StavkaMessagesEnd()
+  {
+    if (!m_wStavkaMessages)
+    {
+      SCR_HUDManagerComponent hud = GetGame().GetHUDManager();
+      if (!hud) return 0;
+      SCR_InfoDisplay log = hud.FindInfoDisplay(SCR_NotificationsLogDisplay);
+      if (!log || !log.GetRootWidget()) return 0;
+      m_wStavkaMessages = log.GetRootWidget().FindAnyWidget("VerticalLayout0");
+    }
+    Widget header = m_wRoot.FindAnyWidget("Overlay0");
+    if (!m_wStavkaMessages || !header || !m_wStavkaMessages.IsVisibleInHierarchy()) return 0;
+    float width, height, x, y, headerY;
+    m_wStavkaMessages.GetScreenSize(width, height);
+    if (height < 1) return 0;
+    m_wStavkaMessages.GetScreenPos(x, y);
+    header.GetScreenPos(x, headerY);
+    return GetGame().GetWorkspace().DPIUnscale(y + height - headerY);
+  }
+
+  // The game redraws the header only when the match changes; its messages come
+  // and go between.
+  override void DisplayUpdate(IEntity owner, float timeSlice)
+  {
+    super.DisplayUpdate(owner, timeSlice);
+    StavkaPlaceIntent();
   }
 
   override void UpdateHUDValues()
