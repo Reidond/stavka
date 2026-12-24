@@ -71,8 +71,10 @@ class StavkaPatrolsSmoke
   int most;
   int held;
   bool holding = true;
-  // Living patrol soldiers who left the world with an observer near.
+  // Living patrol soldiers who left the world: with an observer near, and with
+  // none, as the game does it.
   int vanished;
+  int withdrawn;
   int killed;
   // A patrol that has more soldiers than a moment ago, after its first ones died.
   int refilled;
@@ -191,6 +193,7 @@ class StavkaPatrolsSmoke
       {
         stops++;
         if (Near(eye.at)) metAtStop++;
+        eye.standsUntil = 0;
       }
       vector next = eye.at;
       for (int i = 0; i < 40; i++)
@@ -246,7 +249,8 @@ class StavkaPatrolsSmoke
         if (member && !SCR_AIDamageHandling.IsAlive(member)) bodies++;
         // A dead one leaves a body; the game takes a living one out only with
         // nobody near.
-        else if (!member && group && group.HasObserverInRange(system.GetDespawnDistance() - 50)) vanished++;
+        else if (!member && (!group || now - group.m_fStavkaWithdrawnAt > 2 * STEP_SECONDS)) vanished++;
+        else if (!member) withdrawn++;
       }
       killed += bodies;
       if (patrol.members.Count() > 0 && present.Count() > patrol.members.Count() && hit.Contains(point)) refilled++;
@@ -300,7 +304,8 @@ class StavkaPatrolsSmoke
     text += "; seats " + Seat("US").ToString() + " and " + Seat("USSR").ToString();
     text += "; active AI " + GetGame().GetAIWorld().GetCurrentNumOfActiveAIs().ToString();
     text += ", at the limit " + AtLimit().ToString();
-    text += "; patrol soldiers killed " + killed.ToString() + ", vanished " + vanished.ToString();
+    text += "; patrol soldiers killed " + killed.ToString() + ", withdrawn " + withdrawn.ToString();
+    text += ", vanished " + vanished.ToString();
     return text;
   }
 
@@ -522,7 +527,7 @@ class StavkaPatrolsSmoke
       if (waited < 20) return;
       Check(SCR_AmbientPatrolSystem.GetInstance().StavkaHolds() && soldiers <= MOST, "the bridge of one seat stops and the other still holds the patrols", State());
       Check(most <= MOST, "never more than 48 patrol soldiers while Stavka plays", "most " + most.ToString());
-      Check(vanished == 0, "no living patrol soldier left the world with a player near", vanished.ToString() + " did, " + killed.ToString() + " were killed");
+      Check(vanished == 0, "no living patrol soldier left the world with a player near", vanished.ToString() + " did; " + withdrawn.ToString() + " left with nobody near, " + killed.ToString() + " were killed");
       holding = false;
       ussr.Stop();
       Enter("none", now);
@@ -548,5 +553,18 @@ class StavkaPatrolsSmoke
       file.Close();
     }
     Print("[StavkaPatrolsSmoke] DONE " + status + " (" + why + ")", LogLevel.NORMAL);
+  }
+}
+
+modded class SCR_AIGroup
+{
+  // When the game last took this group's soldiers out with no observer in range,
+  // judged where the group stands before they go.
+  float m_fStavkaWithdrawnAt = -1000;
+
+  override void DespawnMembers()
+  {
+    if (!HasObserverInRange(m_fDespawnDistance)) m_fStavkaWithdrawnAt = StavkaHqSquads.Now();
+    super.DespawnMembers();
   }
 }
