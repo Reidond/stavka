@@ -1436,6 +1436,15 @@ nearer base closes the gap: players cannot respawn, no regular supplies arrive
 and no AI squad is recruited. Among sites equally near to their control point
 the one nearest to an own base is listed.
 
+**No site left.** When every one of these points is turned down, steps of 800,
+700, 600 and 500 m are looked at too, on the line or turned up to 60 degrees: at
+a headquarters by the sea one point of 24 all around it at 900 m can take a
+base, and nine at the shorter steps. After those come the sites given up earlier
+("Stops" below). When there is none of them either, the log says so once, with
+the number of points and what turned them down (`no site for a new base: 270
+points toward 5 control point(s): 1 given up after a failed build, …`), and once
+more when there is a site again.
+
 **Stops.** A player in the commander role, or the seat released, stops
 construction at once: its own waypoints go, the lease is returned once, and
 the task and any layout stay with the game, reported read only. While such a
@@ -1451,9 +1460,16 @@ approach or a build value gain, whatever the reasons or comings and goings in
 between. Before placement that gives the site up: the game cancels the task, and
 options come back after a 300 s back-off; 30 s when the truck source reported
 `unreachable`, since the truck and the squad are sound and free for another
-site. A site is barred for the match at once when it failed itself (no way to
-it, or nothing gained there for 240 s). A crew or a truck that failed on the way
-says nothing about the site, so that bars it only the second time. A player who
+site. A site is given up at once when it failed itself (no way to it, or
+nothing gained there for 240 s). A crew or a truck that failed on the way says
+nothing about the site, so that gives it up only the second time. A site given
+up, and every point within 200 m of one the truck found no way to, is offered
+again only when the side has no other site left and its time is over: 600 s
+after the first failure there, twice as long after each further one. The first
+time a base relays the side's radio that time is over at once, since the trucks
+have a new place to drive from. So the seat's options do not change while there
+is another site, and no site is tried in a circle. A site where supplies were
+spent for nothing stays given up for the match. A player who
 gets into the truck or takes the crew before the layout is placed is no failure
 at all: the task stays, and another truck and crew are asked for. When none can
 be had for 60 s the task is cancelled, and options come back as soon as a truck
@@ -1473,7 +1489,7 @@ either. While a player may be at work there (the signs below) no new crew is
 sent; a player who is only near it, or only sits in such a truck, holds the crew
 up for 240 s at most, since it works on the same layout. Three crews in a row that add no build value give the layout up. The
 server console then says what is lost: the supplies paid and the build value
-reached. The layout stays for a player to finish, the site is barred, and the
+reached. The layout stays for a player to finish, the site is given up for the match, and the
 game cancels the task, so another Establish can be chosen after the back-off.
 A task the game still holds after any other end of a placed build is cancelled
 the same way, never while a player may be at work on it: the layout removed, a
