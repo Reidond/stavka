@@ -25,10 +25,12 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * a link as its words. A backslash leaves each the characters it is written
  * as: after the `]` that a link, an image or a link's definition goes on from,
  * and before a `<` that could open HTML or an address, unless one is there
- * already. No word is taken out.
+ * already. The characters that turn the direction of the text after them, and
+ * so show a line in another order than it has, are left out. No word is.
  */
 const followsNothing = (markdown: string): string =>
   markdown
+    .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
     .replace(/\](?=[([:])/g, "]\\")
     .replace(/(\\*)<(?=\S)/g, (found: string, slashes: string) =>
       slashes.length % 2 === 0 ? `${slashes}\\<` : found,

@@ -3,9 +3,12 @@
 // answers only, so it stays empty; stderr says what happened and what to run
 // next, with `--json` as one JSON document per line, the last one
 // `{ error: { code, message, kind } }` with the kind of the exit code. A
-// machine that is offline is not told to sign in again, a reader that stops
-// early (`| head -1`) is no failure of the command, and a question is never
-// asked into a file.
+// machine that is offline is not told to sign in again, but that the sign-in
+// helper could not reach the deployment. A command line or a setting that is
+// wrong sends nothing: so the owner's token never goes over plain `http` to
+// another computer. A session id that starts with `-` can be named, and the
+// refusal says how. A reader that stops early (`| head -1`) is no failure of
+// the command, and a question is never asked into a file.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { FACTION, SESSION } from "../support/operator-origin.ts";
@@ -19,8 +22,13 @@ interface Case {
   readonly kind: keyof typeof EXIT;
   /** What stderr must name for the caller to go on. */
   readonly next: string;
+  /** What it says has happened. */
+  readonly says?: string;
   readonly never?: string;
 }
+
+/** An id the game server's settings may choose. */
+const DASHED = "-west";
 
 const LOGIN = "cloudflared access login http";
 const failing = (args: ReadonlyArray<string>, kind: keyof typeof EXIT, next: string): Case => ({
@@ -43,6 +51,17 @@ const CASES = {
     "stavka sessions list",
   ),
   "unknown-run": failing(["host", "check-result", "r-none"], "not_found", "stavka host checks"),
+  "dashed-id": failing(
+    ["session", "show", DASHED, FACTION],
+    "usage",
+    "stavka session show [flags] -- <session> <faction>",
+  ),
+  // Nobody plays under that id here: the origin is asked about it, and says so.
+  "dashed-id-named": failing(
+    ["session", "show", "--", DASHED, FACTION],
+    "not_found",
+    `/sessions/${DASHED}/factions/${FACTION}`,
+  ),
   unconfirmed: failing(["session", "revoke", SESSION, FACTION], "refused", "--yes"),
   "signed-out": {
     run: { args: ["sessions", "list"], signedIn: false },
@@ -53,7 +72,13 @@ const CASES = {
     run: { args: ["sessions", "list"], signedIn: true, offline: true },
     kind: "failure",
     next: "STAVKA_ORIGIN",
+    says: "sign-in helper (cloudflared) could not reach the deployment",
     never: "access login",
+  },
+  "plain-http": {
+    run: { args: ["sessions", "list"], signedIn: true, plainHttp: true },
+    kind: "usage",
+    next: "https://",
   },
 } as const satisfies Record<string, Case>;
 type CaseName = keyof typeof CASES;
@@ -69,7 +94,8 @@ type Act =
 const batchOf = (action: Act): Batch => {
   if (action.op === "fails") {
     const { run } = CASES[action.name];
-    return [run, { ...run, args: [...run.args, "--json"] }];
+    // After `--` it would be an argument.
+    return [run, { ...run, args: [...run.args.slice(0, 2), "--json", ...run.args.slice(2)] }];
   }
   if (action.op === "reader-gone") {
     return [{ args: action.args, signedIn: true, stdout: "closed" }];
@@ -127,13 +153,23 @@ export default test<Act, undefined, { cli: typeof cli }>({
         assert(!outcome.stderr.includes("EPIPE"), "reader-gone-is-no-failure", said(outcome));
         continue;
       }
-      const { kind, next, never }: Case =
+      const { kind, next, says, never }: Case =
         action.op === "fails"
           ? CASES[action.name]
           : { run: { args: [], signedIn: true }, kind: "refused", next: "--yes" };
       assert(outcome.exit === EXIT[kind], "exit-code", said(outcome));
       assert(outcome.stdout === "", "stdout-is-for-answers", said(outcome));
       assert(outcome.stderr.includes(next), "says-what-next", `${said(outcome)}; wanted ${next}`);
+      assert(
+        says === undefined || outcome.stderr.includes(says),
+        "says-what-happened",
+        `${said(outcome)}; wanted ${says}`,
+      );
+      assert(
+        kind !== "usage" || outcome.requests.length === 0,
+        "wrong-usage-sends-nothing",
+        `${said(outcome)}; the origin was asked for ${outcome.requests.map(({ path }) => path).join(", ")}`,
+      );
       assert(
         never === undefined || !outcome.stderr.includes(never),
         "offline-is-not-signed-out",

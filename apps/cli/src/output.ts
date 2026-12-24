@@ -24,24 +24,31 @@ export const Yes = GlobalFlag.Setting("yes")({
  * log, ids and names from the game, what a model answered. A terminal obeys
  * the control characters in it (an escape sequence retitles the window, clears
  * the screen, writes the clipboard, or writes over lines already shown), so
- * each one but the line feed and the tab is printed as its escape instead.
+ * each one but the line feed and the tab is printed as its escape instead. So
+ * are the characters that turn the direction of the text after them (U+202A to
+ * U+202E, U+2066 to U+2069), which show a line in another order than it has.
+ * Words in a right-to-left script need none of them.
  */
 const escaped = (text: string, escape: (code: number) => string): string =>
-  text.replaceAll(/\p{Cc}/gu, (character) =>
+  text.replaceAll(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, (character) =>
     character === "\n" || character === "\t" ? character : escape(character.charCodeAt(0)),
   );
 
-/** Text for a person: `\x1b` where an escape character was. */
+const unicodeEscape = (code: number): string => `\\u${code.toString(16).padStart(4, "0")}`;
+
+/** Text for a person: `\x1b` where an escape character was, `\u202e` for one above U+00FF. */
 const shown = (text: string): string =>
-  escaped(text, (code) => `\\x${code.toString(16).padStart(2, "0")}`);
+  escaped(text, (code) =>
+    code > 0xff ? unicodeEscape(code) : `\\x${code.toString(16).padStart(2, "0")}`,
+  );
 
 /**
- * A JSON document: `JSON.stringify` leaves the delete character and U+0080 to
- * U+009F as they are. They are only ever inside its strings, where `\u009b`
- * reads back as the same character.
+ * A JSON document: `JSON.stringify` leaves the delete character, U+0080 to
+ * U+009F and those of direction as they are. They are only ever inside its
+ * strings, where `\u009b` reads back as the same character.
  */
 const asJson = (value: unknown, space?: number): string =>
-  escaped(JSON.stringify(value, null, space), (code) => `\\u${code.toString(16).padStart(4, "0")}`);
+  escaped(JSON.stringify(value, null, space), unicodeEscape);
 
 /**
  * The answer of a command, on stdout: as text, or with `--json` the value the

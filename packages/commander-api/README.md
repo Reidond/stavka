@@ -59,18 +59,19 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   connect or tick that is accepted.
 - **A repeated tick is a success**, not an error: the same `tick_id` with the
   same body returns the stored `TickResponse`.
-- **`listSessions` never leaves a playing session out.** It returns every
-  connected session, then the 200 others that changed last, each kind newest
-  first. Connected is what the summary says while the last tick, or without
-  one the connect, is under a minute old. A session publishes its row when
-  something changes and every 10 s while it ticks. A row is dropped 60 days
+- **`listSessions` never leaves out a session that plays or has a grant.** It
+  returns every connected session, then every other one whose grant has not
+  expired, then the 200 others that changed last, each kind newest first.
+  Connected is what the summary says while the last tick, or without one the
+  connect, is under a minute old. A session publishes its row when something
+  changes and every 10 s while it ticks. A row is dropped 60 days
   after its last change, and after one day when its session never sent a
   tick, but not before the grant it shows has expired; the registry looks for
   such rows at most once an hour, before a publish or a list, whichever comes
   first. That drops the row only: the session keeps what it stored, answers
   under its own path and is listed again when its game comes back. A session
-  that is not connected can still be past the 200: it is listed again when its
-  game connects.
+  that is not connected and has no such grant can still be past the 200: it is
+  listed again when its game connects.
 - **`forgetSession` removes a session that is not connected**: everything its
   object stored, its earlier matches included, and its row in the list. While
   its game is connected (the summary's `connected`) it is a 409

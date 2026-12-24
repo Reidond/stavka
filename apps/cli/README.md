@@ -49,8 +49,9 @@ working directory, terminal and exit code.
 - Text on stdout by default. `--json` prints the operator API's answer instead, as one JSON document.
 - Text from the game, a log or a model is printed with no control character but the line feed and
   the tab: a terminal would obey it. Each is shown as its escape, `\x1b` in text and `\u009b` in the
-  strings of `--json`, which still parse to the text as it was. `session export --out` writes the
-  file as the API gave it.
+  strings of `--json`, which still parse to the text as it was. So are the characters that turn the
+  direction of text (`\u202e`); names in a right-to-left script are printed as they are.
+  `session export --out` writes the file as the API gave it.
 - What a dialog or hint of the web UI would say (what a grant authorizes, whether a debrief will use
   a model, how many players a restart drops) goes to stderr, so stdout stays the answer.
 - The text says of a state what the war room and the Models page say, from the same functions: a grant
@@ -66,7 +67,8 @@ working directory, terminal and exit code.
   a decision the list already had, but skips none.
 - A failure is printed on stderr with its code and, when the CLI knows it, the command to run next.
   That includes a command line it does not understand: stdout stays empty and the message names the
-  `--help` to read.
+  `--help` to read. A session id that starts with `-` reads as a flag; it goes after `--`, which ends
+  the flags: `stavka session show -- <session> <faction>`.
 - While the deployment is down Cloudflare answers in its place, with 502 to 504 or 520 to 530. The CLI
   then says that the deployment does not answer, in the words of the pages, and what to do
   (`DEPLOYMENT_DOWN`, exit 1). Another status the contract does not have is `UNEXPECTED_STATUS`.
@@ -133,13 +135,13 @@ The CLI holds the token in memory for the run, as a redacted value. It does not 
 it, and it does not relay anything `cloudflared` prints. When there is no token, or Access does not
 accept it (expired), the CLI says to run the login command again and exits 3. A redirect to the
 Access login page is reported, never followed. `cloudflared` asks the origin about its Access
-application before it looks for the token; when that fails the CLI reports the network
-(`REQUEST_FAILED`, exit 1), because signing in again would not help.
+application before it looks for the token; when that fails the CLI says that the sign-in helper could
+not reach the deployment (`SIGN_IN_UNREACHABLE`, exit 1), because signing in again would not help.
 
-| Variable             | Default                    | Meaning                                                  |
-| -------------------- | -------------------------- | -------------------------------------------------------- |
-| `STAVKA_ORIGIN`      | `https://stavka.sands.red` | The origin to call and to ask `cloudflared` a token for. |
-| `STAVKA_CLOUDFLARED` | `cloudflared`              | The `cloudflared` executable, when it is not on `PATH`.  |
+| Variable             | Default                    | Meaning                                                                                                                           |
+| -------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `STAVKA_ORIGIN`      | `https://stavka.sands.red` | The origin to call and to ask `cloudflared` a token for. `https` only, except a loopback address: each request carries the token. |
+| `STAVKA_CLOUDFLARED` | `cloudflared`              | The `cloudflared` executable, when it is not on `PATH`.                                                                           |
 
 Running a command against the deployment is a live operator action, like using the web UI. It is
 never part of `pnpm verify` or CI.
