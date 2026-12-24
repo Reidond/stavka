@@ -97,7 +97,8 @@ written. An address written in full stays an address, which some readers make a 
 The Log tab is of the match that is played. The Matches tab lists every match that is over, newest
 first, and opens one: its debrief, what the game reported, and its log. The debrief there can be
 exported and, when no model wrote it, written once by the model, also while a later match is played
-and for a match that has none.
+and for a match that has none. When the model was asked and did not write it, the decision log is the
+text, and the exported file begins with the reason, in the words the page shows above it.
 
 ## Command line
 

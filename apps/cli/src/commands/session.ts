@@ -899,7 +899,8 @@ export const sessionExport = define({
   control: "the Export Markdown button of the Debrief tab and of a match",
   summary: "The debrief as Markdown, on stdout or into a file",
   details: [
-    "Refused with DEBRIEF_NOT_READY until the debrief is ready, as the button is absent until then.",
+    "Refused with DEBRIEF_NOT_READY until the debrief is written, as the button is absent until then.",
+    "When the model could not write it, the file is the decision log and says so first.",
   ],
   config: {
     ...session,

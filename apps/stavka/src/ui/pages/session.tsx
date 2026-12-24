@@ -497,7 +497,8 @@ function DebriefBar(props: {
               {none ? "Write" : "Rewrite"} the debrief with the model
             </Button>
           ) : null}
-          {debrief.status === "ready" ? (
+          {debrief.status === "ready" ||
+          (debrief.status === "failed" && debrief.markdown !== null) ? (
             <Button size="sm" render={<a href={href} download />}>
               Export Markdown
             </Button>

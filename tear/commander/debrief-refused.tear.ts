@@ -4,13 +4,16 @@
 // down; or it answers, and what it answers is no debrief, also when asked once
 // more (`invalid` in section 4.4). The owner reads which of the three it was,
 // and a rewrite the cap refused can be asked for again once there is a higher
-// cap.
+// cap. The decision log stands in for the text and is exported like any debrief
+// (section 5.4), below the reason.
 //
 // - a-debrief-without-a-model-says-why: inference's words are in its state.
 // - the-cap-is-named-when-it-refused-the-last-call: `model_limit` says
 //   `spend_cap` (`packages/commander-api/README.md`) after a call the cap
 //   refused, and is gone once a later call failed for another reason: the page
 //   and the CLI tell the owner by it that a rewrite is refused the same way.
+// - an-export-says-who-did-not-write-it: the file has the text the page shows and,
+//   unless a model wrote it, why none did.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -23,6 +26,8 @@ type Act =
   /** The owner saves the cap of `stavka/heavy`: nothing may be spent, or 50 USD. */
   | { readonly op: "cap"; readonly usd: 0 | 50 }
   | { readonly op: "tick" | "grant" | "end" | "rewrite" }
+  /** The owner exports the debrief: the last one there is, or that of this match by its epoch. */
+  | { readonly op: "export"; readonly byEpoch: boolean }
   /** `prose`: an answer that is no debrief; inference asks once more, and that call is answered too. */
   | { readonly op: "answer"; readonly call: string; readonly how: "well" | "down" | "prose" };
 
@@ -46,6 +51,8 @@ const WHY = {
 /** The debrief's call, or the one more inference makes after an answer it could not read. */
 const asked = (calls: ReadonlyArray<Parameters<typeof tierOf>[0]>) =>
   calls.find((call) => ["heavy", "repair"].includes(tierOf(call)));
+
+const EXPORT = "{session}/debrief/export";
 
 const stack = stavkaHost();
 
@@ -76,6 +83,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     return [
       choice<Act>({ op: "cap", usd: cap === 0 ? 50 : 0 }),
       ...(last === "cap" ? [choice<Act>({ op: "rewrite" }, 2)] : []),
+      ...[true, false].map((byEpoch) => choice<Act>({ op: "export", byEpoch }, 2)),
     ];
   },
   act(w, action) {
@@ -106,6 +114,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.hosts.stavka.send(grant(epoch, 6));
       return;
     }
+    if (action.op === "export") {
+      const query = action.byEpoch ? `?mission_epoch=${epoch}` : "";
+      w.hosts.stavka.send({ as: "operator", method: "GET", path: `${EXPORT}${query}` });
+      return;
+    }
     state.ended = true;
     if (state.cap === 0) state.last = "cap";
     w.hosts.stavka.send(
@@ -125,6 +138,16 @@ export default test<Act, State, { stavka: typeof stack }>({
     // A rewrite the cap refused was not the owner's one: the next is accepted too.
     assert(answer.status === 200, "accepted", `answered ${JSON.stringify(answer)}`);
     acknowledged(w.state.game, call, answer);
+    const { last } = w.state;
+    if (call.as !== "operator" || !call.path.startsWith(EXPORT) || last === null) return;
+    const { markdown } = w.snapshots.stavka.debrief as { markdown: string };
+    const file = String(answer.body);
+    assert(
+      file.includes(markdown) &&
+        (last === "well" || (file.includes("did not write it") && file.includes(WHY[last]))),
+      "an-export-says-who-did-not-write-it",
+      `the last call for it went "${last}", and the file is ${JSON.stringify(file)}`,
+    );
   },
   check(w) {
     const { ended, last } = w.state;

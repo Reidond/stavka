@@ -440,6 +440,13 @@ const CASES: Readonly<Record<string, Case>> = {
       offers: ["Rewrite the debrief with the model"],
     },
   ),
+  "a debrief the model could not write": debrief(
+    { status: "failed", without_model: "model_failed", model_error: "Internal error" },
+    {
+      says: ["Held the ridge.", "The model (stavka/heavy) did not write it: Internal error"],
+      offers: ["Rewrite the debrief with the model", "Export Markdown"],
+    },
+  ),
   "a debrief by the model": debrief(
     { model: "anthropic/claude-x-1", without_model: undefined },
     { says: ["Written by the model anthropic/claude-x-1"], withholds: ["Rewrite the debrief"] },

@@ -14,6 +14,7 @@ import {
   RefusedRequest,
   type SessionError,
 } from "../api";
+import { debriefWriterText } from "../ui/session-view";
 import { Settings } from "./settings";
 import { Commander, describeFailure, Inference } from "./upstream";
 
@@ -285,17 +286,19 @@ export const SessionsHandlersLive = HttpApiBuilder.group(AppApi, "sessions", (ha
                   .getMatch({ params: { ...params, mission_epoch } })
                   .pipe(Effect.map((match) => match.debrief))
           ).pipe(Effect.catch(failed));
-          if (debrief.status !== "ready" || debrief.markdown === null) {
-            return yield* Effect.fail(
-              errorBody("DEBRIEF_NOT_READY", `The debrief is ${debrief.status}`),
-            );
+          const { status, markdown } = debrief;
+          if ((status !== "ready" && status !== "failed") || markdown === null) {
+            return yield* Effect.fail(errorBody("DEBRIEF_NOT_READY", `The debrief is ${status}`));
           }
+          // The decision log in place of the text the model did not write: the file says why, as the page does.
+          const text =
+            status === "failed" ? `${debriefWriterText(debrief)}\n\n${markdown}` : markdown;
           const name =
             `stavka-debrief-${params.session_id}-${params.faction}-epoch-${debrief.mission_epoch}`.replace(
               /[^A-Za-z0-9._-]+/g,
               "_",
             );
-          return HttpServerResponse.text(followsNothing(debrief.markdown), {
+          return HttpServerResponse.text(followsNothing(text), {
             contentType: "text/markdown; charset=utf-8",
             headers: {
               "content-disposition": `attachment; filename="${name}.md"`,
