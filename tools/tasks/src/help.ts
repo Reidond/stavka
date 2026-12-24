@@ -60,7 +60,7 @@ export const TASKS = {
   "deploy-production": {
     command: "pnpm run deploy:production",
     purpose:
-      "Build inference, Commander and the Stavka app from this commit and upload them to Cloudflare in that order. It refuses a commit that is not on origin/main (DEPLOY_ALLOW_UNMERGED=true), uncommitted sources (DEPLOY_ALLOW_DIRTY=true) and another Cloudflare account.",
+      "Build inference, Commander and the Stavka app from this commit and upload them to Cloudflare in that order. It refuses a commit that is not on origin/main (DEPLOY_ALLOW_UNMERGED=true), uncommitted sources (DEPLOY_ALLOW_DIRTY=true) and another Cloudflare account, and uploads nothing when the checkout changed while it was built.",
     options: {
       "--dry-run": "build and let cf validate all three, on any branch; upload nothing",
     },

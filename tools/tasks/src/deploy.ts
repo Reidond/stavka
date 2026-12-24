@@ -411,6 +411,20 @@ export class DeployUsageError extends Data.TaggedError("DeployUsageError")<{
   readonly message: string;
 }> {}
 
+/** What a deployment is made from: the commit, and what git lists as changed in the deployed sources. */
+const readCheckout = (repositoryRoot: string) =>
+  Effect.all({
+    commit: git(repositoryRoot, "Read the commit", "rev-parse", "HEAD"),
+    changes: git(
+      repositoryRoot,
+      "Read the state of the deployed sources",
+      "status",
+      "--porcelain",
+      "--",
+      ...DEPLOYED_SOURCES,
+    ),
+  });
+
 /** `--dry-run` is the one argument; pnpm may pass a leading `--`. */
 export const parseDeployArguments = (
   args: ReadonlyArray<string>,
@@ -428,9 +442,9 @@ export const parseDeployArguments = (
  * `pnpm run deploy:production`: check all three services are present and
  * configured as the contract requires, that the tree is a clean commit of
  * `main`, and that `cf` would upload to the account that serves production; build, bundle and write each service's Build Output stamped with that
- * commit; have `cf` validate all three; then `cf deploy --prebuilt` them in
- * order. With `--dry-run` it ends after the validation, nothing is uploaded and
- * the commit may be of any branch. An explicit operator action; nothing else in
+ * commit; have `cf` validate all three; look whether the checkout is still what
+ * it was; then `cf deploy --prebuilt` them in order. With `--dry-run` it ends
+ * after the validation, nothing is uploaded and the commit may be of any branch. An explicit operator action; nothing else in
  * the repository calls it.
  */
 export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<string>) =>
@@ -452,15 +466,7 @@ export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<str
       const text = yield* fs.readFileString(file).pipe(Effect.option);
       problems.push(...configurationProblems(target, Option.getOrUndefined(text)));
     }
-    const commit = yield* git(repositoryRoot, "Read the commit", "rev-parse", "HEAD");
-    const changes = yield* git(
-      repositoryRoot,
-      "Read the state of the deployed sources",
-      "status",
-      "--porcelain",
-      "--",
-      ...DEPLOYED_SOURCES,
-    );
+    const { commit, changes } = yield* readCheckout(repositoryRoot);
     const merged = yield* git(
       repositoryRoot,
       "Look for the commit on origin/main",
@@ -521,6 +527,15 @@ export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<str
       return yield* Console.error(
         `\nDry run of ${stamp.commitShort} passed: cf validated all three Build Outputs and uploaded nothing.`,
       );
+    }
+    // The builds took minutes: what they read may be neither the commit nor the tree of the stamp.
+    const now = yield* readCheckout(repositoryRoot);
+    if (now.commit !== commit || now.changes !== changes) {
+      return yield* new DeployNotReady({
+        problems: [
+          `the commit or the deployed sources changed since the build of ${stamp.commitShort} began, so it may hold code that is not that commit. Nothing was uploaded. Deploy again from a checkout that nobody changes meanwhile`,
+        ],
+      });
     }
     for (const [index, target] of productionTargets.entries()) {
       // An interrupt leaves production in the same state as a failure.

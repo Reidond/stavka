@@ -11,7 +11,8 @@
 //   (`docs/release/rollback.md`). The two others keep Cloudflare's default.
 // - uploads-what-the-checkout-holds: every service goes live under its own
 //   name, with its Durable Object classes, the code of this tree and the
-//   truth about whether that is a commit; or none does.
+//   truth about whether that is a commit; or none does. None does either when
+//   the commit or a source changed while the task built them.
 // - half-a-login-is-refused: a token without its account id, or the reverse,
 //   uploads nothing.
 // - no-credential-is-printed: neither the token nor the account's id.
@@ -84,6 +85,11 @@ export default test<Call, undefined, { task: typeof task }>({
         in: g.element(["service", "package"] as const),
         allowed: g.element([true, false]),
       }),
+      2,
+    ),
+    odd(
+      "meanwhile",
+      g.object({ is: "meanwhile" as const, does: g.element(["commit", "edit"] as const) }),
       2,
     ),
   ],

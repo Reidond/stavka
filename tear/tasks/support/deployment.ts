@@ -42,8 +42,12 @@ export const OTHER_PROFILE = "another-login";
  * - `cf workers get <worker>`: the Worker in the account of the login that is
  *   active in this directory. `CF_ELSEWHERE` holds an `Elsewhere`.
  * - `cf auth whoami --json`: that login's profile.
+ *
+ * `CF_MEANWHILE` is a command somebody else runs in the checkout during the
+ * first dry run, which is after the builds.
  */
 const CF = `#!/usr/bin/env node
+const { execFileSync } = require("node:child_process");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { basename } = require("node:path");
 const args = process.argv.slice(2);
@@ -74,6 +78,9 @@ const config = JSON.parse(
   readFileSync(".cloudflare/output/v1/workers/default/worker.config.json", "utf8"),
 );
 const dry = args.includes("--dry-run");
+if (dry && config.name === "stavka-inference-v2") {
+  execFileSync("sh", ["-c", process.env.CF_MEANWHILE ?? ""], { cwd: process.env.HOME });
+}
 const mode = args.indexOf("--durable-objects-code-update-mode");
 const faults = ["output " + config.name, ...(dry ? [] : ["upload " + config.name])];
 if (faults.includes(process.env.CF_FAILS)) {
@@ -130,7 +137,9 @@ export type Odd =
   /** The environment holds an API token, an account id, or both. */
   | { readonly is: "credentials"; readonly has: "token" | "account" | "both" }
   /** A source the Commander is built from changed without a commit; `DEPLOY_ALLOW_DIRTY` or not. */
-  | { readonly is: "dirty"; readonly in: "service" | "package"; readonly allowed: boolean };
+  | { readonly is: "dirty"; readonly in: "service" | "package"; readonly allowed: boolean }
+  /** Somebody else commits in the checkout, or changes a deployed source, while the task runs. */
+  | { readonly is: "meanwhile"; readonly does: "commit" | "edit" };
 
 export type Call =
   /** A commit that changes a deployed source; it is not on `origin/main` yet. */
@@ -260,6 +269,13 @@ const make = (trial: Trial, odd: Odd): Record<string, string> => {
     case "dirty":
       edit(trial, odd.in);
       return odd.allowed ? { DEPLOY_ALLOW_DIRTY: "true" } : {};
+    case "meanwhile":
+      return {
+        CF_MEANWHILE:
+          odd.does === "edit"
+            ? `echo '// changed' >> ${EDITED.service}`
+            : "git commit --quiet --allow-empty --message meanwhile",
+      };
     case "address":
     case "name": {
       const { [odd.is === "name" ? "name" : odd.key]: _, ...others } = settingsOf(odd.worker);
