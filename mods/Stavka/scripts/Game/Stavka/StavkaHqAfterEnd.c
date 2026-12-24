@@ -45,6 +45,8 @@ modded class SCR_GameOverScreenContentUIComponent
     WidgetFlags flags = WidgetFlags.VISIBLE | WidgetFlags.IGNORE_CURSOR | WidgetFlags.NOFOCUS | WidgetFlags.BLEND | WidgetFlags.WRAP_TEXT | WidgetFlags.NO_LOCALIZATION;
     TextWidget line = TextWidget.Cast(workspace.CreateWidget(WidgetType.TextWidgetTypeID, flags, Color.White, 0, column));
     if (!line) return;
+    // A new text widget is centred; the game's own text on this screen is not.
+    line.ClearFlags(WidgetFlags.CENTER | WidgetFlags.VCENTER);
     if (heading)
     {
       line.SetFont(STAVKA_HEADING_FONT);
