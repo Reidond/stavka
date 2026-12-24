@@ -188,11 +188,12 @@ class StavkaHqSquads
   // The soldiers of one squad (the catalog's fire team).
   static const int SQUAD_SOLDIERS = 4;
   // One seat's soldiers are at most this part of the engine's active-AI limit
-  // (32 of 128): the game gives its lowest tier, ambient patrols, half of the
-  // limit (SCR_EAISpawnImportance), so two seats leave that half alone.
+  // (32 of 128): the 64 of two seats in one fight is about what one server
+  // frame at 60 FPS holds. A smaller part gives players nothing, because the
+  // game's ambient patrols take whatever is free (README, "A seat's share").
   static const float SEAT_SHARE = 0.25;
-  // Nothing is recruited above this part of the limit: where the engine stops
-  // base defenders. The rest is for hired and player-led soldiers.
+  // Nothing is recruited above this part of the limit. The rest is for hired
+  // and player-led soldiers, as far as ambient patrols leave it.
   static const float AI_SHARE = 0.9;
   // What a player pays at a base on 1.9.0.42, the same for both sides: the
   // dearest ready-made loadout (169), a full group of four soldiers, a
@@ -601,8 +602,6 @@ class StavkaHqSquads
 
   // It fights: one of it sees an enemy, or saw one in the last 10 s (the game's
   // SCR_AIGroupPerception), or is under fire. Not a wound: that threat stays.
-  // Or the engine has switched one of it off because nobody is near (AIAgent:
-  // the maximum LOD).
   bool Excused(StavkaHqSquad squad)
   {
     if (!squad.group) return false;
@@ -619,7 +618,6 @@ class StavkaHqSquads
     foreach (AIAgent agent : agents)
     {
       if (!agent) continue;
-      if (agent.GetLOD() == AIAgent.GetMaxLOD()) return true;
       SCR_AIUtilityComponent soldier = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
       if (soldier && soldier.m_ThreatSystem && soldier.m_ThreatSystem.GetThreatMeasureWithoutInjuryFactor() >= UNDER_FIRE) return true;
     }

@@ -26,8 +26,8 @@
 // owned by a key) on every squad the commander controls, removed when the
 // squad is gone. Nothing else is touched: which patrols exist, their faction,
 // strength and waypoints, the spawn and despawn distances, the active-AI
-// budget (ambient patrols are SCR_EAISpawnImportance.LOW and stop appearing
-// at half the server's limit), and what a patrol does when its base falls
+// budget (ambient patrols appear until the server's limit is full), and what
+// a patrol does when its base falls
 // (SCR_CampaignMilitaryBaseComponent sends live remnants to retake it and
 // retires the rest) are the engine's own.
 //
