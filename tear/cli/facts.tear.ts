@@ -56,6 +56,8 @@ const REFUSED = "tier stavka/heavy reached its daily spend cap of 5 USD";
 /** Its words when the cap is not reached yet, and the calls on their way can reach it. */
 const HELD =
   "tier stavka/heavy can reach its daily spend cap of 5 USD with the calls being made now; ask again when they have ended";
+/** What lifts a cap that is reached: the pause says it, and a refused rewrite in the same words. */
+const UNTIL_CAP_LIFTS = "until 00:00 UTC or until a higher cap is saved on the Models page";
 
 /** As many commands as a session lists, newest first; the place of the last is told apart from them. */
 const FULL = Array.from({ length: 200 }, (_, at) => ({ command_id: `c3-${240 - at}` }));
@@ -115,9 +117,8 @@ const CASES: Readonly<Record<string, Case>> = {
     says: [
       "out of money for today",
       "daily spend cap",
-      "higher cap",
+      `Calls to this tier are refused ${UNTIL_CAP_LIFTS}`,
       "renew the grant",
-      "00:00 UTC",
     ],
     never: ["spend_cap"],
   },
@@ -149,11 +150,8 @@ const CASES: Readonly<Record<string, Case>> = {
     says: [
       REFUSED,
       "stavka session rewrite",
-      "rewrite is refused the same way",
-      "not used up",
-      "higher cap",
-      "Models page",
-      "00:00 UTC",
+      `a rewrite is refused ${UNTIL_CAP_LIFTS}`,
+      "A refused rewrite is not used up",
     ],
     never: ["was asked", "calls being made now"],
   },
@@ -164,7 +162,11 @@ const CASES: Readonly<Record<string, Case>> = {
       model_error: HELD,
       model_limit: { reason: "spend_cap", reset_at_ms: null },
     }),
-    says: [HELD, "rewrite is refused the same way", "not used up", "higher cap"],
+    says: [
+      HELD,
+      "a rewrite is refused until they have ended or until a higher cap is saved on the Models page",
+      "A refused rewrite is not used up",
+    ],
     never: ["was asked", "00:00 UTC"],
   },
   "a debrief the provider's outage left without a model": {
@@ -172,6 +174,22 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(`${S}/debrief`, { without_model: "model_failed", model_error: "Internal error" }),
     says: ["did not write it: Internal error", "stavka session rewrite"],
     never: ["was asked", "spend cap", "higher cap"],
+  },
+  "a failed debrief no text was kept of": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, {
+      status: "failed",
+      markdown: null,
+      without_model: "model_failed",
+      model_error: REFUSED,
+    }),
+    says: [
+      "The debrief could not be written",
+      `did not write it: ${REFUSED}`,
+      "No text of it was kept",
+    ],
+    // The tier was not asked, and no log stands in for the text.
+    never: ["did not return a debrief", "kept as its text"],
   },
   "a debrief a rate limit stopped": {
     args: ["session", "debrief", ...ONE],

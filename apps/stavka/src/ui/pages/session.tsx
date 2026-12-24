@@ -39,6 +39,7 @@ import { RouteLink } from "../router";
 import {
   commandsTabLabel,
   debriefCauseText,
+  debriefEmptyText,
   debriefWriterText,
   type Decider,
   decisionIntentText,
@@ -475,23 +476,9 @@ function Debrief(props: {
       </div>
     );
   }
-  const text = {
-    unavailable: [
-      "No debrief yet",
-      "The debrief is written when the mission ends: when the game reports it, or when you end the mission here.",
-    ],
-    writing: [
-      "Writing the debrief",
-      "The heavy tier is writing it from the decision log. This page checks again every 10 seconds.",
-    ],
-    failed: [
-      "The debrief could not be written",
-      "The heavy tier did not return a debrief for this mission. The decision log itself is kept as its text.",
-    ],
-    ready: ["No debrief text", "The debrief is marked ready but has no text."],
-  }[status] as [string, string];
+  const [title, text] = debriefEmptyText(debrief.data, "page");
   return (
-    <Empty title={text[0]} description={text[1]}>
+    <Empty title={title} description={text}>
       <Button size="sm" onClick={debrief.refresh}>
         Check again
       </Button>

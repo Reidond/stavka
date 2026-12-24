@@ -364,21 +364,31 @@ const CASES: Readonly<Record<string, Case>> = {
     {
       says: [
         `did not write it: ${CAP_REFUSED}`,
-        "rewrite is refused the same way",
-        "not used up",
-        "higher cap",
-        "Models page",
-        "00:00 UTC",
+        "a rewrite is refused until 00:00 UTC or until a higher cap is saved on the Models page",
+        "A refused rewrite is not used up",
       ],
       never: ["was asked", "calls being made now"],
+      // The cap can have been raised since.
       offers: ["Rewrite the debrief with the model"],
+    },
+  ),
+  "a failed debrief no text was kept of": debrief(
+    { status: "failed", markdown: null, without_model: "model_failed", model_error: CAP_REFUSED },
+    {
+      says: [
+        "The debrief could not be written",
+        `did not write it: ${CAP_REFUSED}`,
+        "No text of it was kept",
+      ],
+      // The tier was not asked, and no log stands in for the text.
+      never: ["did not return a debrief", "kept as its text"],
     },
   ),
   "a debrief the provider's outage left without a model": debrief(
     { without_model: "model_failed", model_error: "Internal error" },
     {
       says: ["did not write it: Internal error"],
-      never: ["rewrite is refused the same way"],
+      never: ["a rewrite is refused", "not used up"],
       offers: ["Rewrite the debrief with the model"],
     },
   ),
