@@ -13,7 +13,9 @@
 //   every tier the owner did not type into as it was saved just before it.
 // - a-refused-save-says-so: a save that was refused saved nothing, and its
 //   message and code are on the page.
-import { type Choice, choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+// - behind-is-refused: a save from a page that has not read the mapping since
+//   it was saved elsewhere is refused as `MAPPING_CHANGED`, and no other is.
+import { type Choice, choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import {
   type Answered,
@@ -23,8 +25,6 @@ import {
   type Snap,
   type Tier,
 } from "../support/owner-pages.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/417";
 
 /** The tiers in the order of the page's fields, with the name `stavka models save` has for each. */
 const TIERS: ReadonlyArray<Tier> = ["stavka/sergeant", "stavka/commander", "stavka/heavy"];
@@ -131,6 +131,12 @@ export default test<Act, State, { page: typeof page }>({
       "one-save-sent",
     ).toEqual(["PUT /api/operator/models/tiers"]);
     const refusal = made[0]?.refusal ?? null;
+    // The page reads the mapping every 30 s, so one that was behind may have caught up.
+    if (!saved.behind || refusal !== null) {
+      expect(refusal?.code ?? null, "behind-is-refused").toEqual(
+        saved.behind ? "MAPPING_CHANGED" : null,
+      );
+    }
     const before = caps(saved.tiers);
     const after = caps(tiers);
     if (refusal !== null) {
@@ -144,10 +150,6 @@ export default test<Act, State, { page: typeof page }>({
       Object.fromEntries(
         TIERS.filter((tier) => tier !== saved.tier).map((tier) => [tier, mapping[tier]]),
       );
-    const [was, is] = [untouched(before), untouched(after)];
-    if (saved.behind && JSON.stringify(was) !== JSON.stringify(is)) {
-      knownBug("a-save-from-an-older-view-undoes-the-newer-one", { issue: ISSUE });
-    }
-    expect(is, "untouched-tiers-stay").toEqual(was);
+    expect(untouched(after), "untouched-tiers-stay").toEqual(untouched(before));
   },
 });

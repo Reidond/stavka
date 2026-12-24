@@ -79,6 +79,13 @@ const CASES: Readonly<Record<string, Case>> = {
     "PROBE_REJECTED",
     5,
   ),
+  "mapping saved elsewhere": refused(
+    ["models", "save", "--commander-cap", "3"],
+    `PUT ${O}/models/tiers`,
+    409,
+    "MAPPING_CHANGED",
+    5,
+  ),
   "bad request": refused(
     ["session", "mode", ...ONE, "rule"],
     `PUT ${S}/mode`,

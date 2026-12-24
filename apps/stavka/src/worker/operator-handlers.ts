@@ -180,6 +180,8 @@ const fromInference = (error: unknown): Effect.Effect<never, ModelError> => {
   switch (known?.code) {
     case "BAD_REQUEST":
       return Effect.fail(errorBody("BAD_REQUEST", known.message));
+    case "MAPPING_CHANGED":
+      return Effect.fail(errorBody("MAPPING_CHANGED", known.message));
     case "INTERNAL":
       return Effect.fail(errorBody("INTERNAL", known.message));
     default:

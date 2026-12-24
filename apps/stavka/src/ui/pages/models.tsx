@@ -3,6 +3,7 @@ import {
   type Tier,
   TIER_OPERATION,
   type TierMapping,
+  type TierSave,
   type TierSettings,
 } from "@stavka/inference-api";
 import { Effect } from "effect";
@@ -12,7 +13,7 @@ import { ago, count, latency, usd, utcDay } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
 import { Button } from "../kit/button";
 import { label } from "../kit/cn";
-import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
+import { Badge, Banner, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { TextField } from "../kit/form";
 import { PageHeader, Panel, Table } from "../kit/layout";
 import {
@@ -20,12 +21,15 @@ import {
   type Draft,
   draftsFrom,
   lostCallsText,
+  MAPPING_REPLACED,
   notStartedText,
   parseCap,
   probeLabel,
   probesTodayText,
   probeTone,
   providerStates,
+  sameDrafts,
+  saveFailureTitle,
   saveStep,
   saveStepText,
   saveSummary,
@@ -70,9 +74,15 @@ function TierEditor(props: {
   const [drafts, setDrafts] = useState(() => draftsFrom(props.mapping));
   const [probes, setProbes] = useState<Partial<Record<Tier, ProbeResult>>>({});
   const [probing, setProbing] = useState<Tier | null>(null);
+  /** The mapping the form was filled in for: a save names it, and is refused once another is saved. */
+  const [base, setBase] = useState(props.mapping);
+  /** When this form's own last save was saved. */
+  const [own, setOwn] = useState<number | null>(null);
+  /** What was typed went for a mapping saved somewhere else. */
+  const [replaced, setReplaced] = useState(false);
   const save = useAction(
-    (api, payload: TierSettings) => api.models.putTiers({ payload }),
-    undefined,
+    (api, payload: TierSave) => api.models.putTiers({ payload }),
+    (mapping) => setOwn(mapping.updated_at_ms),
     SAVE_TIMEOUT_MS,
   );
   const probe = useAction(
@@ -84,19 +94,30 @@ function TierEditor(props: {
     PROBE_TIMEOUT_MS,
   );
   // A saved mapping replaces what was typed, probed and refused here before it.
-  const [saved, setSaved] = useState(props.mapping.updated_at_ms);
-  if (saved !== props.mapping.updated_at_ms) {
-    setSaved(props.mapping.updated_at_ms);
-    setDrafts(draftsFrom(props.mapping));
+  if (base.updated_at_ms !== props.mapping.updated_at_ms) {
+    // The refusal of a save made from the older mapping says so itself, and stays.
+    const refused = save.error?.code === "MAPPING_CHANGED";
+    // This form's own save can be read before its answer is here.
+    const elsewhere = own !== props.mapping.updated_at_ms && !save.pending;
+    const next = draftsFrom(props.mapping);
+    const typed = !sameDrafts(drafts, draftsFrom(base)) && !sameDrafts(drafts, next);
+    setReplaced(elsewhere && !refused && typed);
+    setBase(props.mapping);
+    setDrafts(next);
     setProbes({});
-    save.clear();
+    if (!refused) save.clear();
     probe.clear();
   }
   const settings = settingsFrom(drafts);
-  const edit = (tier: Tier, change: Partial<Draft>) =>
+  const edit = (tier: Tier, change: Partial<Draft>) => {
+    setReplaced(false);
+    // What is typed from here on is typed into the mapping that the refusal brought.
+    if (save.error?.code === "MAPPING_CHANGED") save.clear();
     setDrafts({ ...drafts, [tier]: { ...drafts[tier], ...change } });
+  };
   const runSave = async (payload: TierSettings) => {
-    await save.run(payload);
+    setReplaced(false);
+    await save.run({ ...payload, expected_updated_at_ms: base.updated_at_ms });
     props.onChanged();
   };
   const runProbe = async (tier: Tier) => {
@@ -108,17 +129,17 @@ function TierEditor(props: {
 
   return (
     <div className="flex flex-col">
-      {save.error === undefined && probe.error === undefined ? null : (
+      {save.error === undefined && probe.error === undefined && !replaced ? null : (
         <div className="flex flex-col gap-2 border-b border-line p-3">
-          {save.error === undefined ? null : (
-            <FailureBanner
-              title={
-                save.error.code === "PROBE_REJECTED"
-                  ? "Nothing was saved: a changed model failed its probe"
-                  : "The mapping was not saved"
-              }
-              error={save.error}
+          {replaced ? (
+            <Banner
+              tone="warn"
+              title={MAPPING_REPLACED.title}
+              description={MAPPING_REPLACED.text}
             />
+          ) : null}
+          {save.error === undefined ? null : (
+            <FailureBanner title={saveFailureTitle(save.error.code)} error={save.error} />
           )}
           {probe.error === undefined ? null : (
             <FailureBanner title="The probe was not run" error={probe.error} />

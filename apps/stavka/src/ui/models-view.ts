@@ -105,6 +105,28 @@ export const saveSummary = (mapping: TierMapping, drafts: Drafts): string => {
   return `Saving probes ${probed.join(", ")} first. If a probe fails, nothing is saved.`;
 };
 
+/** Whether two forms hold the same text. */
+export const sameDrafts = (one: Drafts, other: Drafts): boolean =>
+  TIERS.every((tier) => one[tier].model === other[tier].model && one[tier].cap === other[tier].cap);
+
+/**
+ * The title over a save that saved nothing. A save sends every tier, so one
+ * made from a mapping that was saved over meanwhile is refused: it would put
+ * the older models and caps back.
+ */
+export const saveFailureTitle = (code: string): string =>
+  code === "PROBE_REJECTED"
+    ? "Nothing was saved: a changed model failed its probe"
+    : code === "MAPPING_CHANGED"
+      ? "Nothing was saved: the mapping was saved somewhere else first"
+      : "The mapping was not saved";
+
+/** The form was filled in for a mapping that was saved over from somewhere else. */
+export const MAPPING_REPLACED = {
+  title: "The mapping was saved somewhere else",
+  text: "The form shows that mapping now. What was typed here and not saved is gone: type it again and save.",
+} as const;
+
 // --- probes -------------------------------------------------------------------
 
 export const probeTone: Record<ProbeResult["status"], Tone> = {

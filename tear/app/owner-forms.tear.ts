@@ -69,7 +69,12 @@ interface Due {
 interface State {
   act: Act | null;
   /** The writes before this form, the mission and the mapping it was filled in for. */
-  before: { readonly sent: number; readonly epoch: number; readonly tiers: Mapping } | null;
+  before: {
+    readonly sent: number;
+    readonly epoch: number;
+    readonly tiers: Mapping;
+    readonly savedAtMs: number | null;
+  } | null;
   /** The last button pressed: whether it could be, and in which dialog. */
   last: Pressed | null;
   /** The name of the button that asked for the install. */
@@ -134,7 +139,7 @@ const steps = (act: Act): ReadonlyArray<Call> => {
 };
 
 const due = (act: Act, { before, last }: State, session: string): Due => {
-  const { epoch, tiers } = before!;
+  const { epoch, tiers, savedAtMs } = before!;
   // Each form of a mission starts one of its own.
   const mission = { mission_epoch: epoch + 1 };
   switch (act.op) {
@@ -148,7 +153,12 @@ const due = (act: Act, { before, last }: State, session: string): Due => {
             ? {
                 method: "PUT",
                 path: "/api/operator/models/tiers",
-                body: { ...tiers, [act.tier]: { model, daily_spend_cap_usd: cap } },
+                // A save names the mapping the page read (`packages/inference-api/README.md`).
+                body: {
+                  ...tiers,
+                  [act.tier]: { model, daily_spend_cap_usd: cap },
+                  expected_updated_at_ms: savedAtMs,
+                },
               }
             : null,
         // Only a model that is not the saved one is probed.
@@ -251,9 +261,9 @@ export default test<Act, State, { page: typeof page }>({
     ),
   ],
   act(w, action) {
-    const { sent, epoch, tiers } = w.snapshots.page as Snap;
+    const { sent, epoch, tiers, savedAtMs } = w.snapshots.page as Snap;
     w.state.act = action;
-    w.state.before = { sent: sent.length, epoch, tiers };
+    w.state.before = { sent: sent.length, epoch, tiers, savedAtMs };
     for (const call of steps(action)) w.hosts.page.send(call);
   },
   reply(w, sent, raw) {

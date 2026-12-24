@@ -8,6 +8,7 @@ import {
   probeLabel,
   probesTodayText,
   providerStates,
+  saveFailureTitle,
   saveStep,
   saveStepText,
   saveSummary,
@@ -228,6 +229,7 @@ export const modelsSave = define({
   summary: "Save the tier mapping and spend caps",
   details: [
     "Starts from the saved mapping, as the form does, and changes only what the flags name.",
+    "If the mapping is saved from somewhere else between this command's read and its save, nothing is saved (MAPPING_CHANGED, exit 5): the save would have put the older models and caps back.",
     "Prints what the save will do before sending it: a tier whose model changed is probed first (a live model call), and if a probe fails nothing is saved (PROBE_REJECTED, exit 5).",
     "--dry-run prints that and sends nothing.",
   ],
@@ -278,15 +280,20 @@ export const modelsSave = define({
         return yield* emit({ dry_run: true, settings }, () => "Dry run: nothing was sent.");
       }
       const next = yield* operator
-        .call((api) => api.models.putTiers({ payload: settings }))
+        .call((api) =>
+          api.models.putTiers({
+            payload: { ...settings, expected_updated_at_ms: mapping.updated_at_ms },
+          }),
+        )
         .pipe(
           Effect.mapError((error) =>
-            error.code === "PROBE_REJECTED"
+            error.code === "PROBE_REJECTED" || error.code === "MAPPING_CHANGED"
               ? new CliFailure({
                   kind: error.kind,
                   code: error.code,
-                  message: `Nothing was saved: a changed model failed its probe. ${error.message}`,
-                  detail: error.detail,
+                  message: `${saveFailureTitle(error.code)}. ${error.message}`,
+                  ...(error.hint === undefined ? {} : { hint: error.hint }),
+                  ...(error.detail === undefined ? {} : { detail: error.detail }),
                 })
               : error,
           ),

@@ -6,6 +6,7 @@ import { HttpApiBuilder } from "effect/http-api";
 import {
   type BadRequestError,
   InferenceService,
+  type MappingChangedError,
   type ProbeRejectedError,
 } from "./inference-service";
 import type { ReplayMiss } from "./model-backend";
@@ -19,6 +20,17 @@ type Rejection = {
   readonly message: string;
   readonly probes: ProbeRejectedError["probes"];
 };
+
+type Changed = { readonly code: "MAPPING_CHANGED"; readonly message: string };
+
+const mappingChanged = (error: MappingChangedError): Effect.Effect<never, Changed> =>
+  Effect.fail({
+    code: "MAPPING_CHANGED",
+    message:
+      error.updated_at_ms === null
+        ? "this save was made from a mapping that is no longer saved; nothing of it was saved. Read the mapping and save again"
+        : `the mapping was saved again at ${new Date(error.updated_at_ms).toISOString()}, after the one this save was made from; nothing of this one was saved. Read the mapping and save again`,
+  });
 
 const badRequest = (error: BadRequestError): Effect.Effect<never, Failure> =>
   Effect.fail({ code: "BAD_REQUEST", message: error.message });
@@ -55,6 +67,20 @@ const failure = (
 ): Effect.Effect<never, Failure> =>
   error._tag === "BadRequestError" ? badRequest(error) : internal(error);
 
+/** A save that saved nothing: its probes failed, its mapping was saved over, or the service failed. */
+const notSaved = (
+  error: BadRequestError | RepositoryError | ReplayMiss | ProbeRejectedError | MappingChangedError,
+): Effect.Effect<never, Failure | Rejection | Changed> => {
+  switch (error._tag) {
+    case "ProbeRejectedError":
+      return probeRejected(error);
+    case "MappingChangedError":
+      return mappingChanged(error);
+    default:
+      return failure(error);
+  }
+};
+
 export const InferenceGroupLive = HttpApiBuilder.group(InferenceApi, "inference", (handlers) =>
   Effect.gen(function* () {
     const service = yield* InferenceService;
@@ -63,15 +89,7 @@ export const InferenceGroupLive = HttpApiBuilder.group(InferenceApi, "inference"
       .handle("decide", ({ payload }) => service.decide(payload).pipe(Effect.catch(failure)))
       .handle("probe", ({ payload }) => service.probe(payload).pipe(Effect.catch(failure)))
       .handle("getTiers", () => service.getTiers.pipe(Effect.catch(failure)))
-      .handle("putTiers", ({ payload }) =>
-        service
-          .putTiers(payload)
-          .pipe(
-            Effect.catch((error) =>
-              error._tag === "ProbeRejectedError" ? probeRejected(error) : failure(error),
-            ),
-          ),
-      )
+      .handle("putTiers", ({ payload }) => service.putTiers(payload).pipe(Effect.catch(notSaved)))
       .handle("usage", ({ query }) =>
         service.usage({ from: query.from, to: query.to }).pipe(Effect.catch(failure)),
       );
