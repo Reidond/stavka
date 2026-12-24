@@ -430,8 +430,8 @@ perceives. The Commander adds them up per base and per squad itself.
 
 `KNOWN_FAILURE_REASONS` (`src/commands.ts`) lists every `reason` the addon puts
 on a `failed` receipt. `destination_not_reached`: the engine gave up a move,
-attack, sweep or defend while the squad was still more than the order's radius
-plus 50 m from its destination, a defend only while its squad had not yet
+attack, sweep, patrol or defend while the squad was still more than the order's
+radius plus 50 m from its destination, a defend only while its squad had not yet
 reached its post, and the one repeat of the order the addon makes by itself
 ended the same way. `cannot_despawn_now`: a living player is near the squad a
 `despawn_group` names, and it can join no other. The Commander leaves that squad

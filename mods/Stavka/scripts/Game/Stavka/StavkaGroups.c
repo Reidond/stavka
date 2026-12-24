@@ -10,8 +10,7 @@ class StavkaManagedGroup
   // The campaign base an attack or sweep order is aimed at, when its
   // destination lies inside that base's capture area.
   string targetBase;
-  // Where a move, attack, sweep or defend order sends the squad, and how close
-  // counts.
+  // Where an order sends the squad, and how close counts.
   vector destination;
   float arrivalRadius;
   // The waypoint prefab of the running order, and whether the order was
@@ -20,7 +19,8 @@ class StavkaManagedGroup
   bool retried;
   // Whether the squad has stood within the order's radius plus ARRIVAL_MARGIN
   // of its destination since the order was given: a hold whose post it
-  // reached was carried out, wherever a fight takes the squad afterwards.
+  // reached was carried out, wherever a fight takes the squad afterwards, and
+  // a sweep that still searches at its deadline.
   bool arrived;
   // The order a spawn gave its own squad is still running. Its receipt was
   // the spawn's, so only the squad's status is left to follow (Refresh).
@@ -482,6 +482,8 @@ class StavkaGroups
       hq.Select(command);
       return;
     }
+    // In a reply that was on its way when the match ended.
+    if (left) { Result(command.id, "failed", "control_lost"); return; }
     if (command.kind == "select_hq_task") { Result(command.id, "failed", "invalid_or_unsupported_command"); return; }
     if (!command.valid) { Result(command.id, "failed", "invalid_or_unsupported_command"); return; }
     if (!command.behavior.IsEmpty() && command.behavior != "native" && command.behavior != "defend")
@@ -817,7 +819,7 @@ class StavkaGroups
     managed.arrivalRadius = command.radius;
     managed.waypointPrefab = prefab;
     managed.retried = false;
-    managed.arrived = false;
+    managed.arrived = vector.DistanceXZ(managed.state.position, position) <= command.radius + ARRIVAL_MARGIN;
     SCR_AIGroupUtilityComponent utility = Utility(managed);
     if (utility) utility.m_iStavkaMoveError = -1;
     if (command.kind == "attack_group" || command.kind == "sweep_group") managed.targetBase = BaseAt(asked);
@@ -871,16 +873,20 @@ class StavkaGroups
     SCR_EntityHelper.DeleteEntityAndChildren(managed.entity);
   }
 
-  // An empty squad whose last living soldiers are with players ends here: its
-  // order fails and the loss is reported. Returns whether it did.
-  bool EndTaken(StavkaManagedGroup managed)
+  // An empty squad whose last soldiers are with players ends here: its order
+  // fails and the loss is reported. `last` is how many it was last seen with.
+  // With one of those missing the squad was destroyed, also when a soldier
+  // recruited earlier is alive. Returns whether it ended here.
+  bool EndTaken(StavkaManagedGroup managed, int last)
   {
     bool taken;
     foreach (IEntity member : managed.members)
     {
-      if (member && Alive(member) && (!managed.heldBy.IsEmpty() || PlayerGroupOf(member))) taken = true;
+      if (!member || !Alive(member) || (managed.heldBy.IsEmpty() && !PlayerGroupOf(member))) continue;
+      taken = true;
+      if (!managed.recruited.Contains(member)) last--;
     }
-    if (!taken) return false;
+    if (!taken || last > 0) return false;
     Cancel(managed, "control_lost");
     if (managed.heldBy.IsEmpty()) Event("group_control_lost", managed.state.id, managed.state.position);
     Print("[Stavka] Group " + managed.state.id + ": a player recruited its last soldier; the squad no longer exists.", LogLevel.NORMAL);
@@ -911,7 +917,7 @@ class StavkaGroups
         // The engine deletes a group with its last member. Players who
         // recruited every soldier of a squad emptied it that way: the squad
         // is gone for the Commander, and nobody died.
-        if (EndTaken(managed)) { removed.Insert(id); continue; }
+        if (EndTaken(managed, managed.state.current)) { removed.Insert(id); continue; }
         // Otherwise that squad was destroyed, not taken over.
         Cancel(managed, "group_destroyed");
         removed.Insert(id);
@@ -960,7 +966,8 @@ class StavkaGroups
       }
       AIAgent leader = managed.entity.GetLeaderAgent();
       if (leader && leader.GetControlledEntity()) managed.state.position = leader.GetControlledEntity().GetOrigin();
-      if (count < managed.state.current) Event("casualty", id, managed.state.position, "urgent");
+      int last = managed.state.current;
+      if (count < last) Event("casualty", id, managed.state.position, "urgent");
       managed.state.current = count;
       managed.state.maximum = Math.Max(count, managed.state.maximum);
       if (managed.pendingKind == "spawn_group" && !managed.pendingCommand.IsEmpty())
@@ -1005,7 +1012,7 @@ class StavkaGroups
       }
       else if (count == 0)
       {
-        if (EndTaken(managed)) { removed.Insert(id); continue; }
+        if (EndTaken(managed, last)) { removed.Insert(id); continue; }
         Cancel(managed, "group_destroyed");
         if (managed.spawnedByStavka) DeleteGroup(managed);
         removed.Insert(id);
@@ -1025,9 +1032,8 @@ class StavkaGroups
           // squad cannot walk to its post. Only a squad that is near where
           // it was sent, or that reached the post it holds, has carried the
           // order out.
-          bool travels = managed.pendingKind == "move_group" || managed.pendingKind == "attack_group" || managed.pendingKind == "sweep_group";
-          bool holdsAfar = managed.pendingKind == "defend_group" && !managed.arrived;
-          bool lost = (travels || holdsAfar) && remaining > managed.arrivalRadius + ARRIVAL_MARGIN;
+          bool held = managed.pendingKind == "defend_group" && managed.arrived;
+          bool lost = !held && remaining > managed.arrivalRadius + ARRIVAL_MARGIN;
           bool again;
           if (lost)
           {
@@ -1055,16 +1061,18 @@ class StavkaGroups
             managed.state.status = "idle";
           }
         }
-        else if (BaseTaken(managed.targetBase))
+        else if (BaseTaken(managed.targetBase) || (now > managed.deadline && managed.pendingKind == "sweep_group" && managed.arrived))
         {
           // The base the squad was sent against is the commander's and no
-          // enemy stands in it: the order has nothing left to do.
+          // enemy stands in it: the order has nothing left to do. A sweep
+          // searches for ten minutes once the squad is there: at the deadline
+          // it was carried out too.
           Result(managed.pendingCommand, "completed");
           managed.pendingCommand = "";
           ClearWaypoint(managed);
           managed.state.status = "idle";
         }
-        else if (now > managed.deadline && managed.pendingKind != "defend_group" && managed.pendingKind != "patrol_group")
+        else if (now > managed.deadline && managed.pendingKind != "defend_group")
         {
           Print("[Stavka] Order " + managed.pendingCommand + ": not done in 900 s, the squad at " + Place(managed.state.position) + ", " + Math.Round(remaining).ToString() + " m from its destination, move error " + MoveError(managed) + ".", LogLevel.NORMAL);
           Cancel(managed, "order_timeout");

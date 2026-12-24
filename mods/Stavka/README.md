@@ -172,10 +172,10 @@ Manpower returns with held bases: one a minute for each base of the
 commander's faction, headquarters included, up to the profile's `manpower`
 (`StavkaGroups.Income`). Only the bridge turns it on.
 
-When the engine drops the waypoint of a move, attack or sweep while the squad
-is far from its destination, the addon gives the same waypoint again once and
-logs the engine's reason, kept by a `modded class SCR_AIGroupUtilityComponent`
-in `StavkaSeizing.c` (`OnMoveFailed`):
+When the engine drops the waypoint of a move, attack, sweep or patrol while the
+squad is far from its destination, the addon gives the same waypoint again once
+and logs the engine's reason, kept by a `modded class
+SCR_AIGroupUtilityComponent` in `StavkaSeizing.c` (`OnMoveFailed`):
 
 ```text
 [Stavka] Order c1796934341-201: waypoint dropped 630 m from its destination, the squad at 1201,3340, 13 s after the order, move error STUCK; given again once.

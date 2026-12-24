@@ -6,12 +6,16 @@
 // mission's groups are adopted; more orders in one epoch than the bridge keeps
 // receipts for, and old ones asked again; the manpower of a spawn that fails
 // because its squad was destroyed, ordered or despawned while it formed up;
+// a squad a player recruits from while it forms up, and one that is killed
+// while a player has one of its soldiers; how a patrol and a sweep end;
 // that the squads leave room under the engine's AI limit for players' soldiers;
 // what a base out of radio range says, with and without a squad at it;
 // the status of a squad at its first objective; a contact who dies out of
 // sight; a squad sent where one of its soldiers already stands; what the bridge
-// leaves behind when a 409 stops it in the middle of a capture; and where a
-// base's antenna goes, and how often. The result is
+// leaves behind when a 409 stops it in the middle of a capture, and that it
+// carries out no order after that; and where a base's antenna goes, and how
+// often. A player is a stand-in: an id no client holds, in a group of players
+// the game makes (StavkaSmoke.CheckPlayerControl). The result is
 // $profile:stavka-core-smoke-result.json.
 class StavkaCoreSmoke
 {
@@ -47,6 +51,12 @@ class StavkaCoreSmoke
   int squadsBefore;
   int engineLimit;
   ref array<SCR_AIGroup> others = {};
+  // A player's group, and the soldiers he recruited: one of a squad that forms
+  // up, one of a squad that is killed afterwards.
+  SCR_AIGroup players;
+  IEntity early;
+  IEntity survivor;
+  float sweepAt = -1;
   // Registries of their own, for what the bridge does only at its start and
   // for antennas.
   ref StavkaGroups adopter;
@@ -136,6 +146,14 @@ class StavkaCoreSmoke
     return receipt && receipt.status == "completed";
   }
 
+  string Answer(string id)
+  {
+    StavkaCommandReceipt receipt = bridge.registry.receipts.Get(id);
+    if (!receipt) return "none";
+    if (receipt.reason.IsEmpty()) return receipt.status;
+    return receipt.status + " " + receipt.reason;
+  }
+
   vector At(string base)
   {
     return bridge.registry.bases.Get(base).GetOwner().GetOrigin();
@@ -188,6 +206,7 @@ class StavkaCoreSmoke
       return;
     }
     if (phase >= 20 && phase < 30) { Orders(now); return; }
+    if (phase >= 50) { Ends(now); return; }
     if (phase >= 40) { Limit(now); return; }
     if (phase >= 30) { Antennas(now); return; }
     if (phase == 2)
@@ -299,6 +318,8 @@ class StavkaCoreSmoke
       Check(!SCR_CampaignSeizingComponent.s_bStavkaAISeizing && StavkaGroups.Seizing(stopped).StavkaRequiresPlayer(), "after the stop the base asks for a player again");
       Check(!stopped.IsBeingCaptured() && Owner(nearBase) == nearOwner, "the capture AI alone had begun ends", "owner " + Owner(nearBase));
       Check(Waypoints(Squad("core-seize-a")) == 0 && Waypoints(Squad("core-seize-b")) == 0 && Squad("core-seize-a").previousLods.IsEmpty(), "the squads keep no order and no pinned level of detail");
+      bridge.registry.Execute(StavkaJoinSmoke.Spawn("core-after", At(home) + Vector(90, 0, 0)));
+      Check(Answer("core-after") == "failed control_lost" && !Squad("core-after"), "an order that arrives after the end is not carried out", Answer("core-after"));
       Go(11, 45);
       return;
     }
@@ -498,10 +519,8 @@ class StavkaCoreSmoke
       if (formed && formed.status == "accepted" && now - phaseAt < 40) return;
       Check(wire.Saw("/api/tick", Receipt("core-early-move", "failed", "group_initializing")), "an order to a squad that is still forming up is refused");
       Check(Completed("core-early") && Squad("core-early"), "that squad's spawn completes all the same");
-      wire.queued.Insert(Order("core-early-end", "despawn_group", "\"group_id\":\"g-core-early\""));
-      wire.queued.Insert(Order("core-first-end", "despawn_group", "\"group_id\":\"g-c1-1\""));
-      wire.queued.Insert(Objective("core-late-end", "core-late", "remove", At(home)));
-      Go(29, 1.5);
+      if (!Squad("core-early") || !Squad("c1-1")) { Finish(); return; }
+      Go(50, 0.1);
       return;
     }
     // A squad despawned while it forms up.
@@ -521,6 +540,152 @@ class StavkaCoreSmoke
     Check(wire.Saw("/api/tick", Receipt("core-dropped", "failed", "despawned")) && Completed("core-dropped-end"), "a squad despawned while it forms up fails its spawn");
     CheckManpower("its manpower comes back too");
     Go(40, 0.5);
+  }
+
+  // A group of players with a stand-in for one, and with its group for the
+  // soldiers he recruits. Null where the game makes none.
+  static SCR_AIGroup Players(Faction faction)
+  {
+    SCR_GroupsManagerComponent manager = SCR_GroupsManagerComponent.GetInstance();
+    if (!manager) return null;
+    SCR_AIGroup group = manager.CreateNewPlayableGroup(faction);
+    if (!group || !group.GetSlave()) return null;
+    group.AddPlayer(StavkaSmoke.STAND_IN_PLAYER);
+    return group;
+  }
+
+  // The player recruits the last soldier of a squad, and the bridge sees it. He
+  // keeps him awake: no client is there to do it.
+  static IEntity Hire(StavkaGroups registry, SCR_AIGroup employer, StavkaManagedGroup squad)
+  {
+    array<AIAgent> agents = {};
+    squad.entity.GetAgents(agents);
+    IEntity soldier = agents[agents.Count() - 1].GetControlledEntity();
+    employer.GetSlave().AddAgentFromControlledEntity(soldier);
+    registry.Refresh();
+    KeepAwake(employer.GetSlave());
+    return soldier;
+  }
+
+  static void Dismiss(SCR_AIGroup employer)
+  {
+    DeleteSquad(employer.GetSlave());
+    SCR_EntityHelper.DeleteEntityAndChildren(employer);
+  }
+
+  // One order of a kind the wire knows, given at once.
+  void Give(string id, string kind, string squad, vector position)
+  {
+    StavkaCommand command = new StavkaCommand();
+    command.id = id;
+    command.kind = kind;
+    command.groupId = "g-" + squad;
+    command.position = position;
+    command.hasPosition = true;
+    command.valid = true;
+    bridge.registry.Execute(command);
+  }
+
+  // The engine gives a walk up by dropping its waypoint; here it is taken from
+  // the squad.
+  void DropWaypoint(StavkaManagedGroup squad)
+  {
+    if (squad.waypoint) squad.entity.RemoveWaypoint(squad.waypoint);
+    bridge.registry.Refresh();
+  }
+
+  // The order's 900 s are over. Not the clock is moved, the deadline is.
+  void RunOut(StavkaManagedGroup squad)
+  {
+    squad.deadline = Now() - 1;
+    bridge.registry.Refresh();
+  }
+
+  // How a patrol and a sweep end, and two squads a player recruits from.
+  void Ends(float now)
+  {
+    StavkaGroups registry = bridge.registry;
+    StavkaManagedGroup walker = Squad("c1-1");
+    if (!walker) { Check(false, "the squad that patrols and sweeps stays alive"); Finish(); return; }
+    vector far = Inland(700);
+    vector near = Inland(150);
+    if (phase == 50)
+    {
+      Give("core-patrol-lost", "patrol_group", "c1-1", far);
+      DropWaypoint(walker);
+      Check(Answer("core-patrol-lost") == "accepted" && walker.retried && Waypoints(walker) == 1, "a patrol whose waypoint is dropped far from its place is given again once", Answer("core-patrol-lost"));
+      DropWaypoint(walker);
+      Check(Answer("core-patrol-lost") == "failed destination_not_reached" && walker.state.status == "idle", "dropped again, the patrol fails as destination_not_reached", Answer("core-patrol-lost"));
+      Give("core-patrol-stuck", "patrol_group", "c1-1", far);
+      RunOut(walker);
+      Check(Answer("core-patrol-stuck") == "failed order_timeout" && walker.state.status == "idle", "a patrol that is not there after its 900 s fails as order_timeout", Answer("core-patrol-stuck") + ", " + walker.state.status);
+      Give("core-patrol", "patrol_group", "c1-1", near);
+      players = Players(walker.entity.GetFaction());
+      if (!players)
+      {
+        Unproven("what becomes of a squad a player recruits from", "no group of players here");
+        Go(54, 1);
+        return;
+      }
+      Give("core-early-hold", "defend_group", "core-early", Squad("core-early").state.position);
+      survivor = Hire(registry, players, Squad("core-early"));
+      Form("core-hired");
+      Go(51, 0.1);
+      return;
+    }
+    if (phase == 51)
+    {
+      if (!Forming("core-hired", now) || !Squad("core-hired").entity.IsExpandComplete()) return;
+      early = Hire(registry, players, Squad("core-hired"));
+      Check(Squad("core-hired").state.status == "initializing" && Squad("core-hired").state.current == SOLDIERS - 1, "a player recruits a soldier of a squad that is forming up", Squad("core-hired").state.current.ToString() + " left; the engine counts him as dead: " + Squad("core-hired").entity.GetDormantDeadCount().ToString() + ", and the squad as complete: " + Squad("core-hired").entity.IsExpandComplete().ToString());
+      // The other five of the squad he recruited from first are killed.
+      StavkaManagedGroup dying = Squad("core-early");
+      Check(dying.state.current == SOLDIERS - 1 && Answer("core-early-hold") == "accepted", "a squad a player recruited one soldier of holds its post with five", dying.state.current.ToString() + ", " + Answer("core-early-hold"));
+      StavkaJoinSmoke.Leave(dying, 0);
+      Go(52, 3);
+      return;
+    }
+    if (phase == 52)
+    {
+      Check(survivor && StavkaGroups.Alive(survivor) && StavkaGroups.PlayerGroupOf(survivor) == players, "the soldier he recruited lives and is with him");
+      Check(Answer("core-early-hold") == "failed group_destroyed" && registry.lossesTold.Contains("casualty g-core-early") && registry.lossesTold.Contains("group_destroyed g-core-early"),
+        "a squad killed while a player has one of its soldiers is reported destroyed, not taken", Answer("core-early-hold"));
+      Go(53, 1);
+      return;
+    }
+    if (phase == 53)
+    {
+      if (Answer("core-hired").StartsWith("accepted") && now - phaseAt < 45) return;
+      StavkaManagedGroup hired = Squad("core-hired");
+      string strength = "gone";
+      if (hired) strength = hired.state.current.ToString() + " soldiers";
+      Check(Answer("core-hired") == "completed g-core-hired" && hired && hired.entity.GetAgentsCount() == SOLDIERS - 1, "that squad forms up with those who are left", Answer("core-hired") + ", " + strength);
+      Check(bridge.config.manpower == manpowerBefore - StavkaGroups.SPAWN_COST, "and has cost its manpower", bridge.config.manpower.ToString() + " of " + manpowerBefore.ToString());
+      Dismiss(players);
+      Go(54, 1);
+      return;
+    }
+    if (phase == 54)
+    {
+      if (Answer("core-patrol") == "accepted" && now - phaseAt < 120) return;
+      Check(Answer("core-patrol") == "completed" && walker.arrived && !walker.retried, "a patrol that gets to its place is completed", Answer("core-patrol") + ", " + Math.Round(vector.DistanceXZ(walker.state.position, near)).ToString() + " m from it");
+      Give("core-sweep", "sweep_group", "c1-1", Inland(250));
+      Go(55, 5);
+      return;
+    }
+    if (!walker.arrived && now - phaseAt < 120) return;
+    // It searches for a while.
+    if (sweepAt < 0) sweepAt = now;
+    if (now - sweepAt < 15) return;
+    Check(walker.arrived && Answer("core-sweep") == "accepted" && Waypoints(walker) == 1, "a sweep goes on once the squad is there", Answer("core-sweep"));
+    RunOut(walker);
+    Check(Answer("core-sweep") == "completed" && walker.state.status == "idle" && Waypoints(walker) == 0, "a sweep that still searches after its 900 s is completed", Answer("core-sweep"));
+    Give("core-sweep-far", "sweep_group", "c1-1", far);
+    RunOut(walker);
+    Check(Answer("core-sweep-far") == "failed order_timeout", "one that is not there by then fails as order_timeout", Answer("core-sweep-far"));
+    foreach (string id, StavkaManagedGroup managed : registry.groups) wire.queued.Insert(Order("ends-" + id, "despawn_group", "\"group_id\":" + StavkaWire.Quote(id)));
+    wire.queued.Insert(Objective("core-late-end", "core-late", "remove", At(home)));
+    Go(29, 1.5);
   }
 
   // Whether the game would still give a player a soldier at a barracks.

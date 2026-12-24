@@ -89,7 +89,7 @@ and `-stavkaSourceHash` are copied into its result.
 
 ## The bridge's own rules
 
-`-stavkaSmoke 1 -stavkaSmokeCore 1` runs `StavkaCoreSmoke.c`, about six minutes.
+`-stavkaSmoke 1 -stavkaSmokeCore 1` runs `StavkaCoreSmoke.c`, about 8 minutes.
 A direct-squad bridge talks to `StavkaFixtureTransport.c`. The run checks which
 of a mission's groups are adopted, 8193 orders in one epoch with old ones asked
 again, the manpower of a spawn whose squad is destroyed, ordered or despawned
@@ -98,12 +98,23 @@ and one asked for in its last tenth leave a player's barracks open, what a base
 out of radio range says with and without a squad at it, that a squad at its
 first objective reads `idle`, that an enemy killed 700 m from every squad stays
 a contact, and that a move to a place where one of the squad's soldiers already
-stands lasts until its leader is there. Last, a 409 stops the bridge while two
-squads capture a base: the capture ends, the base asks for a player again and is
-not taken in the next 45 s. Then a registry of its own places antennas: at a
-base where the engine finds no clear ground for ten seconds, and at one whose
-antenna is deleted. No client is connected, so an enemy player's absence from
-`player_count` is not shown.
+stands lasts until its leader is there.
+
+It also checks how a patrol and a sweep end. A patrol whose waypoint is taken
+from the squad far from its place is given again once and then fails as
+`destination_not_reached`, one past its 900 s fails as `order_timeout`, and one
+that gets there is `completed`. A sweep past its 900 s is `completed` when the
+squad is there and searches, and `order_timeout` when it is not. The run moves
+the order's deadline, not the clock. A stand-in for a player recruits a soldier
+of a squad that forms up, which still completes with five, and one of a squad
+whose other five are then killed, which is reported destroyed.
+
+Last, a 409 stops the bridge while two squads capture a base: the capture ends,
+the base asks for a player again and is not taken in the next 45 s, and an order
+that comes after the stop fails as `control_lost`. Then a registry of its own
+places antennas: at a base where the engine finds no clear ground for ten
+seconds, and at one whose antenna is deleted. No client is connected, so an
+enemy player's absence from `player_count` is not shown.
 
 ## A worn squad joins another
 
