@@ -104,6 +104,10 @@ const TAKEN: Readonly<Record<string, Change>> = {
     },
   },
   "32 options": { hq: { options: many(32, option) } },
+  "no option, and nothing but why": { hq: { options: [], no_option: { reason: "no_truck" } } },
+  "no option, at the end of a wait": {
+    hq: { options: [], no_option: { reason: "held_back", count: 0, seconds: 0 } },
+  },
   "every task": {
     hq: {
       tasks: [
@@ -129,6 +133,13 @@ const REFUSED: Readonly<Record<string, Change>> = {
   "a name of 129 characters": squads([{ id: "g".repeat(129) }]),
   "a squad that is resting": squads([{ status: "resting" }]),
   "33 options": { hq: { options: many(33, option) } },
+  "no option for a reason nobody knows": {
+    hq: { options: [], no_option: { reason: "bad_weather" } },
+  },
+  "no option without a reason": { hq: { options: [], no_option: { count: 2 } } },
+  "a wait below zero": {
+    hq: { options: [], no_option: { reason: "held_back", seconds: -1 } },
+  },
   "a key nobody knows": { tick: { weather: "rain" } },
   "a key of a squad nobody knows": squads([{ morale: 3 }]),
 };

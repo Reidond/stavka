@@ -1303,6 +1303,51 @@ class StavkaHqConstruction
     if (!into.IsEmpty()) lastReady = "ready";
   }
 
+  // Why Options() listed nothing just now: the one thing the seat waits for or
+  // lacks, in the order Options() asks. A site given up is back no sooner than
+  // its time is over, and only while there is no other (Lift).
+  string NoOptionJson()
+  {
+    if (stopped) return "";
+    if (HasOpenBuild()) return NoOption("building");
+    if (placementDisabled || Cost(HqPrefab(), EEditableEntityBudget.CAMPAIGN) < 0) return NoOption("cannot_build");
+    if (Now() < backoffUntil) return NoOption("held_back", 0, backoffUntil);
+    if (!sites.IsEmpty())
+    {
+      if (lastReady == "no_truck" || lastReady == "no_squad" || lastReady == "no_supplies") return NoOption(lastReady);
+      if (lastReady == "left_to_players") return NoOption("truck_for_players");
+      if (lastReady == "no_truck_source") return NoOption("cannot_build");
+      return "";
+    }
+    // Without a truck no site helps, and the source is asked only about one.
+    string why;
+    if (s_Source && !s_Source.Ready(faction, vector.Zero, 0, why) && why == "no_truck") return NoOption(why);
+    if (!Nowhere()) return NoOption("checking_sites");
+    if (targets == 0)
+    {
+      if (openingSince.Count() > openingOver.Count()) return NoOption("capture");
+      return NoOption("no_target");
+    }
+    int places;
+    float back = float.MAX;
+    foreach (string id, StavkaHqSetback site : failedSites)
+    {
+      if (!site.off || site.until == float.MAX) continue;
+      places++;
+      back = Math.Min(back, site.until);
+    }
+    if (places > 0) return NoOption("held_back", places, back);
+    return NoOption("no_site", targets);
+  }
+
+  static string NoOption(string reason, int count = 0, float until = -1)
+  {
+    string json = "{\"reason\":" + StavkaWire.Quote(reason);
+    if (count > 0) json += ",\"count\":" + count.ToString();
+    if (until >= 0) json += ",\"seconds\":" + Math.Max(0, Math.Ceil(until - Now())).ToString();
+    return json + "}";
+  }
+
   string OptionJson(StavkaHqSite site)
   {
     string label = "Establish base at grid " + SCR_MapEntity.GetGridLabel(site.position) + " toward " + site.targetName + " (" + Math.Round(site.targetDistance).ToString() + " m)";
@@ -3709,6 +3754,12 @@ class StavkaHqEstablishProvider : StavkaHqProvider
     array<ref StavkaHqSite> sites = {};
     live.Options(StavkaHqConstruction.Registry(key), sites);
     foreach (StavkaHqSite site : sites) optionJson.Insert(live.OptionJson(site));
+  }
+
+  override string NoOption(SCR_CampaignFaction faction)
+  {
+    if (!faction) return "";
+    return StavkaHqConstruction.ForFaction(faction.GetFactionKey()).NoOptionJson();
   }
 
   override string Select(SCR_CampaignFaction faction, string optionId, out string taskId)

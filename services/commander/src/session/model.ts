@@ -275,6 +275,11 @@ export const Meta = Schema.Struct({
    */
   hq_changing: Schema.optionalKey(Schema.Struct({ since_ms: Nat, last_at_ms: Nat })),
   /**
+   * Since when the native seat says why it has no option (`hq.no_option`) and
+   * has no live task either. Optional, as above.
+   */
+  hq_still_since_ms: Schema.optionalKey(Schema.NullOr(Nat)),
+  /**
    * The native seat's last applied intent, as its side's players read it, and
    * the grant it was decided under: another grant does not show it. Optional,
    * as above.

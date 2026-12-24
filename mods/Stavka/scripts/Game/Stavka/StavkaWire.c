@@ -200,6 +200,10 @@ class StavkaWire
     {
       if (!context.ReadValue("report_hq_facts", reply.reportHqFacts)) return null;
     }
+    if (context.DoesKeyExist("report_no_option"))
+    {
+      if (!context.ReadValue("report_no_option", reply.reportNoOption)) return null;
+    }
     if (!context.EndObject() || !context.StartObject("commander_status")) return null;
     if (!ReadText(context, "mode", reply.mode)) return null;
     if (reply.mode != "rule" && reply.mode != "llm" && reply.mode != "degraded") return null;
@@ -262,6 +266,8 @@ class StavkaTickReply
   // objective and `hq.victory`, `hq.squads` and `hq.supplies`. One that never
   // says so refuses the keys.
   bool reportHqFacts;
+  // The Commander reads `hq.no_option`. One that never says so refuses the key.
+  bool reportNoOption;
   string mode;
   // What the general wants now, for its own side's players, or empty.
   string intent;

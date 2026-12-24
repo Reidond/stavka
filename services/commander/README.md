@@ -156,6 +156,9 @@ Models read that as a lost fight, so neither document says it:
   whatever the document holds: a prompt-cache hit needs the same bytes, and a
   fact can be in one snapshot and missing in the next. The text says how to
   read each optional key and that a missing one says nothing.
+- When the addon says why the seat has no option (`report_no_option`), the
+  summary has `hq_still` while the seat has no live task either: the reason and
+  since when. The general is not asked without an option, so it is not told.
 
 ## What is kept of each match
 

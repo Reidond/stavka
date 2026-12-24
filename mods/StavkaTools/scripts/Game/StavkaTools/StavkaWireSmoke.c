@@ -209,15 +209,15 @@ class StavkaWireSmoke
       "a connect reply in another order, with keys the bridge does not know, is read", interval.ToString());
     StavkaTickReply bare = StavkaWire.DecodeTick(Reply("{}", Status(), "[]"), 7);
     Check(bare && bare.commands.IsEmpty() && bare.fullInterval < 0 && bare.movementThreshold < 0 && bare.contactExpiry < 0 && bare.detectionRange < 0
-      && !bare.reportCapturable && !bare.reportPlayerControl && !bare.reportOutcome && !bare.reportEndedTasks && !bare.reportHqFacts && bare.intent.IsEmpty(),
+      && !bare.reportCapturable && !bare.reportPlayerControl && !bare.reportOutcome && !bare.reportEndedTasks && !bare.reportHqFacts && !bare.reportNoOption && bare.intent.IsEmpty(),
       "a tick reply without one optional key is read, and none of them is taken as said");
     string longest = Repeat("Ab1 .,;:!?'\\\"()/+-", 20);
     longest = Read(longest).Substring(0, StavkaWire.MAX_PLAYERS_LINE - 1) + "!";
     string everything = "{\"full_snapshot_interval\":12,\"delta_movement_threshold_meters\":0,\"contact_expiry_seconds\":120,\"detection_range_meters\":2000.125,"
-      + "\"report_capturable\":true,\"report_player_control\":true,\"report_outcome\":true,\"report_ended_tasks\":true,\"report_hq_facts\":true}";
+      + "\"report_capturable\":true,\"report_player_control\":true,\"report_outcome\":true,\"report_ended_tasks\":true,\"report_hq_facts\":true,\"report_no_option\":true}";
     StavkaTickReply all = StavkaWire.DecodeTick(Reply(everything, Status(",\"intent\":" + StavkaWire.Quote(longest)), "[]", "0.5"), 7);
     Check(all && all.fullInterval == 12 && all.movementThreshold == 0 && all.contactExpiry == 120 && all.detectionRange == 2000.125 && all.interval == 0.5
-      && all.reportCapturable && all.reportPlayerControl && all.reportOutcome && all.reportEndedTasks && all.reportHqFacts, "a tick reply with every optional key is read, whole numbers and fractions alike");
+      && all.reportCapturable && all.reportPlayerControl && all.reportOutcome && all.reportEndedTasks && all.reportHqFacts && all.reportNoOption, "a tick reply with every optional key is read, whole numbers and fractions alike");
     Check(all && all.intent == longest && all.intent.Length() == StavkaWire.MAX_PLAYERS_LINE, "the longest line for the players is read whole", longest);
     string strange = "{\"tick_rate_hint\":2000,\"later\":[{\"commands\":[1,2]},null],\"commands\":[{\"why\":{\"command_id\":\"x\"},\"params\":{\"group_id\":\"g-1\",\"note\":[[1]],\"destination\":[1,2,3]},\"type\":\"move_group\",\"command_id\":\"c1-1\"}],"
       + "\"commander_status\":{\"plan\":{\"mode\":\"rule\"},\"doctrine\":\"balanced\",\"mode\":\"llm\",\"active_groups\":3,\"decision_pending\":true,\"connected\":true},"

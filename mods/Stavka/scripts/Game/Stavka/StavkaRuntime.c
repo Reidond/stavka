@@ -377,6 +377,11 @@ class StavkaRuntime
         StavkaObjectiveState.s_bReportHqFacts = true;
         Print(Tag() + "HQ: the win rule, the seat's squads and supplies, and each base's radio will be reported (hq facts).", LogLevel.NORMAL);
       }
+      if (reply.reportNoOption && hq && !hq.reportNoOption)
+      {
+        hq.reportNoOption = true;
+        Print(Tag() + "HQ: why the seat has no option will be reported (no_option).", LogLevel.NORMAL);
+      }
       if (reply.reportPlayerControl && !StavkaGroupState.s_bReportPlayerControl)
       {
         StavkaGroupState.s_bReportPlayerControl = true;

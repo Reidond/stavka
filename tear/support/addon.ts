@@ -124,7 +124,14 @@ export const tickUnread = (body: unknown, tickId: number): string | null => {
   ) {
     return "a number of config_updates";
   }
-  for (const key of ["capturable", "player_control", "outcome", "ended_tasks", "hq_facts"]) {
+  for (const key of [
+    "capturable",
+    "player_control",
+    "outcome",
+    "ended_tasks",
+    "hq_facts",
+    "no_option",
+  ]) {
     if (!optional(updates, `report_${key}`, (value) => typeof value === "boolean")) return key;
   }
   const status = object(reply["commander_status"]);

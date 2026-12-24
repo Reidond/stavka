@@ -803,6 +803,54 @@ export const hqTaskName = (
 const squadsText = (reach: "can_capture" | "cannot_capture" | undefined): string =>
   reach === undefined ? "" : reach === "can_capture" ? "Can capture" : "Players only";
 
+type NoOption = NonNullable<HqState["no_option"]>;
+
+/** Why no new base can be ordered, which is what a seat without an option waits for or lacks. */
+export const noOptionText = ({ reason, count, seconds }: NoOption): string => {
+  switch (reason) {
+    case "building":
+      return "One base is built at a time, and one is under way.";
+    case "cannot_build":
+      return "No new base: Stavka builds none any more in this match. The game server's log says why.";
+    case "capture":
+      return "The next control points come into radio reach with a capture that is under way.";
+    case "checking_sites":
+      return "No new base yet: the game server is still checking whether a truck can get to the sites.";
+    case "held_back":
+      return `No new base yet: ${
+        count === undefined
+          ? "Stavka waits after a failed build"
+          : `${count === 1 ? "one site was" : `${count} sites were`} given up after a failed build, and there is no other`
+      }.${seconds === undefined ? "" : ` It goes on in ${span(seconds)} at the earliest.`}`;
+    case "mined":
+      return `No new base: there are mines on the truck's way to ${
+        count === undefined || count === 1 ? "the only site" : `all ${count} sites`
+      }.`;
+    case "no_site":
+      return `No new base: there is no place left for one toward the ${
+        count === undefined || count === 1 ? "control point" : `${count} control points`
+      } out of radio reach.`;
+    case "no_squad":
+      return "No new base: no squad is free to build it, and none can be raised now.";
+    case "no_supplies":
+      return "No new base: the side does not have the supplies for one.";
+    case "no_target":
+      return "No new base: there is no control point left that one would bring into radio reach.";
+    case "no_truck":
+      return "No new base: the side has no engineer truck.";
+    case "truck_for_players":
+      return "No new base yet: in the first minutes the side's engineer truck is left to its players.";
+  }
+};
+
+/** In place of the options table while the seat lists none. */
+export const noOptionsText = (hq: HqState, live = true): string =>
+  `Options: none the game allows now.${
+    hq.no_option === undefined
+      ? ""
+      : ` ${live ? "" : "Last reported: "}${noOptionText(hq.no_option)}`
+  }`;
+
 export const HQ_OPTION_COLUMNS = ["Option", "Id", "Target", "Site", "AI squads"] as const;
 
 /** Where an Establish option builds, as world x and z in metres; empty when the option has no site. */

@@ -317,6 +317,32 @@ export const HqVictory = Schema.Struct({
 export type HqVictory = typeof HqVictory.Type;
 
 /**
+ * Why the seat's list of options is empty while Stavka is in control of the
+ * seat (from an addon asked with `report_no_option`): the one thing the game
+ * waits for or lacks (`packages/protocol/README.md`, "Why there is no
+ * option"). `count` and `seconds` come with the reasons that have them.
+ */
+export const HqNoOption = Schema.Struct({
+  reason: Schema.Literals([
+    "building",
+    "cannot_build",
+    "capture",
+    "checking_sites",
+    "held_back",
+    "mined",
+    "no_site",
+    "no_squad",
+    "no_supplies",
+    "no_target",
+    "no_truck",
+    "truck_for_players",
+  ]),
+  count: Schema.optionalKey(Natural),
+  seconds: Schema.optionalKey(NonNegativeFinite),
+});
+export type HqNoOption = typeof HqNoOption.Type;
+
+/**
  * The faction commander seat as the game shows it, sent complete on every
  * tick of an epoch whose `connect` set `hq_mode` and on no other.
  * `seat` `player`: a human holds the faction's commander role; nothing is
@@ -347,6 +373,8 @@ export const HqState = Schema.Struct({
   supplies: Schema.optionalKey(HqSupplies),
   squads: Schema.optionalKey(HqSquads),
   victory: Schema.optionalKey(HqVictory),
+  /** Only from an addon asked with `report_no_option`, and only beside an empty `options`. */
+  no_option: Schema.optionalKey(HqNoOption),
 });
 export type HqState = typeof HqState.Type;
 

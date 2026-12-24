@@ -246,6 +246,34 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["Native commander seat"],
     never: ["control points a win needs"],
   },
+  "a seat that has nothing to choose, and why": {
+    args: ["session", "show", NATIVE, FACTION],
+    told: answer(N, {
+      hq: {
+        revision: 4,
+        seat: "vacant",
+        options: [],
+        no_option: { reason: "held_back", count: 2, seconds: 431 },
+      },
+    }),
+    says: ["Options: none", "2 sites were given up after a failed build", "in 7 min 11 s"],
+    never: ["Last reported"],
+  },
+  "a seat that had nothing to choose at the end": {
+    args: ["session", "show", NATIVE, FACTION],
+    told: answer(N, {
+      summary: { mission_ended: true },
+      hq: { revision: 4, seat: "vacant", options: [], no_option: { reason: "no_truck" } },
+    }),
+    says: ["Last reported: No new base: the side has no engineer truck."],
+    never: [],
+  },
+  "a seat whose game does not say why it has nothing to choose": {
+    args: ["session", "show", NATIVE, FACTION],
+    told: answer(N, LENT),
+    says: ["Options: none the game allows now."],
+    never: ["No new base", "undefined"],
+  },
   "an order nobody answered yet": {
     args: ["session", "decisions", ...ONE],
     told: answer(S, { decisions: [{ orders: [{ outcome: "queued" }] }] }),

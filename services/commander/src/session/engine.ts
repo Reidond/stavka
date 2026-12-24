@@ -861,6 +861,14 @@ export const makeSessionEngine = Effect.gen(function* () {
   const sergeantsHeld = (meta: Meta, now: number): boolean =>
     meta.sergeants_suspended != null && now < meta.sergeants_suspended.until_ms;
 
+  /** The native seat as it stands still: no option, no live task, and why. */
+  const stillOf = ({ meta, world }: State): Pick<SessionSummary, "hq_still"> => {
+    const why = world.hq?.no_option;
+    return why === undefined || meta.hq_still_since_ms == null
+      ? {}
+      : { hq_still: { ...why, since_ms: meta.hq_still_since_ms } };
+  };
+
   const summaryOf = (state: State): SessionSummary => ({
     session_id: state.meta.session_id,
     faction: state.meta.faction,
@@ -882,6 +890,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     ...(hqConstruction(state.meta) ? { hq_construction: true as const } : {}),
     ...(state.meta.outcome == null ? {} : { outcome: state.meta.outcome }),
     ...(state.meta.refusal == null ? {} : { refusal: state.meta.refusal }),
+    ...stillOf(state),
   });
 
   /**
@@ -1090,6 +1099,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_early: null,
         general_seen: null,
         hq_intent: null,
+        hq_still_since_ms: null,
         general_recalls: 0,
         general_quiet: null,
         general_failures: 0,
@@ -3439,6 +3449,13 @@ export const makeSessionEngine = Effect.gen(function* () {
           hq_changing: { since_ms: goesOn ? run.since_ms : now, last_at_ms: now },
         };
       }
+      if (hq !== undefined && !requestFull) {
+        const still = hq.no_option !== undefined && (hq.tasks ?? []).length === 0;
+        state.meta = {
+          ...state.meta,
+          hq_still_since_ms: still ? (state.meta.hq_still_since_ms ?? now) : null,
+        };
+      }
       // A base taken leaves the options as they were, so the revision does not
       // say that the task on it is over and the seat has room for another.
       const ended = (previousHq?.tasks ?? []).find(
@@ -3465,7 +3482,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
         request_full_snapshot: requestFull,
         config_updates: isHq(state.meta)
-          ? { report_outcome: true, report_ended_tasks: true, report_hq_facts: true }
+          ? {
+              report_outcome: true,
+              report_ended_tasks: true,
+              report_hq_facts: true,
+              report_no_option: true,
+            }
           : { report_capturable: true, report_player_control: true },
         commander_status: {
           mode: shownMode(state.meta),

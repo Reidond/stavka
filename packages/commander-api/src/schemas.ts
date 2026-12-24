@@ -3,6 +3,7 @@ import {
   CommanderMode,
   Doctrine,
   GroupState,
+  HqNoOption,
   HqState,
   isTrimmedByTheGame,
   KnownEnemy,
@@ -231,6 +232,13 @@ export const SessionSummary = Schema.Struct({
   outcome: Schema.optionalKey(Schema.Struct({ ...MissionOutcome.fields, reported_at_ms: EpochMs })),
   /** The last refusal of a game call. Absent once a connect or a tick is accepted again. */
   refusal: Schema.optionalKey(Refusal),
+  /**
+   * Set while the native seat stands still: Stavka is in control of it, the
+   * game lists no option and none of its tasks is live. Why, as the last tick
+   * said, and since when. Absent otherwise, and from an addon that does not
+   * say why (`hq.no_option`).
+   */
+  hq_still: Schema.optionalKey(Schema.Struct({ ...HqNoOption.fields, since_ms: EpochMs })),
 });
 export type SessionSummary = typeof SessionSummary.Type;
 

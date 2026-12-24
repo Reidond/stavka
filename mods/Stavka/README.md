@@ -864,6 +864,18 @@ supplies, and each base's radio will be reported (hq facts).`
   catalog's price of one squad. The executor is started for it on the first
   tick Stavka is in control, and spends nothing.
 
+**Why there is no option.** To a Commander that sent
+`config_updates.report_no_option` a seat that is Stavka's, may build bases
+(`hq_construction`) and lists no option says why: `hq.no_option`
+(`packages/protocol/README.md`, "Why there is no option"), also without moving
+the revision. Seize options need no word: every base the side could take now has
+its task. So the reason is why no Establish is listed, asked in the order
+construction asks (`StavkaHqConstruction.NoOptionJson`): the one that is open,
+an unverified charge, the wait after a failed build, the truck, the squad and the
+supplies, and, when no site is left, the sites given up and when the first of
+them may come back. The log then says `HQ: why the seat has no option will be
+reported (no_option).`
+
 The game calls every base built in the match "Base"; an objective names it by
 its map square, `Built base at grid 39 61`, as the Establish option that made
 it was named. This does not wait for a request.

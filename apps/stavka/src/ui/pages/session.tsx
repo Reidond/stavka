@@ -53,6 +53,7 @@ import {
   hqSeatParts,
   hqSeatText,
   hqVictoryText,
+  noOptionsText,
   grantGoesOn,
   hqControl,
   hqTaskRows,
@@ -979,7 +980,12 @@ function HqSeat(props: { readonly detail: SessionDetail; readonly readAt: number
           </Table>
         )}
         {hq === undefined ? null : hq.options.length === 0 ? (
-          <p className="m-0 text-fg-muted">Options: none the game allows now.</p>
+          <p className="m-0 text-fg-muted">
+            {noOptionsText(
+              hq,
+              !props.detail.summary.mission_ended && props.detail.summary.connected,
+            )}
+          </p>
         ) : (
           <Table>
             <thead>

@@ -140,7 +140,7 @@ Fail closed, both ways:
   reconnect therefore cannot turn squad commands back on.
 - In such an epoch the Commander runs no rule commander, no sergeant and no
   squad general, and replies with
-  `config_updates: { report_outcome: true, report_ended_tasks: true, report_hq_facts: true }`.
+  `config_updates: { report_outcome: true, report_ended_tasks: true, report_hq_facts: true, report_no_option: true }`.
   It sends
   `select_hq_task` only under a live grant in `llm` mode, one at a time, for an
   option the model was shown, at the revision it was shown, and only while the
@@ -365,6 +365,48 @@ it by its map square, as the option that made it was ("Built base at grid 39
 Every pairing of old and new works: an old Commander never asks, so a new addon
 sends what it always sent; an old addon ignores the request, and the model is
 shown what it was shown before. The app's game ingress decodes the same schemas,
+so it must carry this version before the addon that answers is installed.
+
+## Why there is no option
+
+Added 2026-12-24, protocol version unchanged.
+
+A seat with nothing to choose sent `options: []` and no word why, so a side that
+had lost its engineer truck stood still to the end of the match and nobody was
+told. The addon says why when asked.
+
+| Where                             | Key                                 | Meaning                                                                                                                               |
+| --------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Tick reply, `config_updates`      | `report_no_option: true` (optional) | The Commander reads `hq.no_option`; it asks in a native-seat (`hq_mode`) epoch. An addon that does not know the update ignores it     |
+| `hq`, in `snapshot` and `changes` | `no_option` (optional)              | `{ reason, count?, seconds? }`: why `options` is empty. Only then, and only from a seat that Stavka controls and that may build bases |
+
+Every base the side could take now has its task, so `reason` says why no new base
+can be ordered. It is the first of these that holds:
+
+| `reason`            | Why                                                                      | `count`, `seconds`                                    |
+| ------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------- |
+| `building`          | One base is built at a time, and one is under way                        |                                                       |
+| `cannot_build`      | Stavka builds no more in this match; the server's log says why           |                                                       |
+| `held_back`         | It waits after a failed build, or every site left was given up after one | the sites given up; when the first may be tried again |
+| `no_truck`          | The side has no engineer truck                                           |                                                       |
+| `no_squad`          | No squad is free to build, and none can be raised                        |                                                       |
+| `no_supplies`       | The side does not have the supplies for a base                           |                                                       |
+| `truck_for_players` | The truck is left to the side's players in the first minutes             |                                                       |
+| `mined`             | There are mines on the truck's way to every site left                    | the sites                                             |
+| `checking_sites`    | The game server still checks whether a truck can get to the sites        |                                                       |
+| `capture`           | A capture under way brings the next control points into radio reach      |                                                       |
+| `no_target`         | No control point is left that a new base would bring into radio reach    |                                                       |
+| `no_site`           | There is no place left for a base toward the control points out of reach | those control points                                  |
+
+It does not move `hq.revision`. The seat's model is not asked while there is no
+option, so it is not shown the reason. The session page and `stavka session show`
+say it after "Options: none", and the alarm (`apps/stavka/README.md`, "The
+alarm") when the side also has no live task: `SessionSummary.hq_still` says
+since when.
+
+Every pairing of old and new works: an old Commander never asks, so a new addon
+sends what it always sent; an old addon ignores the request, and the pages say
+what they said before. The app's game ingress decodes the same schemas,
 so it must carry this version before the addon that answers is installed.
 
 ## How the game ended

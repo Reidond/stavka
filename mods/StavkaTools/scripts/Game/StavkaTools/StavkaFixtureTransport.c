@@ -28,12 +28,14 @@ class StavkaFixtureTransport : StavkaRestTransport
   // What tick replies say: commander_status.mode ("rule" or "llm", a grant),
   // whether they ask for the outcome, for how native tasks ended, for the keys
   // a direct-squad session is asked for (`capturable`, `controllable`), for
-  // what the seat is told (`report_hq_facts`), and for a full snapshot.
+  // what the seat is told (`report_hq_facts`), for why it has no option
+  // (`report_no_option`), and for a full snapshot.
   string mode = "rule";
   bool reportOutcome;
   bool reportEndedTasks;
   bool reportFields;
   bool reportHqFacts;
+  bool reportNoOption;
   bool requestFull;
   // `commander_status.intent` as JSON, or empty for a Commander without it.
   string intentJson;
@@ -93,6 +95,7 @@ class StavkaFixtureTransport : StavkaRestTransport
       if (reportEndedTasks) asked.Insert("\"report_ended_tasks\":true");
       if (reportFields) asked.Insert("\"report_capturable\":true,\"report_player_control\":true");
       if (reportHqFacts) asked.Insert("\"report_hq_facts\":true");
+      if (reportNoOption) asked.Insert("\"report_no_option\":true");
       string updates;
       foreach (int i, string key : asked)
       {

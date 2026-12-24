@@ -206,6 +206,14 @@ rules: the Commander records that switch only for a grant that covers later miss
 | `grant`     | The grant's requests are used up, or it does not cover the running mission.   |
 | `model`     | No model answers, a reached spend cap included: rules or the game command.    |
 | `sergeants` | The squads' fast model is off for the same reasons.                           |
+| `seat`      | A native seat has had no option and no task for twelve minutes, see below.    |
+
+`seat` is told only for what does not come right by itself: no engineer truck, no
+site left for a base or every one given up, mines on the way to it, or a side that
+can build no more
+(`packages/protocol/README.md`, "Why there is no option"). Twelve minutes, since a
+site given up after its first failed build is tried again after ten. The owner can
+restart the match, or leave the other side to play.
 
 A trouble's `name` is what a program may match on. Its `message` is for the owner and says a reached
 spend cap or a rejected key in the words of the war room's notices (`pauseCause` in

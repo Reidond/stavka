@@ -34,6 +34,7 @@ import {
   hqSeatShort,
   hqSeatText,
   hqVictoryText,
+  noOptionsText,
   hqControl,
   hqTaskRows,
   matchText,
@@ -247,7 +248,7 @@ const showText = (detail: SessionDetail): string => {
             detail.hq === undefined
               ? null
               : detail.hq.options.length === 0
-                ? "Options: none the game allows now."
+                ? noOptionsText(detail.hq, !summary.mission_ended && summary.connected)
                 : table(HQ_OPTION_COLUMNS, hqOptionRows(detail.hq)),
             detail.hq === undefined || (detail.hq.tasks ?? []).length === 0
               ? "Live Stavka tasks: none."

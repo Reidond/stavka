@@ -55,6 +55,12 @@ class StavkaEvening
   bool controlChecked;
   bool capped;
   bool ended;
+  // Of the minutes in which a seat of Stavka's listed no option: all, and those
+  // whose tick did not say why.
+  int still;
+  int silent;
+  // The last `hq` heard of each side.
+  ref map<string, string> heard = new map<string, string>();
 
   static int Minutes()
   {
@@ -101,6 +107,7 @@ class StavkaEvening
       wire.reportOutcome = true;
       wire.reportEndedTasks = true;
       wire.reportFields = true;
+      wire.reportNoOption = true;
     }
     nextCensus = CENSUS_SECONDS;
     Say(string.Format("match %1 starts at minute %2 of %3, bridges %4, at most %5 minutes.", s_iMatch, Elapsed(), minutes, bridges.Count(), matchMinutes));
@@ -136,6 +143,7 @@ class StavkaEvening
     if (now >= nextCensus) { nextCensus = now + CENSUS_SECONDS; Census(now); }
     if (Elapsed() >= minutes) { Finish(); return; }
     if (ended || now < SETTLE_SECONDS) return;
+    foreach (StavkaRuntime told : bridges) if (told.hq) Hear(told.hq, Side(told));
     if (grantedAt < 0) { Grant(now); return; }
     if (!controlChecked && now - grantedAt > CONTROL_SECONDS) { controlChecked = true; Control(); }
     if (now >= nextBases) { nextBases = now + BASES_SECONDS; Bases(); }
@@ -154,6 +162,16 @@ class StavkaEvening
       if (runtime.hq) Seat(i, runtime);
       else Direct(i, runtime);
     }
+  }
+
+  // Every `hq` a side sends, once: with no option it says why.
+  void Hear(StavkaHq hq, string side)
+  {
+    if (hq.message == heard.Get(side)) return;
+    heard.Set(side, hq.message);
+    if (!hq.InControl() || !hq.ConstructionAccepted() || !hq.message.Contains("\"options\":[]")) return;
+    still++;
+    if (!hq.message.Contains("\"no_option\":")) silent++;
   }
 
   // Every match starts as the first did: the same bridges, in the next epoch.
@@ -411,6 +429,8 @@ class StavkaEvening
     foreach (StavkaHqOption option : hq.options) Add(offers, option.kind);
     string line = Head("seat") + " side=" + side + " seat=" + hq.seat + " control=" + hq.InControl().ToString();
     line += N("revision", hq.revision) + " offers=" + Counts(offers) + N("made", hq.made.Count());
+    int why = hq.message.IndexOf("\"no_option\":");
+    if (why >= 0) line += " " + hq.message.Substring(why, hq.message.IndexOfFrom(why, "}") + 1 - why);
     SCR_CampaignFaction faction = SCR_CampaignFaction.Cast(GetGame().GetFactionManager().GetFactionByKey(side));
     if (faction && faction.GetMainBase()) line += N("hq", Math.Round(faction.GetMainBase().GetSupplies()));
     StavkaHqConstruction construction = StavkaHqConstruction.ForFaction(side);
@@ -521,6 +541,7 @@ class StavkaEvening
   void Close(string how, string winner)
   {
     int length = Math.Round(Now() / 60);
+    if (still > 0) Check(silent == 0, "a seat without an option says why", still.ToString() + " different reports without one, " + silent.ToString() + " of them silent");
     Say(string.Format("match %1 ends after %2 minutes, %3: %4", s_iMatch, length, how, winner));
     s_aMatches.Insert(string.Format("{\"match\":%1,\"minutes\":%2,\"end\":%3,\"outcome\":%4}", s_iMatch, length, StavkaWire.Quote(how), StavkaWire.Quote(winner)));
   }

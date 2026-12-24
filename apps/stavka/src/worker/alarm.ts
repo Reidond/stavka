@@ -11,6 +11,7 @@ import { HttpApiBuilder } from "effect/http-api";
 
 import { type Alarm, AppApi, type Trouble } from "../api";
 import { pauseCause } from "../ui/pause-view";
+import { noOptionText } from "../ui/session-view";
 import { HostAgent } from "./host-agent";
 import { Commander, describeFailure } from "./upstream";
 
@@ -20,6 +21,23 @@ const SESSIONS_TIMEOUT = Duration.seconds(15);
  * monitor waits for a good run, so an error that does not come back mails nobody.
  */
 const SCRIPT_ERROR_NEWS_MS = 5 * 60_000;
+
+/**
+ * How long a native seat stands still before it is news. A site given up after
+ * its first failed build is tried again after ten minutes, and a side whose
+ * truck is lost, or that has no site left, stands still to the end of the
+ * match: in the logs of 23 December such a stretch took 31 to 102 minutes, and
+ * no other more than five (`mods/Stavka/README.md`, "Stops").
+ */
+const STILL_NEWS_MS = 12 * 60_000;
+/** What does not come right by itself, as supplies and squads do. */
+const STILL_NEWS: ReadonlyArray<NonNullable<SessionSummary["hq_still"]>["reason"]> = [
+  "cannot_build",
+  "held_back",
+  "mined",
+  "no_site",
+  "no_truck",
+];
 
 const about = (name: string, message: string): Trouble => ({
   name,
@@ -86,6 +104,20 @@ const sessionTroubles = (summary: SessionSummary, now: number): ReadonlyArray<Tr
       session,
       message: `${name}: the squads' fast model is off: ${pauseCause(summary.sergeants_suspended, "sergeant")}`,
       since_ms: summary.sergeants_suspended.since_ms,
+    });
+  }
+  const still = summary.hq_still;
+  if (
+    summary.connected &&
+    still !== undefined &&
+    now - still.since_ms >= STILL_NEWS_MS &&
+    STILL_NEWS.includes(still.reason)
+  ) {
+    troubles.push({
+      name: "seat",
+      session,
+      message: `${name}: the side stands still, with nothing to choose and no task. ${noOptionText(still)}`,
+      since_ms: still.since_ms,
     });
   }
   return troubles;

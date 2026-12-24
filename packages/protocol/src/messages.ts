@@ -198,6 +198,12 @@ export const ConfigUpdates = Schema.Struct({
    * sends the keys.
    */
   report_hq_facts: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `true` asks the addon of an `hq_mode` epoch to say why the seat lists no
+   * option (`hq.no_option`), for the rest of the game process. An addon that
+   * does not know this update ignores it and never sends the key.
+   */
+  report_no_option: Schema.optionalKey(Schema.Boolean),
 });
 export type ConfigUpdates = typeof ConfigUpdates.Type;
 

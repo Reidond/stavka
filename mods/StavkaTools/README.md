@@ -190,16 +190,17 @@ grow, squads that stop, a second match unlike the first.
   (default 120) with the game's own end for a time limit. The game then loads the
   world again by itself, after 75 s or as `-autoreload` says.
 
-Only the start of each match is asserted: every side the profile asks for has its
-bridge, connected in the next epoch and in control of its seat. The rest is for
-reading. Each minute the console log gets these lines, all with `min=` (since
-the server's start) and `match=`:
+Two things are asserted: at the start of each match every side the profile asks
+for has its bridge, connected in the next epoch and in control of its seat; and
+every report of a seat that may build and has no option says why (`no_option`).
+The rest is for reading. Each minute the console log gets these lines, all with
+`min=` (since the server's start) and `match=`:
 
 | Line | What it says |
 |---|---|
 | `server` | Frames of the minute in whole milliseconds (`p50`, `p99`, `max`, `over50` their number above 50 ms), active AI of the engine's limit, all tasks of the game |
 | `bridge` | One a side: ticks, bytes of the last one, failed requests, orders given, receipts and other records kept, bases and control points held |
-| `seat` | The seat: who has it, options offered, supplies of the headquarters, builds begun and `built`, deliveries by stage, what the truck source says |
+| `seat` | The seat: who has it, options offered or why there is none, supplies of the headquarters, builds begun and `built`, deliveries by stage, what the truck source says |
 | `squads` | Live tasks of all kept, how many have a squad (`manned`), squads and soldiers, squads by phase, and the executor's counters since the match began |
 | `task`, `squad` | Every live task as `id:state:squads:recruited`, every squad as `id:phase:soldiers:x,z:task` |
 | `bases` | Every ten minutes and at the end: each base as `id:owner:kind:verdict:supplies` |

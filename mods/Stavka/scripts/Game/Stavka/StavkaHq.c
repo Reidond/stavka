@@ -46,6 +46,9 @@ class StavkaHqProvider
   // The seat's means as members of `hq`, each led by a comma
   // (`,"squads":{...},"supplies":{...}`), or empty.
   string Facts(SCR_CampaignFaction faction) { return ""; }
+  // Why the last Options() listed nothing, as `hq.no_option` of the protocol,
+  // or empty.
+  string NoOption(SCR_CampaignFaction faction) { return ""; }
 }
 
 class StavkaHqOption
@@ -101,6 +104,11 @@ class StavkaHq
   // The win rule, and the seat's squads and supplies, only for a Commander
   // that asked (`report_hq_facts`).
   bool reportFacts;
+  // Why the list of options is empty, only for a Commander that asked
+  // (`report_no_option`). `noOption` is taken with the options: a moment later
+  // a back-off may be over and nothing listed yet.
+  bool reportNoOption;
+  string noOption;
   ref array<string> endedJson = {};
   int endedSent;
   // What ToJson made (StavkaSnapshot.message says why).
@@ -599,6 +607,8 @@ class StavkaHq
         options.Insert(provided);
       }
     }
+    noOption = "";
+    if (reportNoOption && offers && options.IsEmpty() && establish && ConstructionAccepted()) noOption = establish.NoOption(faction);
     string next = nextSeat;
     // The revision covers the seat and every field of every option, exactly
     // as sent: the Commander refuses a revision it saw with other content.
@@ -899,6 +909,8 @@ class StavkaHq
       SCR_CampaignFaction faction = OwnFaction();
       if (squads && faction && !released && SquadsAccepted()) facts += squads.Facts(faction);
     }
+    // Not of a seat that is not Stavka's now: it lists nothing for that alone.
+    if (!noOption.IsEmpty() && InControl()) facts += ",\"no_option\":" + noOption;
     message = "{\"revision\":" + revision.ToString() + ",\"seat\":" + StavkaWire.Quote(seat) + ",\"options\":" + StavkaSnapshot.Join(optionJson)
       + ",\"tasks\":" + StavkaSnapshot.Join(taskJson) + ended + facts + "}";
     return message;

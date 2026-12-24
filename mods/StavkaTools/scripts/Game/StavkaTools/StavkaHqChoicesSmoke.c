@@ -592,6 +592,8 @@ class StavkaHqChoicesSmoke
     LookNow(construction);
     LookNow(construction);
     Check(construction.siteless && construction.sites.IsEmpty(), "with every site given up none is offered, and the log says why", construction.TurnedDown());
+    string none = construction.NoOptionJson();
+    Check(none.StartsWith("{\"reason\":\"held_back\",\"count\":" + construction.failedSites.Count().ToString() + ",\"seconds\":"), "and the seat can say how many are given up and for how long", none);
     construction.SetBackSite(first.id, true, "smoke");
     construction.NewRelay(-1);
     LookNow(construction);

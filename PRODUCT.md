@@ -894,8 +894,9 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
   `report_outcome: true`: `mission.outcome` on every tick after the end and
   `outcome` on the `mission_ended` disconnect (`packages/protocol/README.md`,
   "How the game ended"). In a native-seat epoch it also asks how each task
-  ended, with `report_ended_tasks: true`, and for what the seat is told, with
-  `report_hq_facts: true`. Bodies are decoded closed, so the
+  ended, with `report_ended_tasks: true`, for what the seat is told, with
+  `report_hq_facts: true`, and for why it has no option, with
+  `report_no_option: true`. Bodies are decoded closed, so the
   addon sends a key added after release only to a Commander that asked for it.
 - A group row carries `controllable: false` while a player has the squad
   (section 8); the key is absent otherwise.
@@ -920,6 +921,12 @@ and fixed for it. `packages/protocol/README.md` has the full contract.
   capture opens (`packages/protocol/README.md`, "What the seat is told"). The
   general is shown them, and the session page and the CLI say where the win
   stands.
+- `no_option` (optional) says why `options` is empty: no engineer truck, no
+  squad or supplies for a build, no site left or every one given up for now, a
+  build or a capture to wait for (`packages/protocol/README.md`, "Why there is no
+  option"). The session page and the CLI say it, and the alarm does once a side
+  with a grant has had no option and no task for twelve minutes and it does not
+  come right by itself.
 - An option holds `option_id`, `kind`, `label` and optionally `target_id`,
   `position` and `squads`. A task holds `task_id`, `kind`, `state` (`created`
   or `assigned`) and optionally `target_id`, `squads` and `activity`.
