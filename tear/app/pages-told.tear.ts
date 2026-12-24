@@ -155,14 +155,14 @@ const BUILDS = but(`GET ${O}/host/builds`, {
 
 const CASES: Readonly<Record<string, Case>> = {
   "who is in control: the model": room({}, [], {
-    says: ["In controlLLM"],
+    says: ["In controlAI"],
     // The strip has that cell only while the view is not current.
     never: ["ViewSTALE", "ViewDISCONNECTED"],
     offers: ["Switch to rules", "End mission", "Revoke AI"],
   }),
   "who is in control: the rules": room({ summary: { mode: "rule" } }, [], {
     says: ["In controlRULES"],
-    offers: ["Switch to LLM"],
+    offers: ["Switch to AI"],
   }),
   "who is in control: nobody's model": room({ summary: DEGRADED }, [], {
     says: [
@@ -171,15 +171,15 @@ const CASES: Readonly<Record<string, Case>> = {
       "check the tier on the Models page",
       "The general's tier is tried again in",
     ],
-    never: ["In controlLLM"],
+    never: ["In controlAI"],
   }),
   "who is in control: a player": seat({ hq: { revision: 1, seat: "player", options: [] } }, [], {
     says: ["In controlPLAYER"],
-    never: ["In controlLLM"],
+    never: ["In controlAI"],
   }),
   "who is in control: the game's own AI": seat({ summary: DEGRADED }, [], {
     says: ["In controlGAME AI"],
-    never: ["In controlLLM"],
+    never: ["In controlAI"],
   }),
   "who is in control: a game that went silent": seat(
     { summary: { last_tick_at_ms: { ago_ms: 30_000 } } },
@@ -191,7 +191,7 @@ const CASES: Readonly<Record<string, Case>> = {
   ),
   "a session whose mission ended": room({ summary: { mission_ended: true, outcome: LOST } }, [], {
     says: ["In controlENDED", `${SESSION}Mission ended`, "Lost · winner BLUFOR"],
-    never: ["In controlLLM", `${SESSION}Connected`],
+    never: ["In controlAI", `${SESSION}Connected`],
     withholds: ["End mission", "Switch to"],
   }),
   "a native seat whose mission ended": seat({ summary: { mission_ended: true } }, [], {
@@ -201,7 +201,7 @@ const CASES: Readonly<Record<string, Case>> = {
   }),
   "a session whose server is gone": room({ summary: { connected: false } }, [], {
     says: ["In controlLAST KNOWN", "Disconnected"],
-    never: ["In controlLLM"],
+    never: ["In controlAI"],
   }),
   "the numbers of the strip": room(
     { mission: { player_count: { friendly: 2, enemy: 3 }, time_elapsed_seconds: 3900 } },
@@ -210,16 +210,16 @@ const CASES: Readonly<Record<string, Case>> = {
   ),
   "a grant that expired": room({ summary: GRANT_OVER }, [], {
     says: ["expired", "Later missions are not covered any more."],
-    withholds: ["Switch to LLM"],
+    withholds: ["Switch to AI"],
     offers: ["Renew grant"],
   }),
   "a grant that is spent": room({ summary: { mode: "rule", grant: { requests_used: 500 } } }, [], {
     says: ["spent"],
-    withholds: ["Switch to LLM"],
+    withholds: ["Switch to AI"],
   }),
   "a session without a grant": room({ summary: { mode: "rule", grant: null } }, [], {
     says: ["In controlRULES"],
-    withholds: ["Switch to LLM", "Revoke AI"],
+    withholds: ["Switch to AI", "Revoke AI"],
     offers: ["Grant AI"],
   }),
   "an objective, chosen on the map": room(
@@ -249,7 +249,7 @@ const CASES: Readonly<Record<string, Case>> = {
     path: WAR_ROOM.replace("OPFOR", "%4FPFOR"),
     told: [],
     press: [],
-    says: ["In controlLLM"],
+    says: ["In controlAI"],
   },
   // The page falls back on the list when it cannot read the decision itself.
   "an order without an answer": {
@@ -464,8 +464,8 @@ const CASES: Readonly<Record<string, Case>> = {
     {
       says: [
         "Live sessions3",
-        "1 LLM · 1 rules · 1 degraded",
-        ...["LLM", "Degraded", "Rules"].map((mode) => `In control${mode}`),
+        "1 AI · 1 rules · 1 degraded",
+        ...["AI", "Degraded", "Rules"].map((mode) => `In control${mode}`),
         "Session history 2",
         "Live now",
       ],
@@ -483,7 +483,7 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["None: native HQ"],
   }),
   "a session of the history": sessions([{ session_id: "gone" }], ["Details"], {
-    says: ["Last modeLLM"],
+    says: ["Last modeAI"],
     never: ["In control"],
   }),
   "sessions without a live grant": sessions(

@@ -30,7 +30,7 @@ An action that ends something in the running mission is confirmed in a dialog: `
 `End mission` and, on a native seat, `Switch to rules`, which gives the seat back to the game. A
 grant and `End mission` name the epoch of the mission their dialog was opened for, so when the
 mission restarts while the dialog is open the Commander refuses them (`STALE_EPOCH`) and the new
-mission is not touched. A revoke and a mode switch name no epoch. `Switch to LLM` waits for a grant that still has time and budget. An ended
+mission is not touched. A revoke and a mode switch name no epoch. `Switch to AI` waits for a grant that still has time and budget. An ended
 squad session has no actions; an ended native seat keeps its grant for the debrief.
 
 The grant dialog asks what the grant covers: `This mission only`, chosen each time it opens, or

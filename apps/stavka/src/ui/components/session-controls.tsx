@@ -37,7 +37,7 @@ import {
 } from "../session-view";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
-  if (props.mode === "llm") return <Badge tone="accent">LLM</Badge>;
+  if (props.mode === "llm") return <Badge tone="accent">AI</Badge>;
   if (props.mode === "degraded") return <Badge tone="orange">Degraded</Badge>;
   return <Badge tone="neutral">Rules</Badge>;
 }
@@ -321,7 +321,7 @@ export function SessionControls(props: {
             title={blocked ?? undefined}
             onClick={() => void setMode.run("llm")}
           >
-            Switch to LLM
+            Switch to AI
           </Button>
         ) : rules !== null ? (
           <ConfirmAction
