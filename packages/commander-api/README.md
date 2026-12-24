@@ -78,10 +78,12 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   stored nothing is a 404, unless only a row was left of it: that row goes and
   the answer is the 200. A game that connects under the same names afterwards
   starts a new session, also in the same mission epoch. A game that was only
-  silent connects no second time: its next tick starts the new session, as
-  what the game connected as in that epoch, with its native seat (`hq_mode`,
-  `hq_squads`, `hq_construction`) and its doctrine. All the object keeps is
-  that, and the numbers the session's commands and model requests had reached.
+  silent connects no second time and uploads its map no second time: its next
+  tick starts the new session, as what the game connected as in that epoch,
+  with its native seat (`hq_mode`, `hq_squads`, `hq_construction`), its
+  doctrine and its map. All the object keeps is that, and the numbers the
+  session's commands and model requests had reached. A game that connects
+  afterwards gets none of it but the numbers: it sends its own map, or none.
   The new session goes on from those numbers, because the game holds a receipt
   for every command id and the inference service an answer for every request id: no
   `c<epoch>-<seq>` and no request id of these names comes twice. The answer

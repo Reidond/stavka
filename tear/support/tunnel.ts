@@ -1,10 +1,10 @@
 // What stands between the app's `HOST_AGENT` binding and the host agent in
 // production: the Cloudflare Tunnel (`host/cloudflared/README.md`). Here it is
 // a small HTTP forwarder that records every request the app sent and the
-// agent's answer, and that can be down (cloudflared answers 502 with nothing
-// behind it), carry a bearer the agent no longer expects (the two secrets
-// were rotated apart), or give up on an answer that takes too long, with the
-// 524 of Cloudflare's edge.
+// agent's answer. It can be down: cloudflared answers 502 with nothing behind
+// it, as this does once the agent has gone. It can carry a bearer the agent no
+// longer expects (the two secrets were rotated apart), or give up on an answer
+// that takes too long, with the 524 of Cloudflare's edge.
 import { createServer, type Server } from "node:http";
 
 export type TunnelMode = "up" | "down" | "stale-bearer";
@@ -76,10 +76,11 @@ export class Tunnel {
   ): Promise<{ status: number; type: string; text: string }> {
     const authorization =
       typeof headers["authorization"] === "string" ? headers["authorization"] : null;
-    if (this.mode === "down") {
-      this.exchanges.push({ method, path, authorization, status: 502, body: null });
-      return { status: 502, type: "text/plain", text: "Bad Gateway" };
-    }
+    const noAnswer = (status: number, text: string) => {
+      this.exchanges.push({ method, path, authorization, status, body: null });
+      return { status, type: "text/plain", text };
+    };
+    if (this.mode === "down") return noAnswer(502, "Bad Gateway");
     const sent: Record<string, string> = {};
     for (const [name, value] of Object.entries(headers)) {
       if (typeof value === "string" && !["host", "content-length", "connection"].includes(name)) {
@@ -95,13 +96,11 @@ export class Tunnel {
       ...(method === "GET" || method === "HEAD" ? {} : { body: new Uint8Array(body) }),
     })
       .then(async (upstream) => ({ upstream, text: await upstream.text() }))
-      .catch((error: unknown) => {
-        if (patience?.aborted === true) return null;
-        throw error;
-      });
+      .catch(() => null);
     if (answer === null) {
-      this.exchanges.push({ method, path, authorization, status: 524, body: null });
-      return { status: 524, type: "text/plain", text: "error code: 524" };
+      return patience?.aborted === true
+        ? noAnswer(524, "error code: 524")
+        : noAnswer(502, "Bad Gateway");
     }
     const { upstream } = answer;
     let { text } = answer;
