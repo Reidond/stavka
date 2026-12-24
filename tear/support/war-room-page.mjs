@@ -19,7 +19,6 @@
 //   {"op":"read"}                      -> {"view":"LIVE","text":"…","tick":3,"held":["g-bravo"]}
 //   {"op":"visibility","hidden":true}  -> {} (the tab goes to the background)
 //   {"op":"look"}                      -> what `Look` of `war-room.ts` says
-//   {"op":"markers"}                   -> {"markers":[{"name":"Objective Ridge, contested","x":480,"y":320}]}
 //   {"op":"press","name":"End mission"} -> {"pressed":true}
 //   {"op":"fill","name":"Request budget","nth":0,"value":"5"} -> {"filled":true}
 //   {"op":"key","key":"Tab"}         -> {"focus":"End mission"} (goes to the control the keyboard is on)
@@ -54,10 +53,6 @@ const window = new Window({
   // The page's own console goes to stderr; stdout carries the answers.
   console: new Console(process.stderr, process.stderr),
 });
-// A promise nobody waits for that is rejected ends Node; a browser's tab reports
-// it and goes on. Effect leaves one behind when it compares two failures that
-// hold a response, as after an answer the contract does not have.
-process.on("unhandledRejection", (reason) => process.stderr.write(`unhandled: ${reason}\n`));
 // happy-dom's fetch hands the page Node's buffers, and the page's HTTP client
 // checks a body against its own `ArrayBuffer`: one realm for both, as in a
 // browser.
@@ -283,22 +278,11 @@ const key = (name) => {
   }
 };
 
-/** Where the map draws each thing: a marker is an option moved to its place. */
-const markers = () =>
-  [...window.document.querySelectorAll('svg [role="option"][transform]')].map((element) => {
-    const [, x, y] = /translate\(([-\d.e]+)[ ,]+([-\d.e]+)\)/.exec(
-      element.getAttribute("transform"),
-    );
-    return { name: nameOf(element), x: Number(x), y: Number(y) };
-  });
-
 const press = (name) => {
   const control = controls().find((element) => usable(element) && nameOf(element) === name);
   if (control === undefined) return false;
   control.focus();
-  // A marker of the map is SVG, which has no `click()` of its own.
-  if (control.click !== undefined) control.click();
-  else control.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  control.click();
   return true;
 };
 
@@ -340,8 +324,6 @@ for await (const line of createInterface({ input: process.stdin })) {
     answer(read());
   } else if (command.op === "look") {
     answer(look());
-  } else if (command.op === "markers") {
-    answer({ markers: markers() });
   } else if (command.op === "press") {
     answer({ pressed: press(command.name) });
   } else if (command.op === "fill") {

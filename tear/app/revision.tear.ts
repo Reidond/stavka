@@ -1,7 +1,6 @@
 // Pass 1. Which commit each service runs (`apps/stavka/README.md`, "Revision"):
 // after a deploy the owner reads there whether all three were deployed. Each
 // service has the variables the production task stamps it with, or none.
-// `pages-told` reads what the page makes of the answer.
 //
 // - told-as-stamped: every service is named with its own commit, and they are
 //   said to match only when all three name the same one.

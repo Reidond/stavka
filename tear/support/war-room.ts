@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 import { host } from "@anomaly/tear/mbt";
 
-import { FACTION, type Stack, type StackInfo, stavka } from "./stack.ts";
+import { FACTION, type Stack, stavka } from "./stack.ts";
 import { connect, deltaTick, fullTick, group } from "./wire.ts";
 
 /** What the network between the tab and the deployment does to an `/api` request. */
@@ -146,12 +146,6 @@ const body = (request: IncomingMessage): Promise<Buffer> =>
     request.on("error", fail);
   });
 
-/** What an edge stands in front of: the app Worker of a stack, or a stand-in for it. */
-export interface Upstream {
-  readonly info: Pick<StackInfo, "appUrl">;
-  readonly accessJwt: (identity: "owner") => Promise<string | null>;
-}
-
 /** The edge in front of the stack's app Worker, for one tab. */
 export class Edge {
   link: Link = "up";
@@ -198,7 +192,7 @@ export class Edge {
     return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}`;
   }
 
-  static async open(stack: Upstream, session: string): Promise<Edge> {
+  static async open(stack: Stack, session: string): Promise<Edge> {
     const server = createServer();
     const edge = new Edge(server, `/api/operator/sessions/${session}/factions/${FACTION}`);
     server.on("request", (request, response) => {
@@ -214,7 +208,7 @@ export class Edge {
   }
 
   async #serve(
-    stack: Upstream,
+    stack: Stack,
     request: IncomingMessage,
     response: import("node:http").ServerResponse,
   ): Promise<void> {
@@ -347,13 +341,6 @@ export interface Look {
   readonly panel: ReadonlyArray<string>;
 }
 
-/** A marker of the map, by its accessible name; `y` counts down from the top edge. */
-export interface Marker {
-  readonly name: string;
-  readonly x: number;
-  readonly y: number;
-}
-
 /** The tab: `war-room-page.mjs` under Node, one JSON line per command. */
 export class Tab {
   readonly #child: ChildProcess;
@@ -417,12 +404,6 @@ export class Tab {
 
   look(): Promise<Look> {
     return this.#send<Look>({ op: "look" });
-  }
-
-  /** The markers of the war room's map. */
-  async markers(): Promise<ReadonlyArray<Marker>> {
-    return (await this.#send<{ readonly markers: ReadonlyArray<Marker> }>({ op: "markers" }))
-      .markers;
   }
 
   /** Presses the control with this name, in the open dialog when there is one; `false` when it is not to be had. */

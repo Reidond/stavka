@@ -1,8 +1,7 @@
-// A stand-in for the deployment's origin, for the `stavka` command line and,
-// behind the edge of `war-room.ts`, for the operator's pages: it answers every
-// route of the operator API (`packages/operator-api/README.md`, `PRODUCT.md`
-// section 6) with one fixed answer of the documented shape and keeps what it
-// was sent. Nothing here is Stavka's code.
+// A stand-in for the deployment's origin, for the `stavka` command line: it
+// answers every route of the operator API (`packages/operator-api/README.md`,
+// `PRODUCT.md` section 6) with one fixed answer of the documented shape and
+// keeps what it was sent. Nothing here is Stavka's code.
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -13,10 +12,7 @@ export interface Seen {
   readonly query: Readonly<Record<string, string>>;
   /** The body, parsed; `null` when there was none. */
   readonly body: unknown;
-  /**
-   * The `cf-access-token` header of the command line, or the assertion the edge
-   * adds to a page's request; `null` when there was neither.
-   */
+  /** The `cf-access-token` header, or `null` when there was none. */
   readonly token: string | null;
   /** The `Origin` header; a browser sends one, a command line must not. */
   readonly origin: string | null;
@@ -515,8 +511,7 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
         const url = new URL(request.url ?? "/", "http://stand-in");
         const path = url.pathname;
         const sent = parsed(Buffer.concat(chunks).toString("utf8"));
-        const token =
-          header(request, "cf-access-token") ?? header(request, "cf-access-jwt-assertion");
+        const token = header(request, "cf-access-token");
         seen.push({
           method,
           path,
