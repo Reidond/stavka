@@ -3,8 +3,11 @@
 // ahead of the pace. Afterwards the next call can be a quarter of an hour away,
 // and "the rules command the squads until then". Here squads are lost one after
 // the other, then two new ones appear and stand about. The clock moves by less
-// than a minute a step; the general's answers are scripted and change nothing.
+// than a minute a step; the general's answers are scripted: every squad defends
+// the headquarters, and then nothing changes.
 //
+// - the-plan-stands: a squad that the general put at the headquarters gets no
+//   other order, also while the rules command.
 // - somebody-commands: a new squad has an order, or the general was asked about
 //   it, by the third report after it appeared.
 // - in-its-pace-the-general-commands: the rules give nothing while the general
@@ -16,11 +19,11 @@
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { type Command, type Detail, group } from "../support/wire.ts";
+import { type Command, type Detail, group, OBJECTIVES } from "../support/wire.ts";
 import { full, type GameEvent, type Row } from "./field.ts";
-import { acknowledged, type Game, newGame, SQUADS } from "./game.ts";
+import { acknowledged, type Game, newGame, squads } from "./game.ts";
 import { grant } from "./provider.ts";
-import { CARRY_ON, script } from "./scripted.ts";
+import { script } from "./scripted.ts";
 
 /** The pace lets out six requests and then one every 15 minutes. */
 const BUDGET = 12;
@@ -53,6 +56,11 @@ interface State {
   known: number;
   /** The squads the game was sent an order for since the grant. */
   ordered: string[];
+  /** The newest order of each squad, by its kind, and the orders the game has not confirmed yet. */
+  holds: Record<string, string>;
+  unconfirmed: string[];
+  /** Orders to a squad that already defended the headquarters. */
+  turned: string[];
   /** This step reported a lost squad. */
   losing: boolean;
   /** The decisions of the rules before the grant. */
@@ -64,7 +72,20 @@ type Shown = Detail & { readonly notes: ReadonlyArray<{ readonly text: string }>
 const rulings = (detail: Detail): number =>
   detail.decisions.filter((entry) => entry.actor === "rule").length;
 
-const NEW: ReadonlyArray<Row> = [group("g-new-1", 3), group("g-new-2", 4)];
+const [HQ] = OBJECTIVES;
+/** More than the rules leave at one base. */
+const SQUADS = squads("g-1", "g-2", "g-3", "g-4");
+const NEW: ReadonlyArray<Row> = [group("g-new-1", 4), group("g-new-2", 5)];
+const PLAN = {
+  intent: "Hold the headquarters.",
+  orders: SQUADS.map(({ id }) => ({
+    action: "defend",
+    group_id: id,
+    objective_id: HQ.id,
+    intent: `Hold the headquarters with ${id}.`,
+  })),
+  standing_orders: [],
+};
 
 const stack = stavkaHost({}, undefined, true);
 
@@ -81,6 +102,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     before: 0,
     known: 0,
     ordered: [],
+    holds: {},
+    unconfirmed: [],
+    turned: [],
     losing: false,
     ruled: 0,
   }),
@@ -102,7 +126,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.losing = action.op === "lose";
     if (action.op === "start") {
       state.losses = action.losses;
-      w.hosts.stavka.send({ as: "wait", ms: 0, provider: script(CARRY_ON, "hold") });
+      w.hosts.stavka.send({ as: "wait", ms: 0, provider: script(PLAN, "hold") });
       return;
     }
     if (action.op === "grant") {
@@ -130,8 +154,14 @@ export default test<Act, State, { stavka: typeof stack }>({
       state.looks = (state.looks ?? 0) + 1;
       w.hosts.stavka.send({ as: "clock", seconds: LATER_SECONDS });
     }
-    const groups = state.looks === null ? SQUADS : [...SQUADS, ...NEW];
-    w.hosts.stavka.send(full(state.game, { groups, events }));
+    // A squad that carries out its order to defend says so.
+    const groups = (state.looks === null ? SQUADS : [...SQUADS, ...NEW]).map((squad) =>
+      state.holds[squad.id] === "defend_group" ? { ...squad, status: "defending" as const } : squad,
+    );
+    const receipts = state.unconfirmed
+      .splice(0)
+      .map((command_id) => ({ command_id, status: "accepted" }) as const);
+    w.hosts.stavka.send(full(state.game, { groups, events, receipts }));
     // The Commander looks a quarter second after the report, and nothing shows before.
     w.hosts.stavka.send({ as: "wait", ms: 500 });
   },
@@ -140,9 +170,16 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     if (call.as !== "game") return;
     const answered = acknowledged(state.game, call, reply as { status: number; body: unknown });
-    if (answered === null || !state.granted) return;
-    for (const { params } of answered.commands as ReadonlyArray<Command>) {
-      state.ordered.push(String(params["group_id"]));
+    for (const command of (answered?.commands ?? []) as ReadonlyArray<Command>) {
+      const squad = String(command.params["group_id"]);
+      state.unconfirmed.push(command.command_id);
+      if (state.granted) {
+        state.ordered.push(squad);
+        if (state.holds[squad] === "defend_group") {
+          state.turned.push(`${command.command_id}: ${command.type} to ${squad}`);
+        }
+      }
+      state.holds[squad] = command.type;
     }
   },
   check(w) {
@@ -153,6 +190,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const detail = w.snapshots.stavka.detail as Shown;
     const byRules = rulings(detail) - ruled;
     expect(detail.summary.mode, "the-mode-stays-llm").toEqual("llm");
+    expect(state.turned, "the-plan-stands").toEqual([]);
     assert(
       looks === null ||
         looks < 3 ||
