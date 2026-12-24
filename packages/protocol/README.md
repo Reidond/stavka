@@ -343,13 +343,20 @@ addon says them when asked.
 None of them moves `hq.revision`. The Commander refuses (400) `squads` or
 `supplies` in an epoch whose connect did not set `hq_squads`.
 
-The Commander shows them to the seat's model only when they are there, each
-with a paragraph of instructions: `control_points` (every control point with
-what the map shows of it and whether it is held, offered or out of reach),
-`victory`, `squads` and `supplies`, and on a seize option and a live seize task
-`relays_meters` and `opens`, the control points out of reach that lie within
-that base's radio range (the game passes the signal on from every base that
-hears it). The session page and `stavka session show` say where the win stands.
+The Commander shows them to the seat's model only when they are there:
+`control_points` (every control point with what the map shows of it and its
+`reach`), `victory`, `squads` and `supplies`, and on a seize option and a live
+seize task `relays_meters` and `opens`, the control points out of reach that
+lie within that base's radio range (the game passes the signal on from every
+base that hears it). `reach` is `held`, `offered` (a seize option or a live
+seize task names it), `in_reach` (within `radio_range_meters` of a base the
+faction holds, measured on the ground as the game does, with no task on offer
+now: only players can take it and none is online, or the game's task limit) or
+`out_of_reach`. Any held base counts, also one the headquarters' signal no
+longer gets to. The instructions are the same text whether a fact is there or
+not. A look calls the model again when a squad became free or payable, or the
+win timer started or stopped, and not for the numbers alone. The session page
+and `stavka session show` say where the win stands.
 
 The game calls every base that was built in the match "Base". The addon names
 it by its map square, as the option that made it was ("Built base at grid 39

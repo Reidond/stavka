@@ -2,9 +2,12 @@
 // (`packages/protocol/README.md`, "What the seat is told"): the win rule with
 // the faction's count, its squads and supplies, every control point with its
 // reach, and on a seize option and a live seize task how far that base relays
-// and which control points out of reach its capture opens. A tick that says
-// none of it, as an older addon's never does, leaves the situation and the
-// instructions without them.
+// and which control points out of reach its capture opens. A control point
+// that the radio of a held base reaches is in reach also while the game
+// offers no task on it, and no capture is said to open it. A tick that says
+// none of it, as an older addon's never does, leaves the situation without
+// them. The instructions are one text whatever a tick says: a prompt-cache hit
+// needs them the same byte for byte.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -13,9 +16,10 @@ import { type Game, newGame } from "./game.ts";
 import { answered, documentOf, GENERAL_ALWAYS_CALLS, type OpenCall } from "./llm.ts";
 import { seatConnect, seatTick, SEIZE_AIRPORT, SEIZE_FARM } from "./seat.ts";
 
-/** What one tick said: how far the airport relays, whether the farm is offered and whether a seize task on the airport is live; `null` says nothing. */
+/** What one tick said: how far the airport and the headquarters relay, whether the farm is offered and whether a seize task on the airport is live; `null` says nothing. */
 interface Told {
   readonly range: number;
+  readonly home: number;
   readonly farmOffered: boolean;
   readonly held: number;
   readonly task: boolean;
@@ -36,6 +40,8 @@ interface State {
   /** What each tick said, by the mission time it carried. */
   said: Record<number, Told | null>;
   seen: string[];
+  /** The instructions of the trial's first call. */
+  text: string | null;
   round: { step: number; answers: boolean };
 }
 
@@ -56,15 +62,22 @@ interface Shown {
   readonly supplies?: unknown;
 }
 
-const [, AIRPORT, FARM] = OBJECTIVES;
-/** The farm is this far from the airport. */
-const APART = Math.hypot(
-  AIRPORT.position[0] - FARM.position[0],
-  AIRPORT.position[2] - FARM.position[2],
-);
+const [HQ, AIRPORT, FARM] = OBJECTIVES;
+/** How far the farm is from a base, on the ground. */
+const toFarm = (base: { readonly position: readonly [number, number, number] }) =>
+  Math.hypot(base.position[0] - FARM.position[0], base.position[2] - FARM.position[2]);
+const APART = toFarm(AIRPORT);
+/** A radio at the headquarters that reaches the farm, 1115 m away, and one that reaches nothing. */
+const HOME = [1, 1200] as const;
 const SUPPLIES = { available: 1000, kept: 170, squad_price: 300 };
 const SQUADS = { total: 2, free: 1 };
 const victory = (held: number) => ({ needed: 5, total: 7, hold_seconds: 900, held });
+
+/** The instructions a model call was given: the system text of its request. */
+const instructionsOf = (call: OpenCall): string => {
+  const system = (call.body as { inputs?: { system?: unknown } } | null)?.inputs?.system;
+  return typeof system === "string" ? system : JSON.stringify(system ?? null);
+};
 
 const shownIn = (call: OpenCall, nonce: string): Shown | null => {
   const shown = documentOf(call) as Shown | null;
@@ -74,16 +87,21 @@ const shownIn = (call: OpenCall, nonce: string): Shown | null => {
 /** What the model must have been shown of a tick that said `told`. */
 const expected = (told: Told | null) => {
   if (told === null) return {};
+  const reach = told.farmOffered
+    ? "offered"
+    : told.home >= toFarm(HQ)
+      ? "in_reach"
+      : "out_of_reach";
   const relay = {
     relays_meters: told.range <= 1 ? 0 : told.range,
-    ...(told.farmOffered || told.range < APART ? {} : { opens: [FARM.name] }),
+    ...(reach !== "out_of_reach" || told.range < APART ? {} : { opens: [FARM.name] }),
   };
   return {
     control_points: [
       {
         name: FARM.name,
         status: FARM.status,
-        reach: told.farmOffered ? "offered" : "out_of_reach",
+        reach,
       },
     ],
     victory: victory(told.held),
@@ -118,18 +136,22 @@ export default test<Act, State, { stavka: typeof stack }>({
     farmOffered: false,
     said: {},
     seen: [],
+    text: null,
     round: { step: -1, answers: false },
   }),
   choices: (w): Choice<Act>[] => [
     choice<Act>({ op: "tick", told: null }),
     ...[1, 1000, 1500].flatMap((range) =>
-      [false, true].map((farmOffered) =>
-        choice<Act>(
-          {
-            op: "tick",
-            told: { range, farmOffered, held: range === 1 ? 0 : 3, task: range === 1500 },
-          },
-          2,
+      [false, true].flatMap((farmOffered) =>
+        HOME.map((home) =>
+          choice<Act>(
+            {
+              op: "tick",
+              told: { range, home, farmOffered, held: range === 1 ? 0 : 3, task: range === 1500 },
+            },
+            // Not offered and in the headquarters' radio is the rare case in a game.
+            !farmOffered && home > 1 ? 3 : 1,
+          ),
         ),
       ),
     ),
@@ -159,14 +181,15 @@ export default test<Act, State, { stavka: typeof stack }>({
         "the-model-is-told-what-the-game-said",
         `the game said ${JSON.stringify(told)}; the model was shown ${JSON.stringify(got)}, not ${JSON.stringify(expected(told))}`,
       );
-      const request = JSON.stringify(call.body);
-      const named = ["control_points", "victory", "squad_price"].map(
-        (word) => request.split(word).length - 1,
-      );
+      const text = instructionsOf(call);
+      state.text ??= text;
       assert(
-        named.every((count) => count === (told === null ? 0 : 2)),
-        "the-instructions-name-them-only-then",
-        `with ${JSON.stringify(told)} said, the request names control_points, victory and squad_price ${named.join(", ")} times: ${request.slice(0, 6000)}`,
+        text === state.text &&
+          ["control_points", "in_reach", "victory", "squad_price"].every((word) =>
+            text.includes(word),
+          ),
+        "the-instructions-are-one-text",
+        `with ${JSON.stringify(told)} said, the instructions are not the first call's, or do not name every fact: ${text.slice(-1800)}`,
       );
     }
     const answers = action.op === "answer";
@@ -240,7 +263,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       snapshot.objectives = OBJECTIVES.map((objective) => ({
         ...objective,
         control_point: objective.id === FARM.id,
-        radio_range_meters: objective.id === AIRPORT.id ? told.range : 1,
+        radio_range_meters:
+          objective.id === AIRPORT.id ? told.range : objective.id === HQ.id ? told.home : 1,
       }));
     }
     state.said[snapshot.mission.time_elapsed_seconds] = told;

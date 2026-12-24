@@ -3,7 +3,8 @@
 // at most eight, each once with the outcome and the reason the addon gave, and
 // with instructions that say how to read them. The addon says the same ends
 // again when no answer reached it. While it reports none, as an older one never
-// does, neither the situation nor the instructions name them.
+// does, the situation does not name them. The instructions are one text for
+// every call and name them once.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -90,8 +91,8 @@ export default test<Act, State, { stavka: typeof stack }>({
         `the model was shown ${JSON.stringify(shown.ended_tasks)}; the game had reported "${told.join("; ")}"`,
       );
       assert(
-        JSON.stringify(call.body).split("ended_tasks").length - 1 === (told.length > 0 ? 2 : 0),
-        "the-instructions-name-them-only-then",
+        JSON.stringify(call.body).split("ended_tasks").length - 1 === (told.length > 0 ? 2 : 1),
+        "the-situation-names-them-only-then",
         `with ${told.length} ends to show, the request names ended_tasks: ${JSON.stringify(call.body).slice(0, 4000)}`,
       );
     }

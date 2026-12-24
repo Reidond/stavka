@@ -82,9 +82,10 @@ import {
   checkSelection,
   playersLine,
   selectableOptions,
-  hqInstructions,
+  HQ_INSTRUCTIONS,
   HQ_OUTPUT_SCHEMA,
   HqOutput,
+  hqWatched,
   toHqPlan,
 } from "../brain/hq";
 import {
@@ -1939,6 +1940,10 @@ export const makeSessionEngine = Effect.gen(function* () {
           // change of activity alone does not call the model again.
           tasks: (hq.tasks ?? []).map(({ activity: _activity, ...task }) => task),
           recalls: meta.general_recalls ?? 0,
+          // Whether a new task would get a squad, and whether the win timer
+          // runs: a "nothing" that waited for supplies is asked again at the
+          // next look after they came in, not after the longest silence.
+          ...hqWatched(hq),
         }),
       );
       if (
@@ -1973,7 +1978,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const request: DecideRequest = {
         request_id: nextRequestId(state, "h"),
         tier: "stavka/commander",
-        instructions: hqInstructions(input),
+        instructions: HQ_INSTRUCTIONS,
         input: input as unknown as DecideRequest["input"],
         output_schema: HQ_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
         deadline_ms: settings.generalDeadlineMs,
