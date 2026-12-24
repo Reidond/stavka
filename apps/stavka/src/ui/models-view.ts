@@ -247,13 +247,17 @@ export const providerStates = (mapping: TierMapping, now: number): ReadonlyArray
   ];
 };
 
-/** The line about calls the service's timer did not start, or `null` when there were none. */
+/**
+ * The line about calls the service's timer did not send in time, or `null` when
+ * there were none. A repair counts as well: its first attempt was sent.
+ */
 export const notStartedText = (mapping: TierMapping, now: number): string | null => {
   const counts = mapping.detached_calls;
   if (counts === undefined || counts.not_started === 0) return null;
-  const times = counts.not_started === 1 ? "1 call was" : `${counts.not_started} calls were`;
+  const one = counts.not_started === 1;
   return (
-    `${times} not started by the service's timer and failed without reaching a provider; ` +
+    `${one ? "1 call" : `${counts.not_started} calls`} ran out of time before the service's timer had sent ` +
+    `${one ? "it or the repair of its answer" : "them or the repair of their answer"}; ` +
     `the last one ${ago(counts.last_not_started_at_ms, now)}.`
   );
 };
