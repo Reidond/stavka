@@ -450,6 +450,8 @@ oneshot that defines the container, at `host-setup --server` and at every
 boot, and leaves the rest to Podman: the container is kept when it stops, and
 Podman restarts it after a crash (`--restart=on-failure:5`). A stop through
 the agent is not a failure and stays stopped until the next start or boot.
+The end of a match is no restart: the game loads its world again in the same
+process (`docs/release/server.md`, "After a match").
 
 Podman starts a crashed server again at once, without a pause, and five times
 in all: it counts every such start since somebody last started the server (a

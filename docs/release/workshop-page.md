@@ -64,7 +64,7 @@ NOT PROVEN YET
 KNOWN LIMITS
 - AI squads sometimes get stuck, or take a long time to reach a base.
 - The game server allows 128 AI soldiers in total. The commander has far fewer.
-- When a match ends, the server restarts and you have to join again.
+- When a match ends, the next one loads by itself after about a minute and a half. If you are dropped, join again.
 - The server is not always on.
 
 PRIVACY

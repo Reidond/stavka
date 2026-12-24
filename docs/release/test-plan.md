@@ -9,7 +9,7 @@ the Workshop, at least Unlisted.
 | B    | Players can join from the internet     | The owner on another connection | 15 min |
 | C    | Several clients at once                | The owner and three friends     | 45 min |
 | D    | Disconnect and reconnect               | The same people                 | 20 min |
-| E    | Match end and restart                  | The operator                    | 30 min |
+| E    | Match end and the next match           | The operator, one client        | 30 min |
 | F    | 8 groups per side                      | Two clients or more, Everon     | 60 min |
 | G    | The live group ceiling                 | Four clients, Arland            | 2 h    |
 
@@ -140,10 +140,11 @@ Record each player's own FPS and ping, and anything that looked wrong.
 After each step check that the bridge is connected and that `Player:` in the log
 matches the number of people.
 
-## E. Match end and restart
+## E. Match end and the next match
 
-1. Let a match end by victory, with AI granted.
-2. Wait. The process should end after about 60 seconds and start again.
+1. Let a match end by victory, with AI granted and one client in the match.
+2. Leave the client connected and wait. The next match should load after 75 to 95
+   seconds, in the same process.
 3. Grant AI again. A grant without `--later-missions` does not cover the second match.
    With it, do not grant: the model commands the second match by itself, and the session
    page lists both matches under the grant.
@@ -154,11 +155,13 @@ gives orders in the second match. On Everon the session page also shows who won.
 Arland it does not: the service does not ask for the result there. Then restart the
 host's unit once and check that no old match comes back.
 
-**Optional, for a later version:** repeat it without `-autoreload 60 -autoshutdown 1`
-in the unit. The world then reloads after 75 seconds in the same process and players
-stay. Pass: a new `Mission epoch` line, `Commander connected`, and orders in the
-second match. Until now this was shown offline only. If it passes, both parameters
-can go ([server.md](server.md), "After a match").
+**Pass for the player:** the client is in the second match without joining again. The
+Host page counts no restart by Podman. If the client is dropped, note how: the rest of
+the test still counts, and the texts for players have to say it ([guides.md](guides.md),
+[workshop-page.md](workshop-page.md)).
+
+Until now the next match was shown on a test server without a player and without the
+deployed services ([server.md](server.md), "After a match").
 
 ## F. Eight groups per side
 

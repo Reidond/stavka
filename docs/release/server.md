@@ -66,7 +66,7 @@ for the `persistence` defaults.
 | Server browser | Not registered with Bohemia, so nobody can find it | Registered. Hidden first, then listed |
 | Ports          | None published                                     | UDP 2001 (game) and UDP 17777 (query) |
 | World          | `Worlds/StavkaConflict_Arland.ent` from the addon  | The stock mission's own world         |
-| After a match  | World reloads in the same process                  | Process ends, Podman starts a new one |
+| After a match  | World reloads in the same process                  | The same                              |
 | Bridge profile | `stavka.json`                                      | The same file, unchanged              |
 
 The unit changes in these lines only:
@@ -77,33 +77,54 @@ Volume=%h/stavka/server/config:/config:ro,Z
 Volume=%h/stavka/server/profile:/profile:Z
 PublishPort=2001:2001/udp
 PublishPort=17777:17777/udp
-Exec=server -config /config/server.json -profile /profile -maxFPS 60 -logStats 10000 -autoreload 60 -autoshutdown 1
-PodmanArgs=--rm=false --restart=always --stop-timeout 30 -d
+Exec=server -config /config/server.json -profile /profile -maxFPS 60 -logStats 10000
 ```
 
 - The `/addons` volume line is not needed any more. The `/config` volume and the two
   `PublishPort` lines are new.
-- `-autoreload 60 -autoshutdown 1`: see "After a match", below.
-- `--restart=always`: a normal exit has code 0, and today's `on-failure` would
-  leave the server stopped. A stop from the Host page still holds.
-- With `always`, a missing bridge profile makes the container restart in a loop,
-  because the image exits 0 in that case. Check the profile before the switch.
+- `PodmanArgs` stays as it is, with `--restart=on-failure:5`: Podman starts the server
+  again only after a crash.
+- Without a bridge profile the image exits 0 and the server stays `stopped`. Check the
+  profile before the switch.
 
 ### After a match
 
-With no parameter the game loads its world again in the same process, 75 seconds
-after a Conflict match ends, and players stay connected. Until #173 that second
-match had no commander. Now each world takes the next mission epoch and connects
-as a new mission. Shown offline only: one process loaded the world three times
-and used three epochs. Nobody has seen the second match connect to the real
-Commander.
+The game loads its world again in the same process, about 75 seconds after a
+Conflict match ends, and players should stay connected. Each world takes the next
+mission epoch and connects as a new match, so a grant for later missions goes on
+into it. Podman does not see any of this: a restart it counts is a crash.
 
-So the unit above still ends the process: 60 seconds after a match the game exits
-and Podman starts a new one. Every restart of the live server already takes that
-path. The price is that all players are dropped and have to rejoin. The addon
-needs up to 30 of the 60 seconds to deliver the result. When test E in
-[test-plan.md](test-plan.md) has shown the reload with the real Commander, remove
-both parameters and players can stay.
+**Shown on 24 December 2026,** on a test server without players, with the addon and
+the three services as built, but not deployed, and a stand-in for the AI models:
+
+- **Everon, both sides:** eight matches in one process, seven of them played to the
+  end. Each connected once per side, in the next epoch. One grant for later missions
+  covered them all, and orders were carried out in every match.
+- **Arland, one side:** four matches in one process, three of them played to the end,
+  under one grant. Each connected in the next epoch, and orders were carried out in
+  every match.
+- The next world began to load 75 to 79 seconds after the end, once 95. The addon needs
+  less than that to deliver the result.
+- When the services were away as the next match began, it connected at its next try
+  after they came back.
+
+**Not shown:** a player who stays connected into the next match, the deployed services,
+real models, and a server started with `-config`. Test E in
+[test-plan.md](test-plan.md) covers them.
+
+**Do not add `-autoreload 60 -autoshutdown 1` with `--restart=always`.** That ends
+the process after every match, so every player is dropped. Podman also counts that
+restart, although the exit code is 0, so the Host page, the CLI and the alarm would
+call the end of every match a crash.
+
+### Restart the server every few days
+
+The process grows with every new world: by 41 to 104 MiB a match on Everon and 7 to 20
+on Arland, in six hours each without a player. On Everon the game without Stavka grows
+as much. With twelve matches a day that would be about 0.5 GB a day on Everon and 0.1 GB
+on Arland.
+Restart the server from the Host page every few days, when nobody is playing. That also
+sets Podman's count of crashes back to 0.
 
 ## The live server and the next deploy
 

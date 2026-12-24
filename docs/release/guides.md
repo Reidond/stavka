@@ -22,8 +22,8 @@ play against it, or on its side.
   orders, and a soldier you let go returns to it.
 - Sometimes a simpler, rule-based commander plays. That is normal. A message on your
   screen says which one commands your side.
-- When a match ends, the server restarts and you are dropped. Rejoin after a
-  few minutes.
+- When a match ends, the next one loads by itself after about a minute and a half.
+  You should stay on the server. If you do not, rejoin.
 
 **If something goes wrong**
 
@@ -32,7 +32,7 @@ play against it, or on its side.
 | The server is not found         | Check the code. It can change when the server restarts                                        |
 | "Unable to initialize the game" | Your game and the server have different versions. Update, or wait until the server is updated |
 | A BattlEye kick                 | Restart the game through Steam, then rejoin                                                   |
-| You were dropped                | At the end of a match this is normal. Otherwise rejoin and report it                          |
+| You were dropped                | Rejoin and report it. Say whether a match had just ended                                      |
 
 **Report a problem** at `https://github.com/Reidond/stavka/issues`. The Workshop page
 says what to write. The page is public: no log files, no names or IDs of other
@@ -75,6 +75,10 @@ takes over, or on Everon the game's own AI. For both sides and every session at 
 **Stop all AI** on the Sessions page, in the top bar of the other pages, or
 `pnpm stavka sessions stop-ai`. It names a session that did not stop. The match goes
 on in both cases. To stop the game too, use **Stop** on the Host page.
+
+**Every few days,** when nobody is playing: restart the server from the Host page. Its
+memory grows with every match ([server.md](server.md), "Restart the server every few
+days").
 
 **Publish and install a new version**
 
