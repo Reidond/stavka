@@ -94,6 +94,10 @@ export const saveStepText: Record<SaveStep, string | null> = {
   none: null,
 };
 
+/** Whether a save would change anything: a model, a cap, or a tier that is unmapped. */
+export const saveChanges = (mapping: TierMapping, drafts: Drafts): boolean =>
+  TIERS.some((tier) => saveStep(mapping, tier, drafts[tier]) !== "none");
+
 /** One sentence under the form: what the next save will do as a whole. */
 export const saveSummary = (mapping: TierMapping, drafts: Drafts): string => {
   const probed = TIERS.filter((tier) => saveStep(mapping, tier, drafts[tier]) === "probe").map(

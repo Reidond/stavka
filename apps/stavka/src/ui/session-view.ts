@@ -852,6 +852,29 @@ export const hqTaskRows = (
 export const noLiveSessions =
   "A session appears here when a game server with the Stavka addon connects. AI stays off until you grant it.";
 
+/** The Sessions page without a live session while the game server's container has failed. */
+export const SERVER_FAILED = {
+  title: "The game server failed",
+  description:
+    "No session is live because the server is not running. The Host page has its log and starts it again.",
+  link: "Open Host",
+} as const;
+
+/**
+ * The live sessions in the order the Sessions page lists them: first those the
+ * page has a notice for (a game that was refused, a session that waits for its
+ * model, or whose sergeants are suspended), then the others, each group as the
+ * Commander lists it.
+ */
+export const troubleFirst = (
+  rows: ReadonlyArray<SessionSummary>,
+  now: number,
+): ReadonlyArray<SessionSummary> => {
+  const noticed = (row: SessionSummary) =>
+    row.refusal !== undefined || pauseNotices(row, now).length > 0;
+  return [...rows.filter(noticed), ...rows.filter((row) => !noticed(row))];
+};
+
 type Tone = "green" | "red" | "orange" | "blue" | "neutral";
 
 /**
@@ -861,13 +884,36 @@ type Tone = "green" | "red" | "orange" | "blue" | "neutral";
 export const SCHEDULED_TRIGGER = "alarm";
 
 /**
- * Why a decision ran, in the words the war room and the CLI show. A decision
- * the session's timer started is the regular look on the interval, not an
- * alert, so it reads `scheduled`, as the general's situation and the debrief
- * say; a heartbeat or an event id is shown as stored.
+ * Why a decision ran, in the words the war room and the CLI show; the stored
+ * trigger is a code of the Commander's engine. A decision the session's timer
+ * started is the regular look on the interval, not an alert, so it reads
+ * `scheduled`, as the general's situation and the debrief say. A sergeant
+ * looks at its squad on a heartbeat or after an event of that squad, which the
+ * trigger names by its id only. `objectives` gives a lost base its name. A
+ * trigger this does not know is shown as stored.
  */
-export const triggerText = (trigger: string): string =>
-  trigger === SCHEDULED_TRIGGER ? "scheduled" : trigger;
+export const triggerText = (
+  decision: Pick<DecisionEntry, "actor" | "trigger">,
+  objectives: ReadonlyArray<Pick<ObjectiveState, "id" | "name">> = [],
+): string => {
+  const { trigger } = decision;
+  const after = (prefix: string): string | null =>
+    trigger.startsWith(prefix) ? trigger.slice(prefix.length) : null;
+  if (trigger === SCHEDULED_TRIGGER) return "scheduled";
+  if (trigger === "heartbeat") return "regular check";
+  if (trigger === "hq:look") return "fresh look";
+  if (after("hq:revision:") !== null) return "options changed";
+  if (after("hq:task_ended:") !== null) return "task ended";
+  if (after("fallback:") !== null) return "the general failed";
+  if (after("event:") !== null) return "squad event";
+  const squad = after("sergeant:");
+  if (squad !== null) return `sergeant of ${squad}`;
+  const lost = after("lost:");
+  if (lost !== null) {
+    return `lost ${objectives.find((objective) => objective.id === lost)?.name ?? lost}`;
+  }
+  return decision.actor === "sergeant" ? "squad event" : trigger;
+};
 
 /** The line of a decision in the list: its intent, or why it has none. */
 export const decisionIntentText = (
@@ -882,6 +928,73 @@ export const decisionIntentText = (
 
 /** `null`: the decisions of every decider. */
 export type Decider = DecisionEntry["actor"] | null;
+
+/**
+ * The list a war room opens on: the general's own decisions while it commands,
+ * which the sergeants' checks and the rule rounds would bury; every decider's
+ * otherwise, when the rules' orders are the ones that are carried out.
+ */
+export const firstDecider = (summary: Pick<SessionSummary, "mode">): Decider =>
+  summary.mode === "llm" ? "general" : null;
+
+/** From this many sergeant or rule decisions in a row on, they are one line among every decider's. */
+const DECISION_RUN = 3;
+
+/** A place in the list of every decider's decisions. */
+export interface DecisionRun {
+  /** The oldest decision of the run. */
+  readonly key: string;
+  /** Newest first. */
+  readonly decisions: ReadonlyArray<DecisionEntry>;
+  /** "5 rule rounds · 12 orders · 20:49:02 to 20:50:50"; `null` for a decision that stands on its own. */
+  readonly text: string | null;
+}
+
+/**
+ * The decisions of every decider, newest first, with each run of sergeant
+ * checks and each run of rule rounds as one place. The general's decisions
+ * stand on their own, and so does one that failed or is not answered yet. A
+ * run ends where the mission does.
+ */
+export const decisionRuns = (rows: ReadonlyArray<DecisionEntry>): ReadonlyArray<DecisionRun> => {
+  const folds = (row: DecisionEntry) =>
+    row.actor !== "general" && (row.status === "applied" || row.status === "discarded");
+  const mission = (row: DecisionEntry) => COMMANDER_ID.exec(row.id)?.[2];
+  const runs: Array<Array<DecisionEntry>> = [];
+  for (const row of rows) {
+    const last = runs.at(-1);
+    const first = last?.[0];
+    if (
+      last !== undefined &&
+      first !== undefined &&
+      folds(row) &&
+      folds(first) &&
+      first.actor === row.actor &&
+      mission(first) === mission(row)
+    ) {
+      last.push(row);
+    } else {
+      runs.push([row]);
+    }
+  }
+  return runs.flatMap((run): ReadonlyArray<DecisionRun> => {
+    const newest = run[0];
+    const oldest = run.at(-1);
+    if (newest === undefined || oldest === undefined || run.length < DECISION_RUN) {
+      return run.map((decision) => ({ key: decision.id, decisions: [decision], text: null }));
+    }
+    const orders = run.reduce((sum, decision) => sum + decision.orders.length, 0);
+    return [
+      {
+        key: oldest.id,
+        decisions: run,
+        text: `${run.length} ${newest.actor === "sergeant" ? "sergeant checks" : "rule rounds"} · ${orders} ${
+          orders === 1 ? "order" : "orders"
+        } · ${clock(oldest.started_at_ms)} to ${clock(newest.started_at_ms)}`,
+      },
+    ];
+  });
+};
 
 const decisionNumber = (id: string): number => Number(COMMANDER_ID.exec(id)?.[3] ?? 0);
 

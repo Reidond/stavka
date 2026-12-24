@@ -38,6 +38,8 @@ import {
   modeIsNow,
   noLiveSessions,
   noMatchingSessions,
+  SERVER_FAILED,
+  troubleFirst,
 } from "../session-view";
 
 type Overview = ReturnType<typeof useOverview>;
@@ -393,6 +395,7 @@ export function SessionsPage() {
   const alarm = useAlarm();
   const { sessions, groups, now, sessionsFailed } = overview;
   const history = [...groups.disconnected, ...groups.ended];
+  const serverFailed = host.status?.reachable === true && host.status.server.state === "failed";
   return (
     <Pane>
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-1.5 py-3 sm:px-5 sm:py-6">
@@ -436,14 +439,22 @@ export function SessionsPage() {
               </h2>
               {groups.live.length === 0 ? (
                 <div className="rounded-lg border border-line bg-panel">
-                  <Empty title="No live sessions" description={noLiveSessions}>
-                    <RouteLink className="text-accent hover:underline" to="/host">
-                      View game server
-                    </RouteLink>
-                  </Empty>
+                  {serverFailed ? (
+                    <Empty title={SERVER_FAILED.title} description={SERVER_FAILED.description}>
+                      <RouteLink className="text-accent hover:underline" to="/host">
+                        {SERVER_FAILED.link}
+                      </RouteLink>
+                    </Empty>
+                  ) : (
+                    <Empty title="No live sessions" description={noLiveSessions}>
+                      <RouteLink className="text-accent hover:underline" to="/host">
+                        View game server
+                      </RouteLink>
+                    </Empty>
+                  )}
                 </div>
               ) : (
-                groups.live.map((summary) => (
+                troubleFirst(groups.live, now).map((summary) => (
                   <LiveSession
                     key={keyOf(summary)}
                     summary={summary}

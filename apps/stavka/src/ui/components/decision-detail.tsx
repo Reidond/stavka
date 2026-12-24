@@ -18,15 +18,23 @@ const heading = cn("m-0", label);
 const code =
   "m-0 max-h-64 overflow-auto overscroll-contain rounded-sm border border-line bg-sunken p-2 font-mono text-xs whitespace-pre-wrap text-fg-muted";
 
+/** A part of the record that is closed until it is asked for. */
+function Folded(props: { readonly title: string; readonly children: ReactNode }) {
+  return (
+    <details>
+      <summary className={cn("cursor-pointer hover:text-fg", label)}>{props.title}</summary>
+      <div className="mt-1">{props.children}</div>
+    </details>
+  );
+}
+
 function Logged(props: { readonly title: string; readonly value: LoggedJson }) {
   return (
-    <section className="flex flex-col gap-1">
-      <h4 className={heading}>
-        {props.title}
-        {props.value.truncated ? " (cut short: the log holds more)" : ""}
-      </h4>
+    <Folded
+      title={`${props.title}${props.value.truncated ? " (cut short: the log holds more)" : ""}`}
+    >
       <pre className={code}>{props.value.json}</pre>
-    </section>
+    </Folded>
   );
 }
 
@@ -80,8 +88,9 @@ function Order(props: { readonly order: DecisionOrderDetail }) {
 
 /**
  * One decision end to end, read from the Commander's log when the decision is
- * opened: the facts the decider was given, the model's raw answer, and each
- * order with the planner's verdict, the command it became and its receipt.
+ * opened: first each order with the planner's verdict, the command it became
+ * and its receipt; then, closed until asked for, the facts the decider was
+ * given, the model's raw answer and the ids.
  * `fallback` is shown until the record is read, and when it cannot be.
  */
 export function DecisionEndToEnd(props: {
@@ -123,20 +132,8 @@ export function DecisionEndToEnd(props: {
           {detail.note}
         </p>
       )}
-      <p className="m-0 text-fg-muted">
-        Inference request {detail.request_id ?? "none"} · mission epoch {detail.mission_epoch}
-      </p>
-      <Logged title="Facts given" value={detail.input} />
-      {detail.raw_output === null ? (
-        <section className="flex flex-col gap-1">
-          <h4 className={heading}>Raw answer</h4>
-          <p className="m-0 text-fg-muted">{noAnswerText(detail.entry)}</p>
-        </section>
-      ) : (
-        <Logged title="Raw answer" value={detail.raw_output} />
-      )}
       <section className="flex flex-col gap-2">
-        <h4 className={heading}>Orders, the planner's verdict, and what became of them</h4>
+        <h4 className={heading}>Orders and results</h4>
         {detail.orders.length === 0 ? (
           <p className="m-0 text-fg-muted">This decision issued no orders.</p>
         ) : (
@@ -147,6 +144,19 @@ export function DecisionEndToEnd(props: {
           </ol>
         )}
       </section>
+      <Logged title="Facts given" value={detail.input} />
+      {detail.raw_output === null ? (
+        <Folded title="Raw answer">
+          <p className="m-0 text-fg-muted">{noAnswerText(detail.entry)}</p>
+        </Folded>
+      ) : (
+        <Logged title="Raw answer" value={detail.raw_output} />
+      )}
+      <Folded title="Ids">
+        <p className="m-0 font-mono text-fg-muted">
+          Inference request {detail.request_id ?? "none"} · mission epoch {detail.mission_epoch}
+        </p>
+      </Folded>
     </div>
   );
 }

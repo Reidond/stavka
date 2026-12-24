@@ -404,7 +404,7 @@ const decisionBlock = (decision: DecisionEntry, epoch: number, withOrders = true
     who,
     decision.status,
     ...(earlier === null ? [] : [`epoch ${earlier}`]),
-    `trigger ${triggerText(decision.trigger)}`,
+    `trigger ${triggerText(decision)}`,
     `${decision.orders.length} ${decision.orders.length === 1 ? "order" : "orders"}`,
   ].join("  ");
   return [
@@ -582,7 +582,7 @@ const decisionText = (detail: DecisionDetail): string => {
       ? section("Raw answer", noAnswerText(entry))
       : logged("Raw answer", detail.raw_output),
     section(
-      "Orders, the planner's verdict, and what became of them",
+      "Orders and results",
       detail.orders.length === 0
         ? "This decision issued no orders."
         : detail.orders
