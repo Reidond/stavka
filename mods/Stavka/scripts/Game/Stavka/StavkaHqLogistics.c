@@ -1040,7 +1040,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // The executor took the squad back ("player" when a player took the squad):
   // it is no longer ours to order or return. Only this file's waypoints come
   // off the group, so whatever a player ordered stays. While Stavka still
-  // commands the faction, construction is told once and cancels the task.
+  // commands the faction, construction is told once: it cancels the task, or
+  // after `player` keeps it and asks for another truck and crew.
   // When the seat was taken or released, in either order with this event,
   // construction has stopped by itself, keeps the task live and calls Done.
   protected void OnLeaseEnded(string faction, string squadId, string lessee, string why)
@@ -3492,7 +3493,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     {
       SCR_EntityHelper.DeleteEntityAndChildren(waypoint);
       Halt(delivery, why);
-      Unavailable(delivery, "no_squad", why);
+      // As the check once a second reports it: what a player did is `player`.
+      Unavailable(delivery, Code(why, "no_squad"), why);
       return false;
     }
     delivery.mine.Insert(waypoint);
