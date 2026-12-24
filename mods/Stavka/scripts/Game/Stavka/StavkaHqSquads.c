@@ -1655,12 +1655,13 @@ class StavkaHqSquads
     Log("no recruitment: " + why + ".");
   }
 
+  // The squads free for any task: not one that stays free for its control point.
   int Waiting()
   {
     int count;
     foreach (StavkaHqSquad squad : squads)
     {
-      if (squad.phase == "idle" && squad.alive > 0) count++;
+      if (squad.phase == "idle" && squad.alive > 0 && !Awaits(squad)) count++;
     }
     return count;
   }
