@@ -372,6 +372,8 @@ export const ownerTabHost = (
             }),
           );
           if (call.unseen !== true) {
+            // The page may still show an earlier grant, which reads the same.
+            await readOn(trial, edge.asked.length);
             await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
           }
           return true;
