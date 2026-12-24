@@ -1,8 +1,11 @@
 // Pass 1. The bodies the shipped addon can write at its own limits
 // (`mods/Stavka`: `StavkaSnapshot.c`, `StavkaHq.c`, `StavkaTerrain.c`), in its
 // own hand: every list empty, with one entry or as long as it lets it be,
-// every text of 128 bytes, in either kind of session. A body answered with a
-// 4xx stops its bridge for the rest of the match.
+// every text of 128 bytes, in either kind of session. Once a reply has asked
+// for them (`report_hq_facts`), the seat's bodies also carry what the game
+// says of each base and of the win, the squads and the supplies, from nothing
+// to the most a number of the game holds. A body answered with a 4xx stops
+// its bridge for the rest of the match.
 //
 // - a-body-of-the-addon-is-taken: every one is answered 200.
 // - the-addon-reads-the-answer: its reader takes the reply and every order in it.
@@ -81,6 +84,8 @@ interface Trial {
   revision: number;
   /** `StavkaHq.signature`: the seat and options of the revision. */
   options: string;
+  /** A reply of this game process asked for the seat's facts (`StavkaHq.reportFacts`). */
+  facts: boolean;
 }
 
 interface Answered {
@@ -142,13 +147,44 @@ const squadText = (squad: string, at: number, texts: Texts): string =>
   `{"id":${quote(squad)},"faction":${quote(FACTION)},"template":${quote(TEXTS[texts](`${at} `))},"position":${place([EDGE, -EDGE, -0.0004])},` +
   `"strength":{"current":${at % 7},"max":6},"behavior":"native","status":${quote(STATUSES[at % 6] ?? "idle")}${at % 5 === 4 ? ',"controllable":false' : ""}}`;
 
-const objectiveText = (objective: string, at: number, texts: Texts): string =>
+/** The most an `int` of the game holds. */
+const MOST = 2_147_483_647;
+
+/**
+ * `StavkaObjectiveState.ToJson` for an addon that was asked: whether the base
+ * counts for the win, and how far its radio passes the signal on. A base the
+ * faction's map does not show says no range, one that relays none says 1.
+ */
+const baseFacts = (at: number): string =>
+  `,"control_point":${at % 2 === 0}${at % 3 === 0 ? "" : `,"radio_range_meters":${decimal(at % 3 === 1 ? 1 : EDGE)}`}`;
+
+/** `facts`: the tick's number once the addon was asked for them, so that one base says each in turn. */
+const objectiveText = (objective: string, at: number, texts: Texts, facts: number | null): string =>
   `{"id":${quote(objective)},"name":${quote(TEXTS[texts](`${at} `))},"position":${place([at * 90, 1.5, 6400])},"status":${quote(OWNERS[at % 4] ?? "")},` +
-  `"capture_progress":${decimal(at % 4 === 0 ? 1 : 0)}${at % 4 === 1 ? `,"capturable":${at % 8 === 1}` : ""}}`;
+  `"capture_progress":${decimal(at % 4 === 0 ? 1 : 0)}${at % 4 === 1 ? `,"capturable":${at % 8 === 1}` : ""}${facts === null ? "" : baseFacts(at + facts)}}`;
 
 const contactText = (contact: string, at: number, reporter: string): string =>
   `{"id":${quote(contact)},"reported_by":${quote(reporter)},"type":${quote(TYPES[at % 3] ?? "")},"estimated_count":1,"last_known_position":${place([at, 0, at])},` +
   `"confidence":"${at > 15 ? "stale" : "confirmed"}","age_seconds":${decimal(at)}}`;
+
+/** The first tick that carries the facts has the most of each, the next one of each, the third none. */
+const FACTS: ReadonlyArray<Load> = ["most", "one", "none"];
+
+/**
+ * `StavkaHq.VictoryJson` and `StavkaHqSquads.FactsJson`: the win rule with the
+ * timer only while it runs, the squads, and the supplies only when the catalog
+ * prices a squad.
+ */
+const seatFacts = (tick: number): string => {
+  const load = FACTS[(tick + 2) % 3] ?? "none";
+  const whole = count(load, MOST);
+  const seconds = decimal(count(load, EDGE));
+  return (
+    `,"victory":{"needed":${whole},"total":${whole},"hold_seconds":${seconds},"held":${whole}${load === "none" ? "" : `,"seconds_left":${seconds}`}}` +
+    `,"squads":{"total":${whole},"free":${whole}}` +
+    `${load === "none" ? "" : `,"supplies":{"available":${whole},"kept":${whole},"squad_price":${whole}}`}`
+  );
+};
 
 /** `StavkaHq.ToJson`, with what the construction part adds. */
 const seatText = (trial: Trial, action: Tick): string => {
@@ -176,7 +212,7 @@ const seatText = (trial: Trial, action: Tick): string => {
   );
   return (
     `,"hq":{"revision":${trial.revision},"seat":"vacant","options":${options},"tasks":${list(tasks)}` +
-    `${ended.length === 0 ? "" : `,"ended_tasks":${list(ended)}`}}`
+    `${ended.length === 0 ? "" : `,"ended_tasks":${list(ended)}`}${trial.facts ? seatFacts(trial.next) : ""}}`
   );
 };
 
@@ -192,7 +228,9 @@ const tickText = (trial: Trial, action: Tick, outcome = ""): { text: string; wor
     contacts: seat ? [] : ids("contact", action.seen, KEPT),
   };
   const squads = world.squads.map((squad, at) => squadText(squad, at, action.texts));
-  const objectives = world.objectives.map((one, at) => objectiveText(one, at, action.texts));
+  const objectives = world.objectives.map((one, at) =>
+    objectiveText(one, at, action.texts, trial.facts ? next : null),
+  );
   const contacts = world.contacts.map((one, at) =>
     contactText(one, at, id("g", generation, at % GROUPS)),
   );
@@ -261,11 +299,13 @@ const postTick = async (trial: Trial, action: Tick, outcome = ""): Promise<Answe
   const { text, world } = tickText(trial, action, outcome);
   const answered = await post(trial, "tick", text);
   if (answered.answer.status === 200) {
-    const { request_full_snapshot: again } = answered.answer.body as {
+    const { request_full_snapshot: again, config_updates: asked } = answered.answer.body as {
       request_full_snapshot?: unknown;
+      config_updates?: { readonly report_hq_facts?: unknown };
     };
     trial.acked = again === true ? null : { tick: trial.next, world };
     trial.next += 1;
+    if (asked?.report_hq_facts === true) trial.facts = true;
   }
   return answered;
 };
@@ -299,6 +339,7 @@ const engine = host<Trial, Act, ReadonlyArray<Answered>, Shown>({
       events: 0,
       revision: 0,
       options: "",
+      facts: false,
     };
   },
   async act(trial, action) {
@@ -310,6 +351,7 @@ const engine = host<Trial, Act, ReadonlyArray<Answered>, Shown>({
         acked: null,
         revision: 0,
         options: "",
+        facts: false,
       });
       trial.seat = action.seat;
       trial.mission = TEXTS[action.texts]("mission ");
