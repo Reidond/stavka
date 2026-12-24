@@ -1083,6 +1083,13 @@ one all the same (up to an hour; give it `-stavkaSmokeMinutes 60`). The last two
 need a headquarters whose engineer truck stands shut in, like
 `-stavkaReportStart US_11623_1499,USSR_7583_8874` with the USSR.
 
+With `recruited` a player recruits one soldier of the crew on its way to the
+truck (`StavkaHqCrewRecruited.c`; no client, the calls his command ends in on the
+server): the three left must keep their lease, drive and build the base, and no
+other squad be recruited (about seven minutes). With `emptied` he recruits two
+and then a third: two must keep the lease, and with one left it must end (two
+minutes).
+
 ## Seize tasks a player commander leaves
 
 `StavkaHqVisitSmoke.c` checks that a player who visits the commander role does
