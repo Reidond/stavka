@@ -6,12 +6,13 @@
 // - told-by-what-was-sent: the Models page's provider line is how the last call
 //   that the provider received ended. A call that was not sent changes nothing
 //   in it, and one whose repair was not sent says that the provider answered.
-//   It does not today (#385).
-import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+// - counted-as-not-started: the page counts each call that the alarm did not
+//   send in time, whichever of the two limits ended it.
+// - says-it-was-not-sent: a caller told that its deadline passed is told so when
+//   the provider was not what it waited for.
+import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/385";
 
 interface Timing {
   readonly deadline: number;
@@ -43,6 +44,7 @@ interface Act {
 interface State {
   sent: number;
   end: string | null;
+  notStarted: number;
   /** What the last call that the provider received came to; `null` before one. */
   last: "ok" | "failed" | null;
 }
@@ -53,7 +55,7 @@ export default test<Act, State, { inference: typeof inference }>({
   id: "inference-unsent-calls",
   maxSteps: 6,
   hosts: { inference },
-  state: () => ({ sent: 0, end: null, last: null }),
+  state: () => ({ sent: 0, end: null, notStarted: 0, last: null }),
   choices: (): Choice<Act>[] => [
     generated("decide", g.object({ op: "decide" as const, end: g.element(Object.keys(ENDS)) })),
   ],
@@ -63,6 +65,7 @@ export default test<Act, State, { inference: typeof inference }>({
     const id = `{trial}-unsent-${w.state.sent}`;
     const { deadline, late, delay = 0 } = ENDS[end] as Timing;
     const repair = end.startsWith("repair");
+    if (late !== undefined) w.state.notStarted += 1;
     w.hosts.inference.send({
       as: "inference",
       method: "POST",
@@ -102,18 +105,22 @@ export default test<Act, State, { inference: typeof inference }>({
     } satisfies Call);
   },
   reply(w, _sent, raw) {
-    const { status, upstream } = raw as Reply;
+    const { status, body, upstream } = raw as Reply;
     expect(status, "answered").toEqual(200);
+    const { status: ended, message = "" } = body as { status: string; message?: string };
+    if (ended === "timeout") {
+      const what = upstream.length === 0 ? "it" : "its repair";
+      expect(message.split("; ")[1], "says-it-was-not-sent").toEqual(
+        `the call was cancelled before ${what} was sent`,
+      );
+    }
     const last = upstream.at(-1);
     if (last === undefined) return;
     w.state.last = w.state.end === "down" || last.closed !== "answered" ? "failed" : "ok";
   },
   check(w) {
-    const { end, last } = w.state;
-    const told = w.snapshots.inference.providers["anthropic"] ?? null;
-    if (told !== last && (end === "unsent" || end?.startsWith("repair") === true)) {
-      knownBug("a-call-not-sent-is-told-as-the-providers", { issue: ISSUE });
-    }
-    expect(told, "told-by-what-was-sent").toEqual(last);
+    const { providers, notStarted } = w.snapshots.inference;
+    expect(providers["anthropic"] ?? null, "told-by-what-was-sent").toEqual(w.state.last);
+    expect(notStarted, "counted-as-not-started").toEqual(w.state.notStarted);
   },
 });

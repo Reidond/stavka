@@ -125,6 +125,8 @@ export interface Snap {
   readonly probes: Spent;
   /** Of both, the calls whose cost was never learned: nobody read their answer. */
   readonly lost: Spent;
+  /** Calls the service's timer did not start, since then (`detached_calls`). */
+  readonly notStarted: number;
   /** The mapping as `GET /models/tiers` shows it. */
   readonly tiers: Readonly<Record<Tier, SavedTier | null>>;
   /**
@@ -153,6 +155,7 @@ export interface Trial {
   readonly baseline: ReadonlyMap<string, UsageDelta>;
   readonly probesBefore: Spent;
   readonly lostBefore: Spent;
+  readonly notStartedBefore: number;
   /** Per provider, its observation when the trial opened. */
   readonly observed: ReadonlyMap<string, string>;
 }
@@ -244,13 +247,15 @@ type SavedMapping = Record<
 >;
 
 /**
- * The Models page's tiers, and per provider the outcome the service last saw
- * and that observation whole, to tell a new one from an earlier trial's.
+ * The Models page's tiers, how many calls were not started, and per provider
+ * the outcome the service last saw and that observation whole, to tell a new
+ * one from an earlier trial's.
  */
 const readTiers = async (
   stack: Stack,
 ): Promise<{
   tiers: SavedMapping;
+  notStarted: number;
   providers: Record<string, string>;
   answered: ReadonlyArray<string>;
   observations: ReadonlyMap<string, string>;
@@ -266,6 +271,7 @@ const readTiers = async (
         last_ok_at_ms: number | null;
       }>;
     };
+    detached_calls: { not_started: number };
   };
   const providers: Record<string, string> = {};
   const answered: string[] = [];
@@ -275,7 +281,8 @@ const readTiers = async (
     if (seen.last_ok_at_ms !== null) answered.push(seen.provider);
     observations.set(seen.provider, JSON.stringify(seen));
   }
-  return { tiers: body.tiers, providers, answered, observations };
+  const notStarted = body.detached_calls.not_started;
+  return { tiers: body.tiers, notStarted, providers, answered, observations };
 };
 
 const readMapping = async (stack: Stack): Promise<SavedMapping> => (await readTiers(stack)).tiers;
@@ -438,7 +445,7 @@ const loggedOf = async (trial: Trial, secrets: ReadonlyArray<string>) => {
 const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {
   const [
     { rows: usage, probes, lost },
-    { tiers: mapping, providers: last, answered, observations },
+    { tiers: mapping, notStarted, providers: last, answered, observations },
   ] = await Promise.all([readUsage(trial.stack), readTiers(trial.stack)]);
   const deltas: Record<string, UsageDelta> = {};
   for (const row of usage) {
@@ -485,6 +492,7 @@ const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {
     usage: deltas,
     probes: since(probes, trial.probesBefore),
     lost: since(lost, trial.lostBefore),
+    notStarted: notStarted - trial.notStartedBefore,
     tiers,
     headroom,
     providers,
@@ -510,8 +518,9 @@ export const inferenceHost = (
       await stack.saveTiers();
       const { rows, probes: probesBefore, lost: lostBefore } = await readUsage(stack);
       const baseline = new Map(rows.map((row) => [usageKey(row), row]));
-      const { observations: observed } = await readTiers(stack);
-      return { stack, prefix: stack.nextSession(), baseline, probesBefore, lostBefore, observed };
+      const { observations: observed, notStarted: notStartedBefore } = await readTiers(stack);
+      const prefix = stack.nextSession();
+      return { stack, prefix, baseline, probesBefore, lostBefore, notStartedBefore, observed };
     },
     async act(trial, call) {
       return run(trial, call, await prepare(trial, call));

@@ -80,15 +80,12 @@ export class BackendInvalid extends Data.TaggedError("BackendInvalid")<{
 
 /**
  * Provider or platform error: `failed`. `failure` names the few causes the
- * backend can tell apart. `sent: false` marks a call that never left the
- * service, which therefore says nothing about the provider. `answered: false`
- * marks one whose connection was lost before the whole answer had come: the
- * provider may charge for it.
+ * backend can tell apart. `answered: false` marks a call whose connection was
+ * lost before the whole answer had come: the provider may charge for it.
  */
 export class BackendFailed extends Data.TaggedError("BackendFailed")<{
   readonly message: string;
   readonly failure?: FailureKind;
-  readonly sent?: false;
   readonly answered?: false;
   /** Set when the provider answered and charged for it. */
   readonly usage?: Billed;
@@ -114,7 +111,8 @@ export type BackendError =
 /**
  * The only way the service reaches a model. Both operations are one turn with
  * no tools, and both must stop when the calling fiber is interrupted. `started`
- * is called when the request is sent, which a call can wait for and end before.
+ * is called when the request is sent, which a call can wait for and end before;
+ * a call that ends without it says nothing about the provider.
  */
 export interface ModelBackendShape {
   readonly classify: (
