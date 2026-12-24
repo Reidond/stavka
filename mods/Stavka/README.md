@@ -1727,7 +1727,8 @@ is chosen again once it is repaired, `the truck at <pos> has a destroyed part
 (<name>), so no AI crew can board it; it is left alone until that is repaired`
 and `... is repaired; it is used again`. And
 one that twice ended `stuck` within 20 m of one place while it was jammed there
-(a try to back off spent, and not yet 60 m clear) is left
+(a try to back off spent, and not yet 60 m clear), or because it stopped
+getting closer with a squad driver at the wheel, is left
 alone (`no_truck`: no Establish is offered) until it stands
 more than 20 m from there, which forgets the count, or for 10 minutes: what
 held it may be gone, so it is tried once more then, and after each further such

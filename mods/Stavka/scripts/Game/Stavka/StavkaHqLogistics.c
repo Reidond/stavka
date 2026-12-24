@@ -201,6 +201,10 @@ class StavkaHqDelivery
   // The drive order on which the game gave up on this truck and ordered the
   // crew out (-1: none). Once they are in again it is backed off first.
   int putOut = -1;
+  // The delivery ended because the truck, a squad driver at its wheel, stopped
+  // getting closer: with a jam the one kind of end that counts against the
+  // truck where it stands (CountStuck).
+  bool stalled;
   // The drive order the game reported UNREACHABLE for this truck (-1: none).
   int unreachableOrder = -1;
   // Is the crewed truck getting anywhere at all on its way.
@@ -2783,6 +2787,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (tries > 1)
     {
       string why = string.Format("navigation: the truck stopped getting closer with a squad driver at the wheel, %1 m from the goal", Math.Round(distance));
+      delivery.stalled = true;
       Halt(delivery, why);
       Unavailable(delivery, "stuck", why);
       return;
@@ -3167,7 +3172,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // 60 m on). A crew that left it, a boarding that failed, a parking place
     // refused or a truck that drives about and gets no nearer say nothing
     // about the truck.
-    if (code == "stuck" && delivery.truck && delivery.jam.tries > 0) CountStuck(delivery.faction, delivery.truck);
+    if (code == "stuck" && delivery.truck && (delivery.jam.tries > 0 || delivery.stalled)) CountStuck(delivery.faction, delivery.truck);
     StavkaHqConstruction.TruckUnavailable(delivery.faction, delivery.taskId, code);
   }
 
