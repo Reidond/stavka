@@ -125,7 +125,7 @@
 //   looked   FORCED: the same table, but then he goes on looking at the truck
 //            from 60 m. It may be neither turned nor put elsewhere, and the
 //            first delivery takes it as it stands. If that one ends stuck
-//            within 20 m, the truck must change places before the next
+//            within 60 m, the truck must change places before the next
 //            delivery though he still looks, and that delivery, its turn not
 //            held back either, must drive it off. A first delivery that gets
 //            away leaves the case unproven.
@@ -1361,10 +1361,10 @@ class StavkaHqLogisticsSmoke
       float off = vector.DistanceXZ(caseTruck.GetOrigin(), lookedFrom);
       Print("[StavkaHqLogisticsSmoke] case looked: " + taskId + " ended " + how + " with the truck " + off.ToString() + " m from its place.", LogLevel.NORMAL);
       CaseCheck(StavkaHqLogistics.s_StavkaHeld > 0 && berths.Changes() == 0, "while he looks at it the truck is neither turned nor put elsewhere", StavkaHqLogistics.s_StavkaHeld.ToString() + " times held back: " + StavkaHqLogistics.s_StavkaHeldFor);
-      if (off > StavkaHqLogistics.STUCK_METRES || !StavkaHqLogistics.StavkaFailed(caseTruck))
+      if (off > StavkaHqTruckJam.FREE_METRES || !StavkaHqLogistics.StavkaFailed(caseTruck))
       {
         caseClosed = true;
-        Unproven("case looked: " + label, "the first delivery ended " + how + ", not stuck within " + StavkaHqLogistics.STUCK_METRES.ToString() + " m of the truck's place");
+        Unproven("case looked: " + label, "the first delivery ended " + how + ", not stuck within " + StavkaHqTruckJam.FREE_METRES.ToString() + " m of the truck's place");
         Finish("case looked: no failed drive");
       }
       return;
