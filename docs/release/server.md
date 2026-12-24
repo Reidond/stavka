@@ -101,7 +101,7 @@ Commander.
 So the unit above still ends the process: 60 seconds after a match the game exits
 and Podman starts a new one. Every restart of the live server already takes that
 path. The price is that all players are dropped and have to rejoin. The addon
-needs up to 30 of the 60 seconds to deliver the result. When test E in
+needs up to 50 of the 60 seconds to deliver the result. When test E in
 [test-plan.md](test-plan.md) has shown the reload with the real Commander, remove
 both parameters and players can stay.
 
