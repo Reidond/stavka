@@ -1517,22 +1517,43 @@ export const REWRITE_TEXT =
   "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once.";
 
 /**
- * What stands in the way of the rewrite a debrief offers, or `null`. A call the
- * daily spend cap of the tier refused was made to no model, and the next is
- * refused the same way while the cap stands: in the words of the pause
- * (`CAP_REACHED`). Inference gives a time only for a cap that is reached;
- * without one the cap is held by calls still being made. The offer itself
- * stays: the cap can have been raised since.
+ * How long calls that were being made when a debrief was refused can still hold
+ * the cap. A call holds it until it ends, a call ends by its deadline, and no
+ * request to inference carries a deadline longer than 10 minutes (`DeadlineMs`
+ * of `@stavka/inference-api`; the Commander's own longest is the debrief's 2
+ * minutes).
+ */
+const CAP_HELD_MS = 600_000;
+
+/**
+ * What stands in the way of the rewrite a debrief offers at `now`, or `null`. A
+ * call the daily spend cap of the tier refused was made to no model, and the
+ * next is refused the same way while the cap stands: in the words of the pause
+ * (`CAP_REACHED`). Inference gives a time only for a cap that is reached, and
+ * past that time nothing is said: the day the cap counted has ended. Without a
+ * time the cap was held by calls still being made when the debrief was written
+ * (`written_at_ms`: a failed debrief is written when it fails), which is said
+ * for as long as such a call can last (`CAP_HELD_MS`). A rewrite refused after
+ * either leaves a debrief that says so again. The offer itself stays: the cap
+ * can have been raised since.
  */
 export const rewriteAtCapText = (
-  debrief: Pick<Debrief, "without_model" | "model_limit">,
+  debrief: Pick<Debrief, "without_model" | "model_limit" | "written_at_ms">,
+  now: number,
 ): string | null => {
   if (debrief.without_model !== "model_failed" || debrief.model_limit?.reason !== "spend_cap") {
     return null;
   }
-  return debrief.model_limit.reset_at_ms === null
+  const { reset_at_ms: lifts } = debrief.model_limit;
+  if (lifts !== null) {
+    return now < lifts
+      ? `At the daily spend cap a rewrite is refused ${UNTIL_CAP_LIFTS}. A refused rewrite is not used up.`
+      : null;
+  }
+  const refused = debrief.written_at_ms;
+  return refused !== null && now - refused < CAP_HELD_MS
     ? "With the daily spend cap held by the calls being made now, a rewrite is refused until they have ended or until a higher cap is saved on the Models page. A refused rewrite is not used up."
-    : `At the daily spend cap a rewrite is refused ${UNTIL_CAP_LIFTS}. A refused rewrite is not used up.`;
+    : null;
 };
 
 const END_IT = { page: "here", cli: "with `stavka session end`" } as const;

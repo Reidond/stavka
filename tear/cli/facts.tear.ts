@@ -56,6 +56,7 @@ const REFUSED = "tier stavka/heavy reached its daily spend cap of 5 USD";
 /** Its words when the cap is not reached yet, and the calls on their way can reach it. */
 const HELD =
   "tier stavka/heavy can reach its daily spend cap of 5 USD with the calls being made now; ask again when they have ended";
+const HOUR = 3_600_000;
 /** What lifts a cap that is reached: the pause says it, and a refused rewrite in the same words. */
 const UNTIL_CAP_LIFTS = "until 00:00 UTC or until a higher cap is saved on the Models page";
 
@@ -145,7 +146,8 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(`${S}/debrief`, {
       without_model: "model_failed",
       model_error: REFUSED,
-      model_limit: { reason: "spend_cap", reset_at_ms: 1_700_006_400_000 },
+      // The cap's day ends in an hour.
+      model_limit: { reason: "spend_cap", reset_at_ms: { ago_ms: -HOUR } },
     }),
     says: [
       REFUSED,
@@ -155,9 +157,22 @@ const CASES: Readonly<Record<string, Case>> = {
     ],
     never: ["was asked", "calls being made now"],
   },
+  "a debrief the cap refused on a day that has ended": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, {
+      written_at_ms: { ago_ms: 25 * HOUR },
+      without_model: "model_failed",
+      model_error: REFUSED,
+      model_limit: { reason: "spend_cap", reset_at_ms: { ago_ms: HOUR } },
+    }),
+    says: [REFUSED, "stavka session rewrite"],
+    // A rewrite asked for now would be made.
+    never: ["a rewrite is refused", "not used up"],
+  },
   "a debrief refused while other calls hold the cap": {
     args: ["session", "debrief", ...ONE],
     told: answer(`${S}/debrief`, {
+      written_at_ms: { ago_ms: 60_000 },
       without_model: "model_failed",
       model_error: HELD,
       model_limit: { reason: "spend_cap", reset_at_ms: null },
@@ -168,6 +183,18 @@ const CASES: Readonly<Record<string, Case>> = {
       "A refused rewrite is not used up",
     ],
     never: ["was asked", "00:00 UTC"],
+  },
+  "a debrief other calls held the cap for, read a day later": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, {
+      written_at_ms: { ago_ms: 24 * HOUR },
+      without_model: "model_failed",
+      model_error: HELD,
+      model_limit: { reason: "spend_cap", reset_at_ms: null },
+    }),
+    says: [HELD, "stavka session rewrite"],
+    // Those calls have ended long since.
+    never: ["a rewrite is refused", "not used up"],
   },
   "a debrief the provider's outage left without a model": {
     args: ["session", "debrief", ...ONE],

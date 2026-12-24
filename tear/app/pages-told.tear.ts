@@ -81,6 +81,9 @@ const GRANT_OVER = { mode: "rule", grant: { expires_at_ms: NOW - MINUTE, later_m
 
 /** Inference's words for a tier that may spend nothing more today. */
 const CAP_REFUSED = "tier stavka/heavy reached its daily spend cap of 5 USD";
+/** Its words when the cap is not reached yet, and the calls on their way can reach it. */
+const CAP_HELD =
+  "tier stavka/heavy can reach its daily spend cap of 5 USD with the calls being made now; ask again when they have ended";
 
 const debrief = (change: unknown, rest: Omit<Case, keyof Visit>): Case => ({
   path: WAR_ROOM,
@@ -369,6 +372,51 @@ const CASES: Readonly<Record<string, Case>> = {
       ],
       never: ["was asked", "calls being made now"],
       // The cap can have been raised since.
+      offers: ["Rewrite the debrief with the model"],
+    },
+  ),
+  "a debrief the cap refused on a day that has ended": debrief(
+    {
+      written_at_ms: NOW - DAY - 60 * MINUTE,
+      without_model: "model_failed",
+      model_error: CAP_REFUSED,
+      model_limit: { reason: "spend_cap", reset_at_ms: NOW - 60 * MINUTE },
+    },
+    {
+      says: [`did not write it: ${CAP_REFUSED}`],
+      // A rewrite asked for now would be made.
+      never: ["a rewrite is refused", "not used up"],
+      offers: ["Rewrite the debrief with the model"],
+    },
+  ),
+  "a debrief refused while other calls hold the cap": debrief(
+    {
+      written_at_ms: NOW - MINUTE,
+      without_model: "model_failed",
+      model_error: CAP_HELD,
+      model_limit: { reason: "spend_cap", reset_at_ms: null },
+    },
+    {
+      says: [
+        `did not write it: ${CAP_HELD}`,
+        "a rewrite is refused until they have ended or until a higher cap is saved on the Models page",
+        "A refused rewrite is not used up",
+      ],
+      never: ["00:00 UTC"],
+      offers: ["Rewrite the debrief with the model"],
+    },
+  ),
+  "a debrief other calls held the cap for, read a day later": debrief(
+    {
+      written_at_ms: NOW - DAY,
+      without_model: "model_failed",
+      model_error: CAP_HELD,
+      model_limit: { reason: "spend_cap", reset_at_ms: null },
+    },
+    {
+      says: [`did not write it: ${CAP_HELD}`],
+      // Those calls have ended long since.
+      never: ["a rewrite is refused", "not used up"],
       offers: ["Rewrite the debrief with the model"],
     },
   ),
