@@ -355,7 +355,7 @@ export const buildSituation = (input: SituationInput) => {
       const pending = pendingByGroup.get(group.id);
       const target = pending === undefined ? null : positionOf(pending.command);
       const unreachable = world.objectives
-        .filter((objective) => coolingDown(memory, objective.id, input.nowMs, group.position))
+        .filter((objective) => coolingDown(memory, objective, input.nowMs, group.position))
         .map((objective) => objective.id);
       const still = standsStillMs(group, memory?.stood, current[group.id], input.nowMs);
       const standing = memory?.standing;

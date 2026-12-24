@@ -2921,16 +2921,16 @@ export const makeSessionEngine = Effect.gen(function* () {
             : {}),
           ...reached,
         });
-        const objectiveId = command.objective_id;
+        const objective = state.world.objectives.find(({ id }) => id === command.objective_id);
         if (
           setbacks !== undefined &&
-          objectiveId !== null &&
-          !coolingDown(memory, objectiveId, state.now, position) &&
-          coolingDown({ setbacks }, objectiveId, state.now)
+          objective !== undefined &&
+          !coolingDown(memory, objective, state.now, position) &&
+          coolingDown({ setbacks }, objective, state.now)
         ) {
           note(
             state,
-            `${command.group_id} cannot get to ${objectiveId} (${receipt.reason ?? "failed"}); the rules send it elsewhere for ${UNREACHABLE_COOLDOWN_MS / 60_000} min`,
+            `${command.group_id} cannot get to ${objective.id} (${receipt.reason ?? "failed"}); the rules send it elsewhere for ${UNREACHABLE_COOLDOWN_MS / 60_000} min`,
           );
         }
       }
