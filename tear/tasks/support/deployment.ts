@@ -36,7 +36,8 @@ export const OTHER_PROFILE = "another-login";
  *
  * - `cf deploy --prebuilt [--dry-run]`: reads the Build Output of the directory
  *   it runs in and, unless it is a dry run, makes it what the Worker runs.
- *   `CF_FAILS` names a `Fault`.
+ *   `--durable-objects-code-update-mode` says how its Durable Objects take the
+ *   code; the Build Output cannot. `CF_FAILS` names a `Fault`.
  * - `cf workers get <worker>`: the Worker in the account of the login that is
  *   active in this directory. `CF_ELSEWHERE` holds an `Elsewhere`.
  * - `cf auth whoami --json`: that login's profile.
@@ -72,6 +73,7 @@ const config = JSON.parse(
   readFileSync(".cloudflare/output/v1/workers/default/worker.config.json", "utf8"),
 );
 const dry = args.includes("--dry-run");
+const mode = args.indexOf("--durable-objects-code-update-mode");
 const faults = ["output " + config.name, ...(dry ? [] : ["upload " + config.name])];
 if (faults.includes(process.env.CF_FAILS)) {
   console.error("stand-in cf: refused " + config.name);
@@ -88,6 +90,8 @@ if (!dry) {
     // Cloudflare gives a Worker both addresses unless its configuration says no.
     addresses: ["workersDev", "previewUrls"].filter((key) => config[key] !== false),
     objects: Object.keys(config.exports ?? {}),
+    // Cloudflare defers the code of an object that is awake unless the upload says otherwise.
+    objectUpdates: mode < 0 ? "deferred" : args[mode + 1],
     code: code.match(/(service|package)-edit-\\d+/g) ?? [],
   });
   writeFileSync(file, JSON.stringify(uploads));
@@ -151,6 +155,8 @@ export interface Upload {
   readonly addresses: ReadonlyArray<string>;
   /** The Durable Object classes it declares. */
   readonly objects: ReadonlyArray<string>;
+  /** How an object of it that is awake takes this code: `immediate`, or `deferred` for up to five minutes. */
+  readonly objectUpdates: string;
   /** The edits (`<service|package>-edit-<n>`) that are in the uploaded code. */
   readonly code: ReadonlyArray<string>;
 }
