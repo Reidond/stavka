@@ -82,6 +82,31 @@ so.
   every run fails, and the monitor
   ([apps/stavka/README.md](../../apps/stavka/README.md), "The alarm") sends its
   e-mail after ten minutes.
+- **Roll the app back no further than the version that ran on 2026-12-24.** A
+  Worker version keeps the secrets it was uploaded with, and the game's key
+  (`GAME_BEARER`) was replaced since the versions before that one were made.
+  An older version checks the game against the key of its time and answers
+  every call of the game with 401 (read from the account's versions on that
+  day, not tried). Cloudflare refuses a rollback to a version whose secret
+  differs unless the command names `--bypass-deployment-checks` (from the
+  pinned `cf`, not tried): do not add it for the app. The same holds after
+  every later change of that key.
+- **Put an earlier addon build back with `pnpm stavka host install <build>
+  --wait-seconds 180`, on an empty server.** `pnpm stavka host builds` lists
+  the builds the host has. The install restarts the game server on the build,
+  which ends a running match, and waits for its bridge
+  ([host/agent/README.md](../../host/agent/README.md), "The way back from a
+  build that does not work").
+  - The bridge connects: exit 0.
+  - The server crashes on the build, or its bridge stays silent where the
+    bridge of the build it replaced was connected: the agent goes back to the
+    replaced build once. The command fails and says whether that one connected
+    again.
+  - Its bridge stays silent, and the bridge of the replaced build was not
+    connected either, or the server was down before: the earlier build stays,
+    the command exits 1, and the agent restarts nothing more. The build is
+    then hardly the cause: look at the profile's credentials, the Access
+    policy and the Commander (`pnpm stavka host logs`).
 - **Restart the game servers after the Commander went back past a protocol
   addition.** A running game keeps sending the reports the newer Commander asked
   it for, and the older one refuses every tick that carries one (400).

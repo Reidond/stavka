@@ -1,4 +1,4 @@
-import { Console, Data, Effect, FileSystem, Path } from "effect";
+import { Console, Data, Effect, FileSystem, Option, Path } from "effect";
 
 // The one list of check scenarios, read from the contract package's source:
 // that module imports nothing, and this package may not depend on the contract.
@@ -25,6 +25,11 @@ export class ModUsageError extends Data.TaggedError("ModUsageError")<{
 
 /** The build is installed and its bridge gave up, or the host went back to the build before. */
 export class ModBridgeStopped extends Data.TaggedError("ModBridgeStopped")<{
+  readonly message: string;
+}> {}
+
+/** The build is installed, the host did not go back, and its bridge is not connected. */
+export class ModBridgeNotConnected extends Data.TaggedError("ModBridgeNotConnected")<{
   readonly message: string;
 }> {}
 
@@ -202,6 +207,100 @@ export const takenBack = (document: unknown): string | null => {
   return typeof message === "string" ? message : "the agent gave no reason";
 };
 
+/** What the game server ran when the task began, from the agent's `status`. */
+export interface ServerBefore {
+  readonly state: string;
+  readonly build: string | null;
+  /** The state of its bridge; `null` when the server had none. */
+  readonly bridge: string | null;
+}
+
+/** The agent's `status` output; `null` when the agent did not answer with a status. */
+export const serverBefore = (statusOutput: string | null): ServerBefore | null => {
+  let status: unknown = null;
+  try {
+    status = statusOutput === null ? null : JSON.parse(statusOutput);
+  } catch {
+    status = null;
+  }
+  const state = property(status, "state");
+  if (typeof state !== "string") return null;
+  const build = property(status, "addon_build");
+  const bridge = property(property(status, "bridge"), "state");
+  return {
+    state,
+    build: typeof build === "string" ? build : null,
+    bridge: typeof bridge === "string" ? bridge : null,
+  };
+};
+
+const isUp = (state: string): boolean => state === "running" || state === "starting";
+
+const HOW_IT_ENDS =
+  "If the new build's bridge does not connect, the host agent will not go back by itself: it has no connected bridge to compare with. The build then stays and this task ends with an error.";
+
+/**
+ * What to say before the upload when the agent will have nothing to compare
+ * the new build's bridge with (`host/agent/README.md`, "The way back from a
+ * build that does not work"); `null` when its bridge is connected now.
+ */
+export const noWayBack = (host: string, before: ServerBefore | null): string | null => {
+  if (before === null) {
+    return `the host agent on ${host} did not say what the game server runs now, so it is not known whether it would go back from a build whose bridge does not connect.`;
+  }
+  if (!isUp(before.state)) {
+    return `the game server on ${host} is not up now (${before.state}). ${HOW_IT_ENDS}`;
+  }
+  return before.bridge === "connected"
+    ? null
+    : `the bridge on ${host} is not connected now (${before.bridge ?? "no bridge"}${
+        before.build === null ? "" : `, build ${before.build}`
+      }). ${HOW_IT_ENDS}`;
+};
+
+/**
+ * What is known of a build that is installed and whose bridge is not
+ * connected, and how to put the build before it back; `null` when the agent
+ * says the bridge connected. The agent answers `installed` when it had nothing
+ * to compare with or was told not to wait, and does not go back then. An
+ * answer that is neither is given as it is.
+ */
+export const notConnected = (
+  document: unknown,
+  build: string,
+  before: ServerBefore | null,
+  waitSeconds: number,
+): string | null => {
+  const status = property(document, "status");
+  if (status === "connected") return null;
+  const message = property(document, "message");
+  if (status !== "installed") {
+    return typeof message === "string" && message !== ""
+      ? message
+      : `the agent did not say what became of ${build}`;
+  }
+  const server = property(document, "server");
+  const state = property(server, "state");
+  const bridge = property(property(server, "bridge"), "state");
+  return [
+    `${build} is installed and its bridge is not connected: the server is ${
+      typeof state === "string" ? state : "in a state the agent did not name"
+    }, its bridge ${typeof bridge === "string" ? bridge : "not there"}${
+      waitSeconds === 0 ? "; nothing was waited for (--wait 0)" : ""
+    }.`,
+    ...(typeof message === "string" && message !== "" ? [message] : []),
+    before === null
+      ? "What the server ran before is not known."
+      : `Before the install the server was ${before.state}${
+          before.build === null ? "" : ` on ${before.build}`
+        }, its bridge ${before.bridge ?? "not there"}.`,
+    "The host agent did not go back.",
+    before !== null && before.build !== null && before.build !== build
+      ? `To put that build back, with nobody on the server: pnpm stavka host install ${before.build} --wait-seconds 180`
+      : "The builds that can be installed: pnpm stavka host builds",
+  ].join(" ");
+};
+
 /** The result `pnpm mod:check` prints when it cannot run at all. */
 export const blockedResult = (message: string) => ({
   status: "blocked" as const,
@@ -295,10 +394,14 @@ export const parseDeployArguments = (
 /**
  * `pnpm mod:deploy [-- --wait <seconds>] [--label <text>]`. Prints one JSON
  * document carrying the id of the build it uploaded. The agent's install
- * applies the host's retention rule to older builds. When the bridge of the
- * installed build stopped, or the host went back to the build before, the
- * document is printed as usual and the task then fails with the reason,
- * without waiting out `--wait`.
+ * applies the host's retention rule to older builds. The task succeeds only
+ * when the agent says the bridge connected. When the bridge of the installed
+ * build stopped, or the host went back to the build before, the document is
+ * printed as usual and the task then fails with the reason, without waiting
+ * out `--wait`; so it does when the build is installed and its bridge is not
+ * connected, with what is known and how to go back. Before the upload it says
+ * when the agent would not go back by itself, and when the commit is not on
+ * `origin/main`.
  */
 export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -315,6 +418,24 @@ export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =
       executable: "git",
       arguments: ["status", "--porcelain", "--", ADDON_SOURCES],
     });
+    const merged = yield* captureOutput(repositoryRoot, {
+      label: "Look for the commit on origin/main",
+      executable: "git",
+      arguments: ["merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main"],
+    }).pipe(Effect.option);
+    if (Option.isNone(merged)) {
+      yield* Console.error(
+        `\nWARNING: commit ${commit.slice(0, 12)} is not on origin/main, as far as this checkout has fetched.`,
+      );
+    }
+    const before = serverBefore(
+      yield* captureOutput(
+        repositoryRoot,
+        agentCommand(host, `Read what the server on ${host} runs now`, ["status"]),
+      ).pipe(Effect.option, Effect.map(Option.getOrNull)),
+    );
+    const warning = noWayBack(host, before);
+    if (warning !== null) yield* Console.error(`\nWARNING: ${warning}`);
     const now = Date.now();
     const source: BuildSource = {
       commit,
@@ -341,6 +462,8 @@ export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =
         message: `${build} is installed and the server restarted on it, but ${stopped}`,
       });
     }
+    const open = notConnected(document, build, before, options.waitSeconds);
+    if (open !== null) return yield* new ModBridgeNotConnected({ message: open });
   });
 
 /** `pnpm mod:logs [-- --level all --limit 200 …]`: bounded, filtered, errors only by default. */
