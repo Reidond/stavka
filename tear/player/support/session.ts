@@ -15,6 +15,8 @@ const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 
 export type Call =
   | { readonly as: "up"; readonly run: string }
+  /** An `up` that somebody ends the moment its server waits, before it has said so. */
+  | { readonly as: "up-cut-short"; readonly run: string }
   /** Somebody ends the `up` that waits, as with Ctrl-C. */
   | { readonly as: "interrupt" }
   | { readonly as: "down" };
@@ -77,13 +79,26 @@ const cli = (root: string, args: ReadonlyArray<string>) =>
     stdio: ["ignore", "ignore", "pipe"],
   });
 
-const until = async (so: () => boolean, seconds = 8): Promise<void> => {
-  for (let tries = 0; tries < seconds * 10 && !so(); tries++) await sleep(100);
+/** When a wait ends without what it waits for: under the 30 s the suite gives a step. */
+const LIMIT_MS = 25_000;
+
+const until = async (so: () => boolean, limitMs = LIMIT_MS): Promise<void> => {
+  const deadline = Date.now() + limitMs;
+  while (!so() && Date.now() < deadline) await sleep(100);
 };
 
 const over = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null;
 
-export const session = () =>
+/** The shell `up` starts its server with ends a moment later than it might, as on a busy host. */
+const SLOW_BASH = `#!/usr/bin/bash
+[ "$1" = -c ] || exec -a bash /usr/bin/bash "$@"
+/usr/bin/bash "$@"
+code=$?
+sleep 1
+exit $code
+`;
+
+export const session = ({ slowBash = false } = {}) =>
   host<Trial, Call, null, Snap>({
     async open() {
       const root = mkdtempSync(join(tmpdir(), "tear-player-session-"));
@@ -92,6 +107,7 @@ export const session = () =>
       writeFileSync(join(root, "bin/podman"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
       const setsid = '#!/bin/sh\nsleep 0.3\nexec /usr/bin/setsid "$@"\n';
       writeFileSync(join(root, "bin/setsid"), setsid, { mode: 0o755 });
+      if (slowBash) writeFileSync(join(root, "bin/bash"), SLOW_BASH, { mode: 0o755 });
       const slot = join(REPOSITORY, "host/bin/test-slot");
       const other = spawn("bash", [slot, "--wait", "600", "true", "other"], {
         env: environment(root),
@@ -107,9 +123,23 @@ export const session = () =>
         trial.interrupted = false;
         trial.up = cli(trial.root, ["up", call.run]);
         const { up } = trial;
-        await until(() => waiting(trial.root).includes(call.run) || over(up));
-        // It writes down what it started before it says so.
+        let said = "";
+        up.stderr?.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+        // It writes down what it started before it says so: an `up` that is
+        // interrupted earlier is `session-early.tear.ts`.
+        const waits = () =>
+          said.includes(`'${call.run}'`) && waiting(trial.root).includes(call.run);
+        await until(() => waits() || over(up));
+        // Long enough for one that would not wait to have ended.
         await sleep(500);
+      } else if (call.as === "up-cut-short") {
+        trial.runs.push(call.run);
+        trial.interrupted = true;
+        trial.up = cli(trial.root, ["up", call.run]);
+        const { up } = trial;
+        await until(() => waiting(trial.root).includes(call.run) || over(up));
+        up.kill("SIGINT");
+        await until(() => over(up));
       } else if (call.as === "interrupt") {
         const { up } = trial;
         trial.interrupted = true;
@@ -122,7 +152,7 @@ export const session = () =>
         const code = await new Promise<number | null>((done) => child.once("close", done));
         const { up } = trial;
         // An `up` that still waited has nothing to wait for now.
-        await until(() => up === null || over(up), 3);
+        await until(() => up === null || over(up), 3000);
         trial.down = { code, said: said.trim() };
         up?.kill("SIGKILL");
         trial.up = null;
