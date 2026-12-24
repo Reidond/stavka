@@ -15,6 +15,8 @@ const S = `GET ${O}/sessions/${SESSION}/factions/${FACTION}`;
 const N = `GET ${O}/sessions/${NATIVE}/factions/${FACTION}`;
 
 interface Case {
+  /** Where the text is, when not on stdout: what a command will do is said on stderr. */
+  readonly on?: "stderr";
   readonly args: ReadonlyArray<string>;
   readonly told: ReadonlyArray<Told>;
   readonly says: ReadonlyArray<string>;
@@ -77,6 +79,15 @@ const older = (receipts: string | null, rule: string | null) => ({
   receipts,
 });
 
+/** One call of a day, without its tier and its price. */
+const USED = {
+  day: "2026-12-11",
+  model: "anthropic/claude-x-1",
+  calls: 1,
+  input_tokens: 10,
+  output_tokens: 5,
+};
+
 const CASES: Readonly<Record<string, Case>> = {
   "an install the server crashed on": {
     args: ["host", "install-status"],
@@ -107,6 +118,24 @@ const CASES: Readonly<Record<string, Case>> = {
     ],
     never: ["spend_cap"],
   },
+  "a tier whose key is rejected": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, {
+      summary: {
+        mode: "degraded",
+        degraded: { reason: "unauthenticated", since_ms: 0, until_ms: 0, flagged: true },
+      },
+    }),
+    says: ["Inference rejected the key for this tier"],
+    never: ["back in LLM mode"],
+  },
+  "the end of a mission without a grant": {
+    on: "stderr",
+    args: ["session", "end", ...ONE, "--yes"],
+    told: answer(S, { summary: { mode: "rule", grant: null } }),
+    says: ["Debrief without a model", "stavka session rewrite"],
+    never: ["Debrief tab"],
+  },
   "a debrief the cap refused": {
     args: ["session", "debrief", ...ONE],
     told: answer(`${S}/debrief`, { without_model: "model_failed", model_error: REFUSED }),
@@ -127,25 +156,24 @@ const CASES: Readonly<Record<string, Case>> = {
   },
   "a seat that ticks": {
     args: ["session", "show", NATIVE, FACTION],
-    // Read as the answer is sent: a slow machine comes to this case late.
-    get told() {
-      return answer(N, { summary: { last_tick_at_ms: Date.now() } });
-    },
+    told: answer(N, { summary: { last_tick_at_ms: { ago_ms: 0 } } }),
     says: ["Stavka can create HQ tasks"],
     never: ["sends no ticks"],
   },
   "a seat that ticks, read on a computer whose clock is a minute ahead": {
     args: ["session", "show", NATIVE, FACTION],
-    get told(): ReadonlyArray<Told> {
-      const but = { summary: { last_tick_at_ms: Date.now() - 60_000 } };
-      return [{ route: N, answers: [{ but, aheadMs: -60_000 }] }];
-    },
+    told: [
+      {
+        route: N,
+        answers: [{ but: { summary: { last_tick_at_ms: { ago_ms: 60_000 } } }, aheadMs: -60_000 }],
+      },
+    ],
     says: ["Stavka can create HQ tasks"],
     never: ["sends no ticks"],
   },
   "a seat of a game that went silent": {
     args: ["session", "show", NATIVE, FACTION],
-    told: answer(N, { summary: { last_tick_at_ms: Date.now() - 30_000 } }),
+    told: answer(N, { summary: { last_tick_at_ms: { ago_ms: 30_000 } } }),
     says: ["sends no ticks"],
     never: ["Stavka can create HQ tasks"],
   },
@@ -192,6 +220,30 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["no answer yet"],
     never: ["queued"],
   },
+  "a mission that ended before the game left": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { mission_ended: true } }),
+    says: ["Mission ended"],
+    never: ["Connected"],
+  },
+  "a player on the seat": {
+    args: ["session", "show", NATIVE, FACTION],
+    told: answer(N, { hq: { revision: 1, seat: "player", options: [] } }),
+    says: ["PLAYER"],
+    never: ["Stavka can create HQ tasks", "The model general commands"],
+  },
+  "a native seat in the list": {
+    args: ["sessions", "list"],
+    told: answer(`GET ${O}/sessions`, { sessions: [{ hq_mode: true }] }),
+    says: ["None: native HQ"],
+    never: [],
+  },
+  "the numbers of a mission": {
+    args: ["session", "show", ...ONE],
+    told: [],
+    says: ["40, cap 12 groups", "7 / 8", "10, 20", "300, 400", "40%"],
+    never: [],
+  },
   "players of a side nobody counts": {
     args: ["session", "show", ...ONE],
     told: [],
@@ -208,6 +260,74 @@ const CASES: Readonly<Record<string, Case>> = {
     args: ["session", "decision", ...ONE, DECISION],
     told: [],
     says: ["4.2 s"],
+    never: [],
+  },
+  "an order the planner rejected": {
+    args: ["session", "decision", ...ONE, DECISION],
+    told: answer(`${S}/decisions/${DECISION}`, {
+      orders: [{ verdict: "rejected", verdict_reason: "group_busy", command: null }],
+    }),
+    says: ["The planner rejected it, so no command was queued: group_busy."],
+    never: ["queued a command"],
+  },
+  "a decision whose facts are cut": {
+    args: ["session", "decision", ...ONE, DECISION],
+    told: answer(`${S}/decisions/${DECISION}`, { input: { truncated: true } }),
+    says: ["cut short"],
+    never: [],
+  },
+  "a debrief the model can rewrite": {
+    args: ["session", "debrief", ...ONE],
+    told: [],
+    says: ["Held the ridge.", "stavka session rewrite"],
+    never: [],
+  },
+  "a debrief that was rewritten": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, { rewritable: false }),
+    says: ["Held the ridge."],
+    never: ["stavka session rewrite"],
+  },
+  "a week with a probe": {
+    args: ["models", "usage"],
+    told: answer(`GET ${O}/models/usage`, {
+      rows: [{ ...USED, tier: "stavka/commander", spend_usd: 1.5 }],
+      probes: [{ ...USED, spend_usd: 0.25 }],
+      lost: { calls: 1, spend_usd: 0.1 },
+    }),
+    says: ["$1.75 in total", "never learned", "$0.10"],
+    never: [],
+  },
+  "a save with a new model": {
+    on: "stderr",
+    args: ["models", "save", "--commander-model", "anthropic/claude-y-1", "--dry-run"],
+    told: [],
+    says: ["Saving probes anthropic/claude-y-1 first."],
+    never: ["saving makes no model call"],
+  },
+  "a save with a new cap": {
+    on: "stderr",
+    args: ["models", "save", "--commander-cap", "3", "--dry-run"],
+    told: [],
+    says: ["saving makes no model call"],
+    never: ["Saving probes"],
+  },
+  "a doctor with a failed finding": {
+    args: ["host", "doctor"],
+    told: answer(`GET ${O}/host/doctor`, {
+      ok: false,
+      findings: [{ name: "disk", status: "failed", message: "full" }],
+    }),
+    says: ["Doctor: a finding failed", "full"],
+    never: ["Doctor: ok"],
+  },
+  "a log cut at its limit": {
+    args: ["host", "logs", "--limit", "1"],
+    told: answer(`GET ${O}/host/logs`, {
+      lines: [{ at_ms: 0, level: "error", text: "the last one" }],
+      truncated: true,
+    }),
+    says: ["the last one", "Older matching lines were dropped"],
     never: [],
   },
   "a probe's latency": {
@@ -299,32 +419,46 @@ const CASES: Readonly<Record<string, Case>> = {
   },
 };
 
+const NAMES = Object.keys(CASES);
+/** Run together in one step. */
+const TOGETHER = 2;
+const GROUPS = Array.from({ length: Math.ceil(NAMES.length / TOGETHER) }, (_, at) => at);
+const inGroup = (group: number): ReadonlyArray<string> =>
+  NAMES.slice(group * TOGETHER, (group + 1) * TOGETHER);
+
 const cli = stavkaCli();
 
-export default test<string, { done: string[] }, { cli: typeof cli }>({
+/** Every trial reads every case, in an order the seed picks. */
+export default test<number, { done: number[] }, { cli: typeof cli }>({
   id: "cli-facts",
-  maxSteps: 8,
+  maxSteps: GROUPS.length,
   hosts: { cli },
   state: () => ({ done: [] }),
-  choices: (w): Choice<string>[] =>
-    Object.keys(CASES)
-      .filter((name) => !w.state.done.includes(name))
-      .map((name) => choice(name)),
-  act(w, name) {
-    w.state.done.push(name);
-    const { args, told } = CASES[name] as Case;
-    w.hosts.cli.send([{ args, signedIn: true, told }]);
+  choices: (w): Choice<number>[] =>
+    GROUPS.filter((group) => !w.state.done.includes(group)).map((group) => choice(group)),
+  act(w, group) {
+    w.state.done.push(group);
+    w.hosts.cli.send(
+      inGroup(group).map((name) => {
+        const { args, told } = CASES[name] as Case;
+        return { args, signedIn: true, told };
+      }),
+    );
   },
   reply(w, _sent, raw) {
-    const { says, never } = CASES[w.state.done.at(-1) ?? ""] as Case;
-    const [run] = raw as ReadonlyArray<Outcome>;
-    if (run === undefined) return;
-    expect(run.exit, "run-succeeds").toEqual(0);
-    const wrong = {
-      missing: says.filter((text) => !run.stdout.includes(text)),
-      untrue: never.filter((text) => run.stdout.includes(text)),
-    };
-    expect(wrong, "told-as-answered").toEqual({ missing: [], untrue: [] });
+    const runs = raw as ReadonlyArray<Outcome>;
+    inGroup(w.state.done.at(-1) as number).forEach((name, at) => {
+      const { on = "stdout", says, never } = CASES[name] as Case;
+      const run = runs[at] as Outcome;
+      expect({ name, exit: run.exit }, "run-succeeds").toEqual({ name, exit: 0 });
+      const missing = says.filter((text) => !run[on].includes(text));
+      const untrue = never.filter((text) => run[on].includes(text));
+      expect({ name, missing, untrue }, "told-as-answered").toEqual({
+        name,
+        missing: [],
+        untrue: [],
+      });
+    });
   },
   check() {},
 });

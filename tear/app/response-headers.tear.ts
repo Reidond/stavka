@@ -2,6 +2,8 @@
 // "Response headers"), whoever asked and whatever the answer is.
 //
 // - api-not-stored: no answer of the API may be stored.
+// - type-not-guessed: every answer forbids the browser to take it for another
+//   type than the one it names, as text of the game's in an answer could be.
 // - page-runs-own-scripts: the UI's page names the policy that allows scripts
 //   of its own origin only and no framing, and the page the build made obeys
 //   it: each of its scripts is a file of this origin, none is inline.
@@ -38,6 +40,10 @@ export default test<Call, undefined, { app: typeof app }>({
     const answer = raw as Received;
     const call = sent.action as Call;
     const what = `${methodOf(call)} ${ROUTES[call.route].path} as ${call.identity}`;
+    expect({ what, guess: answer.headers["x-content-type-options"] }, "type-not-guessed").toEqual({
+      what,
+      guess: "nosniff",
+    });
     if (!PAGES.includes(call.route)) {
       expect({ what, cache: answer.headers["cache-control"] }, "api-not-stored").toEqual({
         what,

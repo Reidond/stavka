@@ -21,6 +21,12 @@ export interface DeployTarget {
   readonly bundle: string;
   /** Private services must switch off `workers.dev` and preview URLs. */
   readonly visibility: "private" | "public";
+  /**
+   * How its Durable Objects take uploaded code. `immediate`: an object that
+   * is awake restarts with it when the version goes live. Left out: Cloudflare's
+   * default, such an object keeps the code it has for up to five minutes.
+   */
+  readonly objectUpdates?: "immediate";
 }
 
 /**
@@ -39,6 +45,15 @@ export const productionTargets: ReadonlyArray<DeployTarget> = [
     directory: "services/commander",
     bundle: "dist/index.js",
     visibility: "private",
+    // One version at a time. The Worker calls its objects by operation name,
+    // and an object that a game or an open page kept awake ran the code from
+    // before for up to five minutes: the decisions, commands and matches pages
+    // and Forget answered 500 for its session. A running match gets the same
+    // one restart either way; this puts it at the deployment
+    // (`docs/release/rollback.md`). `cf` takes the setting as an option of
+    // each upload and of each rollback, not from a configuration file, which
+    // is why it stands here and not in `wrangler.jsonc`.
+    objectUpdates: "immediate",
   },
   {
     worker: "stavka-app",
@@ -112,6 +127,12 @@ export const productionBuildTask: ReadonlyArray<ProcessCommand> = productionTarg
   ),
 );
 
+/** The option of `cf deploy` and of `cf workers deployments create` for `objectUpdates`. */
+const objectUpdateArguments = (target: DeployTarget): ReadonlyArray<string> =>
+  target.objectUpdates === undefined
+    ? []
+    : ["--durable-objects-code-update-mode", target.objectUpdates];
+
 /**
  * `cf deploy --prebuilt`, run in the service's directory, uploads the Build
  * Output written there and nothing else: no build and no automatic
@@ -133,14 +154,22 @@ export const cfDeployCommand = (
     stamp.commitShort,
     "--message",
     `${stamp.commit}${stamp.dirty ? " (dirty)" : ""}`,
+    ...objectUpdateArguments(target),
     ...(dryRun ? ["--dry-run"] : []),
   ],
 });
 
-/** How to put an earlier version back, from the repository root; `cf` has no rollback command. */
-const rollbackCommands = (worker: string): ReadonlyArray<string> => [
-  `  pnpm --filter @stavka/tasks exec cf workers versions list --worker ${worker}`,
-  `  pnpm --filter @stavka/tasks exec cf workers deployments create --worker ${worker} --strategy percentage --versions '[{"version_id":"<id>","percentage":100}]'`,
+/**
+ * How to put an earlier version back, from the repository root; `cf` has no
+ * rollback command. Cloudflare keeps `objectUpdates` with no Worker: a
+ * rollback that does not name it is a deferred one.
+ */
+const rollbackCommands = (target: DeployTarget): ReadonlyArray<string> => [
+  `  pnpm --filter @stavka/tasks exec cf workers versions list --worker ${target.worker}`,
+  [
+    `  pnpm --filter @stavka/tasks exec cf workers deployments create --worker ${target.worker} --strategy percentage --versions '[{"version_id":"<id>","percentage":100}]'`,
+    ...objectUpdateArguments(target),
+  ].join(" "),
 ];
 
 /**
@@ -151,7 +180,7 @@ const rollbackCommands = (worker: string): ReadonlyArray<string> => [
 export const incompleteDeployment = (failed: number, stamp: DeployStamp): string => {
   const names = productionTargets.map((target) => target.worker);
   const uploaded = names.slice(0, failed);
-  const touched = names.slice(0, failed + 1).reverse();
+  const touched = productionTargets.slice(0, failed + 1).reverse();
   return [
     `\nThe deployment of ${stamp.commitShort} stopped part way. Production now runs:`,
     ...uploaded.map((name) => `  ${name}: ${stamp.commitShort}`),

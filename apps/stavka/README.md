@@ -100,7 +100,8 @@ or stores the token. `STAVKA_ORIGIN` names another origin. See `apps/cli/README.
 
 ## Response headers
 
-Answers of the API are never stored (`cache-control: no-store`). The UI's files carry a
+Answers of the API are never stored (`cache-control: no-store`), and every answer forbids the browser
+to guess another type for it (`x-content-type-options: nosniff`). The UI's files carry a
 `content-security-policy` that allows scripts, fonts, images and requests of this origin only, and
 no inline script (`src/worker/assets.ts`): something the UI loads from elsewhere needs a change there.
 
@@ -117,7 +118,7 @@ no inline script (`src/worker/assets.ts`): something the UI loads from elsewhere
 | -------------------- | ------- | -------------------------------------------------------------------- |
 | `ACCESS_TEAM_DOMAIN` | var     | Access team domain; issuer of the JWT and origin of the JWKS.        |
 | `ACCESS_AUD`         | secret  | Audience tag of the Access application. Unset: every request is 503. |
-| `OWNER_EMAILS`       | secret  | Comma-separated owner allow-list for operator routes.                |
+| `OWNER_EMAILS`       | secret  | Owner allow-list of operator routes, by commas. Unset: nobody.       |
 | `GAME_BEARER`        | secret  | Machine bearer the addon sends. Unset: the game ingress is 503.      |
 | `HOST_AGENT_BEARER`  | secret  | Bearer the host agent expects. Unset: the Host page says so.         |
 | `COMMANDER`          | binding | Service binding to `stavka-commander-v2`.                            |
@@ -205,6 +206,10 @@ rules: the Commander records that switch only for a grant that covers later miss
 | `grant`     | The grant's requests are used up, or it does not cover the running mission.   |
 | `model`     | No model answers, a reached spend cap included: rules or the game command.    |
 | `sergeants` | The squads' fast model is off for the same reasons.                           |
+
+A trouble's `name` is what a program may match on. Its `message` is for the owner and says a reached
+spend cap or a rejected key in the words of the war room's notices (`pauseCause` in
+`src/ui/pause-view.ts`).
 
 ### An e-mail when nobody looks
 

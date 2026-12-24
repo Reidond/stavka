@@ -129,5 +129,14 @@ export default test<Call, State, { task: typeof task }>({
       [...printed.matchAll(/deployments create --worker (\S+)/g)].map(([, worker]) => worker),
       "the-way-back-is-in-reverse",
     ).toEqual(WORKERS.slice(0, failsAt + 1).reverse());
+    // Going back, the Commander's objects take the older code at once, as they took the newer.
+    const back = printed
+      .split("\n")
+      .filter((line) => line.includes("deployments create --worker stavka-commander-v2"));
+    assert(
+      back.every((line) => line.includes("--durable-objects-code-update-mode immediate")),
+      "the-way-back-is-one-version-too",
+      said,
+    );
   },
 });

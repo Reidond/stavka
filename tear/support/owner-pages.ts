@@ -461,6 +461,7 @@ export const ownerPages = (
       const edge = await Edge.open(stack, session);
       const ahead = options.noon === true ? noon - now : 0;
       const tab = await Tab.open(`${edge.origin}/`, options.speed ?? 1, ahead);
+      tab.readsThrough(edge);
       const trial: Trial = {
         stack,
         session,

@@ -3,7 +3,7 @@
 // keys at `<team>/cdn-cgi/access/certs`), any machine bearer and `Origin`, as
 // plain HTTP or as a WebSocket upgrade. Headers are written as given, which
 // `fetch` does not allow for `Origin` and the upgrade headers.
-import { createHmac, createPublicKey } from "node:crypto";
+import { createHash, createHmac, createPublicKey } from "node:crypto";
 import { type IncomingHttpHeaders, request as httpRequest } from "node:http";
 
 import type { StackInfo } from "../../support/stack.ts";
@@ -63,7 +63,8 @@ const b64 = (value: string | Uint8Array): string =>
   );
 
 export interface Signer {
-  readonly jwt: (identity: Identity) => Promise<string | null>;
+  /** `email`: the owner's, where Access does not write it as the allow-list does. */
+  readonly jwt: (identity: Identity, email?: string) => Promise<string | null>;
 }
 
 /** Signs with the team's key in `info.privateJwk`, under that key's `kid`. */
@@ -92,11 +93,11 @@ export const signer = async (info: StackInfo): Promise<Signer> => {
   };
 
   return {
-    async jwt(identity) {
+    async jwt(identity, email = info.ownerEmail) {
       if (identity === "none") return null;
       const now = Math.floor(Date.now() / 1000);
       const base = { iss: info.issuer, aud: [info.audience], iat: now - 5, exp: now + 600 };
-      const owner = { ...base, sub: "user-owner", email: info.ownerEmail };
+      const owner = { ...base, sub: "user-owner", email };
       switch (identity) {
         case "owner":
           return rs256(owner, team);
@@ -140,6 +141,8 @@ export interface Sent {
   readonly origin: Origin;
   readonly body?: string;
   readonly contentType?: string;
+  /** More headers, by their names in lower case. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export interface Answer {
@@ -154,14 +157,28 @@ export interface Received extends Answer {
   readonly headers: IncomingHttpHeaders;
 }
 
+/**
+ * A wrong bearer, as near as a guess comes: secrets are compared by a hash,
+ * and its SHA-256 ends in the same byte as the right one's.
+ */
+const nearly = (bearer: string): string => {
+  const last = (text: string) => createHash("sha256").update(text).digest().at(-1);
+  for (let guess = 0; ; guess += 1) {
+    const wrong = `not-the-machine-bearer-${guess}`;
+    if (last(wrong) === last(bearer)) return wrong;
+  }
+};
+
 /** One request, written exactly as given, read to its end. */
 export const send = (info: StackInfo, sent: Sent): Promise<Received> =>
   new Promise((done, fail) => {
     const url = new URL(info.appUrl);
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...sent.headers };
     if (sent.jwt !== null) headers["cf-access-jwt-assertion"] = sent.jwt;
     if (sent.bearer === "game") headers["authorization"] = `Bearer ${info.gameBearer}`;
-    if (sent.bearer === "wrong") headers["authorization"] = "Bearer not-the-machine-bearer";
+    if (sent.bearer === "wrong") {
+      headers["authorization"] = `Bearer ${nearly(info.gameBearer)}`;
+    }
     if (sent.origin === "same") headers["origin"] = url.origin;
     if (sent.origin === "foreign") headers["origin"] = "https://elsewhere.example";
     if (sent.transport === "ws") {

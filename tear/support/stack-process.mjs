@@ -26,6 +26,10 @@
 //                       agent, or a tunnel in front of one) and fails it like
 //                       a tunnel that is down while none is set.
 //                       `HOST_AGENT_BEARER` is a test value made at boot.
+//   All services        With `SERVICES_AT` in the environment only the app runs, and
+//                       each of its three service bindings goes to a path of its
+//                       own there, for tests of what the app and its pages make
+//                       of an answer.
 //   Alarm               An alarm can be late, as Cloudflare documents of its own: a
 //                       request to the inference Worker with the header
 //                       `tear-late-alarm` holds that Worker's alarms back for so
@@ -260,19 +264,21 @@ const withTarget = new Set();
 const TARGET_CHANGED = new Error("the target of model calls has changed");
 const ai = { received: 0, finished: 0 };
 
+/** Where all requests of the app's service bindings go, each to its own path; unset, to the services. */
+const servicesAt = process.env.SERVICES_AT;
+
 /** Where the host agent's requests go. `null`: nowhere, as with the tunnel down. */
-let hostTarget = null;
+let hostTarget = servicesAt === undefined ? null : `${servicesAt}/HOST_AGENT`;
 const hostAgent = { received: 0 };
 
 /**
- * One request of the app's `HOST_AGENT` binding, forwarded as it came: the
- * method, path, query, headers (the app's bearer among them) and body.
- * cloudflared answers 502 when nothing listens behind it.
+ * One request of a service binding, forwarded as it came: the method, path,
+ * query, headers (the app's bearer among them) and body. cloudflared answers
+ * 502 when nothing listens behind it.
  */
-const forwardToHost = async (request) => {
-  hostAgent.received += 1;
-  if (hostTarget === null) {
-    return new Response("stand-in: no host agent behind the tunnel", { status: 502 });
+const forward = async (request, target) => {
+  if (target === null) {
+    return new Response("stand-in: nothing behind the tunnel", { status: 502 });
   }
   const url = new URL(request.url);
   const headers = new Headers(request.headers);
@@ -281,7 +287,7 @@ const forwardToHost = async (request) => {
   const body =
     request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer();
   try {
-    const upstream = await fetch(`${hostTarget}${url.pathname}${url.search}`, {
+    const upstream = await fetch(`${target}${url.pathname}${url.search}`, {
       method: request.method,
       headers,
       body,
@@ -292,8 +298,14 @@ const forwardToHost = async (request) => {
       headers: upstream.headers,
     });
   } catch {
-    return new Response("stand-in: the host agent did not answer", { status: 502 });
+    return new Response("stand-in: the service did not answer", { status: 502 });
   }
+};
+
+/** One request of the app's `HOST_AGENT` binding. */
+const forwardToHost = (request) => {
+  hostAgent.received += 1;
+  return forward(request, hostTarget);
 };
 
 const readBody = (request) =>
@@ -506,6 +518,25 @@ spawn("sh", ["-c", 'cat; sleep 1; rm -rf "$0"', storage], {
 });
 process.env.TMPDIR = storage;
 
+/** The documented settings of a service, with those a test chose; one it made null is absent. */
+const withChosen = (name, settings) =>
+  Object.fromEntries(
+    Object.entries({ ...settings, ...JSON.parse(process.env[name] ?? "{}") }).filter(
+      ([, value]) => value !== null,
+    ),
+  );
+
+/** The services of the app beside the host agent: the Workers below, or what a test has there. */
+const appServices =
+  servicesAt === undefined
+    ? app.worker.serviceBindings
+    : Object.fromEntries(
+        Object.keys(app.worker.serviceBindings).map((binding) => [
+          binding,
+          (request) => forward(request, `${servicesAt}/${binding}`),
+        ]),
+      );
+
 const options = {
   host: "127.0.0.1",
   port: 0,
@@ -514,7 +545,7 @@ const options = {
   workers: [
     {
       ...app.worker,
-      bindings: {
+      bindings: withChosen("APP_VARS", {
         ...app.vars,
         // The Access stand-in: issuer of the JWT and origin of the JWKS.
         ACCESS_TEAM_DOMAIN: controlUrl,
@@ -523,22 +554,18 @@ const options = {
         // With the newline a secret piped from a file ends in.
         GAME_BEARER: `${gameBearer}\n`,
         HOST_AGENT_BEARER: `${hostBearer}\n`,
-      },
-      serviceBindings: { ...app.worker.serviceBindings, HOST_AGENT: forwardToHost },
+      }),
+      serviceBindings: { ...appServices, HOST_AGENT: forwardToHost },
       ...appAssets,
     },
     {
       ...commanderWorker,
-      // COMMANDER_VARS: the Commander's documented tuning variables
-      // (services/commander/README.md), chosen by the test.
-      bindings: { ...commander.vars, ...JSON.parse(process.env.COMMANDER_VARS ?? "{}") },
+      bindings: withChosen("COMMANDER_VARS", commander.vars),
       unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
     },
     {
       ...inferenceWorker,
-      // INFERENCE_VARS: the inference service's documented variables
-      // (services/inference/README.md, "Configuration"), chosen by the test.
-      bindings: { ...inference.vars, ...JSON.parse(process.env.INFERENCE_VARS ?? "{}") },
+      bindings: withChosen("INFERENCE_VARS", inference.vars),
       // What a service binding reaches, on a socket of its own for the tests.
       unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
       // The real binding, with this process where Cloudflare would be.
@@ -563,15 +590,15 @@ const options = {
     },
   ],
 };
-// APP_WITHOUT: a variable of the app the operator has not set.
-delete options.workers[0].bindings[process.env.APP_WITHOUT];
+// The app is the first; the others would have nobody to ask them.
+if (servicesAt !== undefined) options.workers.splice(1);
 const miniflare = new Miniflare(convertV4MiniflareOptions(options));
 
 const appUrl = String(await miniflare.ready).replace(/\/$/, "");
-const inferenceUrl = String(await miniflare.unsafeGetDirectURL(inference.config.name)).replace(
-  /\/$/,
-  "",
-);
+const inferenceUrl =
+  servicesAt === undefined
+    ? String(await miniflare.unsafeGetDirectURL(inference.config.name)).replace(/\/$/, "")
+    : `${servicesAt}/INFERENCE`;
 
 process.stdout.write(
   `${JSON.stringify({
