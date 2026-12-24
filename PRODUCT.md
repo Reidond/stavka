@@ -451,7 +451,8 @@ last applied decision was given, and makes no model call while they are equal.
 
 *Away decision, 2026-12-10.* Before it, a general with nothing to do spent
 twelve requests in ten minutes answering "hold". To undo it, set
-`GENERAL_MAX_SILENCE_SECONDS` at or below the interval.
+`GENERAL_MAX_SILENCE_SECONDS` at or below the interval; on the native seat at
+10 s or less, because there it is also how long an answer with no choice stands.
 
 **Sergeants are a small classify model.** For each group, on an urgent or
 notable event and on a slow heartbeat, the Commander asks the sergeant tier a
@@ -742,7 +743,8 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   (`GENERAL_MAX_SILENCE_SECONDS`) is not asked about again, whether a new
   revision or the interval brings the look. The game takes an option off its
   list while something is in its way and lists it again seconds later, which is
-  two revisions and nothing new. A task that ends, a refused choice, a grant, a
+  two revisions and nothing new. A task that ends, a squad that became free or
+  payable, a win timer that started or stopped, a refused choice, a grant, a
   change of mode and a reconnect are asked about all the same.
 - The safety net is the game's own AI commander: without a grant the seat goes
   back to it.

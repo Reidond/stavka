@@ -238,16 +238,19 @@ the look finds something new (`PRODUCT.md` section 5.3).
   tasks and `general_recalls`, as in `general_seen`) its general answered with
   no choice (`general_answered`). One that comes back within
   `GENERAL_MAX_SILENCE_SECONDS` is a look without a call, for `hq:revision:…`
-  and for the interval. A task that ends empties the list; a trial after
-  `degraded` does not read it.
+  and for the interval. A task that ends empties the list, and so does a change
+  of the two facts below; a trial after `degraded` does not read it.
 - The native seat's look compares its options, its live tasks without their
   activity and the recalls, and two yes/no facts when the addon says them
   (`hqWatched`): whether a new task would get a squad (one is free, or the
   supplies beyond `kept` pay for one) and whether the win timer runs. The
   numbers themselves are not compared.
 - `GENERAL_MAX_SILENCE_SECONDS` (300) after the last decision the general is
-  called whatever the digest says. At or below the interval, every look is a
-  call, which is the behaviour before the digest existed.
+  called at its next look whatever the digest says. At or below the interval,
+  every look on the interval is a call, which is the behaviour before the
+  digest existed. On the native seat the same time is also how long an answer
+  with no choice stands (above): there a look for `hq:revision:…` can still
+  pass without a call.
 - A look without a call spends no request and writes no decision row. It
   rewrites one line of the session's notes (`SessionDetail.notes`, the war
   room's log), stamped with the time of the last look and starting
