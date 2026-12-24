@@ -25,7 +25,6 @@ const SEAT = `/sessions/${NATIVE}/${FACTION}`;
 const NOW = Date.now();
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
-const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
 interface Case extends Visit {
   /** What the open dialog, or the page when there is none, says and does not say. */
@@ -99,10 +98,10 @@ const sessions = (
 /** The stand-in's first session is one whose server is gone. */
 const LIVE = { connected: true };
 
-const usage = (rows: ReadonlyArray<readonly [ageDays: number, spend: number]>): Told =>
+const usage = (rows: ReadonlyArray<readonly [daysAgo: number, spend: number]>): Told =>
   but(`GET ${O}/models/usage`, {
-    rows: rows.map(([age, spend]) => ({
-      day: dayOf(Date.now() - age * DAY),
+    rows: rows.map(([days_ago, spend]) => ({
+      day: { days_ago },
       tier: "stavka/commander",
       model: "anthropic/claude-x-1",
       calls: 1,
