@@ -41,6 +41,16 @@ class StavkaManagedGroup
   // Why a player has the squad now (StavkaGroups.PlayerHold); empty while
   // the Commander controls it.
   string heldBy;
+  // Soldiers of another squad who joined this one and are still walking to it
+  // (StavkaGroups.Join), each with when and where he is looked at next.
+  ref array<ref StavkaJoiner> joiners = {};
+}
+
+class StavkaJoiner
+{
+  IEntity soldier;
+  float lookAt;
+  vector position;
 }
 
 // Only this registry grants authority over a group. A protocol group id is never
@@ -73,8 +83,19 @@ class StavkaGroups
   static const ResourceName ANTENNA_USSR = "{5BA978B9D36641DD}Prefabs/Props/Military/Compositions/USSR/Antenna_01_USSR.et";
   static const ResourceName ANTENNA_US = "{CF4F7AEE0BFA7B25}Prefabs/Props/Military/Compositions/US/Antenna_01_US.et";
   static const float ANTENNA_RETRY_SECONDS = 30;
-  // No squad is despawned with a living player this near, in metres.
+  // No squad is despawned with a living player this near, in metres. Its
+  // soldiers may join another squad instead (Host): one whose leader is within
+  // JOIN_REACH of each of them, so they walk about two minutes.
   static const float DESPAWN_SIGHT = 300;
+  static const float JOIN_REACH = 150;
+  // A joiner has JOIN_SECONDS to get there. From then on he is left behind
+  // once he has moved less than JOIN_STEP metres in JOIN_AGAIN seconds.
+  static const float JOIN_SECONDS = 180;
+  static const float JOIN_AGAIN = 60;
+  static const float JOIN_STEP = 15;
+  // Joiners who never arrived (Arrivals): in no squad, and removed once no
+  // player is near to see it.
+  ref array<IEntity> strays = {};
   // Set by the bridge: lift Conflict's player requirement for seizing once
   // the campaign exists.
   bool allowAISeizing;
@@ -474,7 +495,16 @@ class StavkaGroups
     if (command.kind == "despawn_group")
     {
       if (!managed.spawnedByStavka) { Result(command.id, "failed", "mission_group_cannot_be_deleted"); return; }
-      if (PlayerSees(managed)) { Result(command.id, "failed", "cannot_despawn_now"); return; }
+      if (PlayerSees(managed.members))
+      {
+        StavkaManagedGroup host = Host(managed);
+        if (!host) { Result(command.id, "failed", "cannot_despawn_now"); return; }
+        Join(managed, host);
+        groups.Remove(command.groupId);
+        Result(command.id, "completed");
+        Event("group_despawned", command.groupId, managed.state.position);
+        return;
+      }
       Cancel(managed, "despawned");
       DeleteGroup(managed);
       groups.Remove(command.groupId);
@@ -918,6 +948,7 @@ class StavkaGroups
         managed.previousStrength = living;
         continue;
       }
+      Arrivals(managed, now);
       int count = managed.entity.GetAgentsCount();
       KeepNativeAIActive(managed);
       if (managed.entity.IsDormant()) count = Math.Max(count, managed.entity.GetDormantAliveCount());
@@ -1056,6 +1087,7 @@ class StavkaGroups
       Observe(managed, now);
     }
     foreach (string removedId : removed) groups.Remove(removedId);
+    Strays();
     array<string> expired = {};
     foreach (string contactId, StavkaKnownEnemy contact : contacts)
     {
@@ -1228,21 +1260,183 @@ class StavkaGroups
     }
   }
 
-  // Whether a living player is near enough to a soldier of the squad to see
-  // them vanish.
-  bool PlayerSees(StavkaManagedGroup managed)
+  // Whether a living player is near enough to one of the soldiers to see them
+  // vanish.
+  bool PlayerSees(notnull array<IEntity> soldiers)
   {
     array<IEntity> bodies = {};
     PlayerBodies(bodies);
     foreach (IEntity body : bodies)
     {
       if (!Alive(body)) continue;
-      foreach (IEntity member : managed.members)
+      foreach (IEntity soldier : soldiers)
       {
-        if (member && Alive(member) && vector.Distance(body.GetOrigin(), member.GetOrigin()) <= DESPAWN_SIGHT) return true;
+        if (soldier && Alive(soldier) && vector.Distance(body.GetOrigin(), soldier.GetOrigin()) <= DESPAWN_SIGHT) return true;
       }
     }
     return false;
+  }
+
+  // Whether the Commander has the squad whole, so that it may join another or
+  // take one in: formed up, every living soldier in it, none of them in a
+  // vehicle, no player with it or with a soldier of it, and no waypoint but
+  // the Commander's own, as a Game Master could add one.
+  bool Whole(StavkaManagedGroup managed)
+  {
+    if (!Commandable(managed) || !managed.spawnedByStavka || !PlayerHold(managed).IsEmpty()) return false;
+    if (managed.pendingKind == "spawn_group" && !managed.pendingCommand.IsEmpty()) return false;
+    array<AIWaypoint> waypoints = {};
+    managed.entity.GetWaypoints(waypoints);
+    foreach (AIWaypoint waypoint : waypoints)
+    {
+      if (waypoint != managed.waypoint) return false;
+    }
+    foreach (IEntity member : managed.members)
+    {
+      if (!member || !Alive(member)) continue;
+      AIAgent agent = AgentOf(member);
+      if (!agent || agent.GetParentGroup() != managed.entity) return false;
+      if (Vehicle.Cast(CompartmentAccessComponent.GetVehicleIn(member))) return false;
+    }
+    return true;
+  }
+
+  static int Living(StavkaManagedGroup managed)
+  {
+    int living;
+    foreach (IEntity member : managed.members)
+    {
+      if (member && Alive(member)) living++;
+    }
+    return living;
+  }
+
+  // The squad a worn one can join, the nearest of them: standing at its post
+  // or without an order, with room for all the soldiers, and within JOIN_REACH
+  // of each on ground they can walk. Null when there is none.
+  StavkaManagedGroup Host(StavkaManagedGroup worn)
+  {
+    if (!Whole(worn)) return null;
+    int soldiers = Living(worn);
+    array<StavkaManagedGroup> refused = {};
+    while (true)
+    {
+      StavkaManagedGroup host;
+      float nearest = JOIN_REACH;
+      foreach (string id, StavkaManagedGroup managed : groups)
+      {
+        if (managed == worn || refused.Contains(managed) || !Whole(managed)) continue;
+        if (managed.state.status == "moving" || managed.state.status == "engaged" || soldiers + Living(managed) > SQUAD_SOLDIERS) continue;
+        float farthest;
+        foreach (IEntity member : worn.members)
+        {
+          if (member && Alive(member)) farthest = Math.Max(farthest, vector.Distance(member.GetOrigin(), managed.state.position));
+        }
+        if (farthest > nearest) continue;
+        nearest = farthest;
+        host = managed;
+      }
+      if (!host) return null;
+      StavkaFootWay way = new StavkaFootWay(host.state.position);
+      bool walks = true;
+      foreach (IEntity walker : worn.members)
+      {
+        if (walker && Alive(walker) && !way.Reaches(walker.GetOrigin())) { walks = false; break; }
+      }
+      if (walks) return host;
+      refused.Insert(host);
+    }
+    return null;
+  }
+
+  // The worn squad's soldiers go over to the other one, the way the engine
+  // moves an agent between groups. They keep their weapons and walk to the
+  // others, or to the post those hold. The empty group is the engine's to
+  // delete; for the Commander the squad is gone, and nobody died.
+  void Join(StavkaManagedGroup worn, StavkaManagedGroup host)
+  {
+    Cancel(worn, "despawned");
+    ReleaseNativeAI(worn);
+    int joined;
+    foreach (IEntity member : worn.members)
+    {
+      if (!member || !Alive(member)) continue;
+      host.entity.AddAgent(AgentOf(member));
+      host.members.Insert(member);
+      StavkaJoiner joiner = new StavkaJoiner();
+      joiner.soldier = member;
+      joiner.lookAt = Now() + JOIN_SECONDS;
+      joiner.position = member.GetOrigin();
+      host.joiners.Insert(joiner);
+      joined++;
+    }
+    KeepNativeAIActive(host);
+    int current = host.entity.GetAgentsCount();
+    host.state.current = current;
+    host.state.maximum = Math.Max(current, host.state.maximum);
+    host.previousStrength = current;
+    Print("[Stavka] Group " + worn.state.id + ": a player is near enough to see it removed, so its " + joined.ToString() + " soldiers joined group " + host.state.id + ", " + Math.Round(vector.Distance(worn.state.position, host.state.position)).ToString() + " m away, which has " + current.ToString() + " now; the squad no longer exists.", LogLevel.NORMAL);
+  }
+
+  // Whether a joiner is with his new squad: near its leader, or at the post
+  // it holds, where the engine spreads its soldiers over the order's radius.
+  bool Arrived(StavkaManagedGroup managed, IEntity soldier)
+  {
+    if (vector.DistanceXZ(soldier.GetOrigin(), managed.state.position) <= ARRIVAL_MARGIN) return true;
+    bool holds = managed.waypoint && (managed.state.status == "defending" || managed.state.status == "patrolling");
+    return holds && vector.DistanceXZ(soldier.GetOrigin(), managed.destination) <= managed.arrivalRadius + JOIN_STEP;
+  }
+
+  // Joiners who are there are soldiers of the squad like any other. One who is
+  // not in time, and no longer comes nearer, would keep the squad stretched
+  // and count for it where he is no help: he leaves it.
+  void Arrivals(StavkaManagedGroup managed, float now)
+  {
+    for (int i = managed.joiners.Count() - 1; i >= 0; i--)
+    {
+      StavkaJoiner joiner = managed.joiners[i];
+      IEntity soldier = joiner.soldier;
+      if (!soldier || !Alive(soldier) || managed.members.Find(soldier) < 0 || managed.recruited.Contains(soldier) || Arrived(managed, soldier))
+      {
+        managed.joiners.Remove(i);
+        continue;
+      }
+      if (now < joiner.lookAt) continue;
+      if (vector.DistanceXZ(soldier.GetOrigin(), joiner.position) >= JOIN_STEP)
+      {
+        joiner.lookAt = now + JOIN_AGAIN;
+        joiner.position = soldier.GetOrigin();
+        continue;
+      }
+      managed.joiners.Remove(i);
+      AIAgent agent = AgentOf(soldier);
+      if (agent)
+      {
+        if (managed.previousLods.Contains(agent)) agent.SetPermanentLOD(managed.previousLods.Get(agent));
+        managed.previousLods.Remove(agent);
+        managed.entity.RemoveAgent(agent);
+      }
+      managed.members.RemoveItem(soldier);
+      managed.state.current = Math.Max(0, managed.state.current - 1);
+      strays.Insert(soldier);
+      Print("[Stavka] Group " + managed.state.id + ": a soldier who joined it did not get there and stands " + Math.Round(vector.DistanceXZ(soldier.GetOrigin(), managed.state.position)).ToString() + " m away; he left the squad and is removed once no player is near.", LogLevel.NORMAL);
+    }
+  }
+
+  // A stray goes when nobody sees it; a player who recruits him first has him.
+  void Strays()
+  {
+    for (int i = strays.Count() - 1; i >= 0; i--)
+    {
+      IEntity soldier = strays[i];
+      if (soldier && Alive(soldier) && !PlayerGroupOf(soldier))
+      {
+        array<IEntity> alone = {soldier};
+        if (PlayerSees(alone)) continue;
+        SCR_EntityHelper.DeleteEntityAndChildren(soldier);
+      }
+      strays.Remove(i);
+    }
   }
 
   // Whether one of the commander's squads stands at the base: within the

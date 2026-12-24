@@ -434,7 +434,9 @@ attack, sweep or defend while the squad was still more than the order's radius
 plus 50 m from its destination, a defend only while its squad had not yet
 reached its post, and the one repeat of the order the addon makes by itself
 ended the same way. `cannot_despawn_now`: a living player is near the squad a
-`despawn_group` names. The Commander leaves that squad alone for five minutes
-and tries another. `script_error`: an error in the addon's own script ended a
+`despawn_group` names, and it can join no other. The Commander leaves that squad
+alone for five minutes and tries another. A squad that did join another is
+answered `completed`, like one that was removed: it is gone from the next
+snapshot, and the other's strength is that of both. `script_error`: an error in the addon's own script ended a
 squad command; the game's log has it. An error in `select_hq_task` is answered
 `hq_native_refused`.

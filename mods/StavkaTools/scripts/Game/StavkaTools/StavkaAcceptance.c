@@ -44,6 +44,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaFramesRun m_StavkaFramesRun;
   protected ref StavkaTrials m_StavkaTrials;
   protected ref StavkaCoreSmoke m_StavkaCoreSmoke;
+  protected ref StavkaJoinSmoke m_StavkaJoinSmoke;
   protected ref StavkaOffSmoke m_StavkaOffSmoke;
   protected ref StavkaCaptureTime m_StavkaCaptureTime;
   protected ref StavkaNoticeSmoke m_StavkaNoticeSmoke;
@@ -174,6 +175,9 @@ modded class SCR_BaseGameMode
       if (StavkaSmokeRequested() && StavkaTrials.Requested() > 0) m_StavkaTrials = new StavkaTrials();
       // `-stavkaSmokeCore 1`: the bridge's own rules (StavkaCoreSmoke.c).
       else if (StavkaSmokeRequested() && StavkaCoreSmoke.Requested()) m_StavkaCoreSmoke = new StavkaCoreSmoke();
+      // `-stavkaSmokeJoin 1`: a worn squad that joins another where a player
+      // would see it vanish (StavkaJoinSmoke.c).
+      else if (StavkaSmokeRequested() && StavkaJoinSmoke.Requested()) m_StavkaJoinSmoke = new StavkaJoinSmoke();
       // `-stavkaSmokeOff 1`: what the owner reads when the service refuses
       // the bridge or does not answer it (StavkaOffSmoke.c).
       else if (StavkaSmokeRequested() && StavkaOffSmoke.Requested()) m_StavkaOffSmoke = new StavkaOffSmoke(false);
@@ -211,6 +215,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqErrorsSmoke) m_StavkaHqErrorsSmoke.Update();
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
+    if (m_StavkaJoinSmoke) m_StavkaJoinSmoke.Update(timeSlice);
     if (m_StavkaOffSmoke) m_StavkaOffSmoke.Update(timeSlice);
     if (m_StavkaCaptureTime) m_StavkaCaptureTime.Update(timeSlice);
     if (m_StavkaNoticeSmoke) m_StavkaNoticeSmoke.Update(timeSlice);

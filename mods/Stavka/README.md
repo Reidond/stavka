@@ -219,10 +219,37 @@ With `adopt_existing_groups` the mission's own groups of the faction are
 adopted at the bridge's start. One that has no soldier yet is adopted when its
 first is there, and one that never gets any is not.
 
-A `despawn_group` fails with `cannot_despawn_now` while a living player of
-either side is within 300 m of one of the squad's soldiers
-(`StavkaGroups.PlayerSees`), so nobody sees a squad vanish. The squad stays as
-it is, with its order.
+Nobody sees a squad vanish. While a living player of either side is within
+300 m of one of its soldiers (`StavkaGroups.PlayerSees`), a `despawn_group`
+does not remove a squad. Its soldiers join another one (`StavkaGroups.Host`,
+`Join`): the nearest squad of the commander's own that
+
+- stands at its post or has no order, and does not move or attack;
+- has room for all of them, six soldiers together at most;
+- has its leader within 150 m of each of them, on ground they can walk
+  (`StavkaFootWay.c`: nowhere steeper than 40 degrees, no water deeper than
+  0.8 m, no way round of more than 200 m). The navmesh is loaded only around
+  soldiers, so this reads the terrain: a wall or a building is not seen, and a
+  bridge counts as the water under it.
+
+Neither squad may be forming up, have a soldier in a vehicle, a player in it or
+leading one of its soldiers, or a waypoint that is not the Commander's. A
+soldier who mans a machine gun leaves it. They keep their weapons, take up the
+other squad's order and walk there. When there is no such squad the order fails
+with `cannot_despawn_now`, and the squad stays as it is, with its order.
+
+A soldier who has not arrived after 180 s and has come to a stop (less than 15 m
+from where he set out, or in any further minute) leaves the squad, so that it is
+not stretched for good: it no longer counts him, no loss is reported, and he is
+removed once no player is within 300 m of him.
+
+The order is answered `completed`, as for a squad that was removed: it is gone
+for the Commander, and the next snapshot has the other squad with the strength
+of both. The wire does not say which of the two it was. The owner sees the order
+done in the war room, one squad fewer and another stronger; the server's log
+says `its 2 soldiers joined group g-c1-7`. The soldiers go on counting for the
+engine's AI limit, so where that limit is what allows no more squads
+(`AIRoom`, above) no new squad comes in the place of the one that joined.
 
 In either mode the bridge keeps the receipts of an epoch, so that an order
 given again gets its first answer and does not run twice. Past 8192 of them
