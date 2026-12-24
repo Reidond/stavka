@@ -56,8 +56,7 @@ export type Game =
 export const SERVER_COMMANDS = {
   build:
     "server -server Worlds/StavkaConflict_Arland.ent -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0 -maxFPS 60 -logStats 10000",
-  workshop:
-    "server -config /config/server.json -profile /profile -maxFPS 60 -logStats 10000 -autoreload 60 -autoshutdown 1",
+  workshop: "server -config /config/server.json -profile /profile -maxFPS 60 -logStats 10000",
 } as const;
 export type AddonSource = keyof typeof SERVER_COMMANDS;
 
@@ -222,8 +221,11 @@ export class FakePodman {
   readonly logReads: Array<number> = [];
   /** Podman's service drops every connection, as one that is starting or restarting does. */
   down = false;
-  /** Podman's service takes every request and answers none, and how many it has taken so. */
+  /** Podman's service takes every request and answers none. */
   silent = false;
+  /** It answers, but a start, stop or restart of the game server never ends. */
+  stuck = false;
+  /** How many requests it has taken so. */
   unanswered = 0;
   /** Operations Podman takes and does not answer until `release`. */
   readonly #held = new Set<string>();
@@ -656,6 +658,11 @@ export class FakePodman {
     if (this.refuses && name === SERVER && /^\/(start|stop|kill|restart)$/.test(verb)) {
       this.#record(verb.slice(1), request, path, name);
       return json(response, 500, { cause: REFUSAL, message: REFUSAL, response: 500 });
+    }
+    if (this.stuck && name === SERVER && /^\/(start|stop|kill|restart)$/.test(verb)) {
+      this.#record(verb.slice(1), request, path, name);
+      this.unanswered += 1;
+      return;
     }
     // Podman's own default is 10 s; `stop` names it `timeout` and `restart` `t`.
     const patience =

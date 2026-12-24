@@ -3,52 +3,65 @@
 // host is not ok, and every endpoint that needs Podman says that it cannot
 // reach it, until it is back. Its service refuses the connection, or takes the
 // request and says nothing: then it has the 20 s of `host/agent/README.md`, and
-// no less, which pass on a clock the model moves.
+// no less, which pass on a clock the model moves. Or it answers, and a start,
+// stop or restart of the game server never ends: a stop and a restart have the
+// time the server is given to stop as well.
 //
-// - doctor-tells: the report is ok while Podman answers, and names it as the
-//   failed finding while it does not.
+// - doctor-tells: the report is ok while Podman answers, a command that hangs or
+//   not, and names it as the failed finding while it does not.
 // - doctor-names-the-build: while Podman answers, the report says from which
 //   commit the agent was built.
 // - podman-unavailable: the server's endpoints answer 503 `PODMAN_UNAVAILABLE`
-//   while Podman is down or silent, and 200 again once it is up.
+//   while Podman is down or silent, those with a command that never ends too,
+//   and 200 again once it is up.
 import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { movableClock } from "../support/clock.ts";
 import { Agent, type Reply } from "./support/agent.ts";
-import { AGENT_COMMIT } from "./support/fake-podman.ts";
+import { AGENT_COMMIT, SERVER } from "./support/fake-podman.ts";
 
-type Podman = "up" | "down" | "silent";
+type Podman = "up" | "down" | "silent" | "stuck";
 type Act =
   | { readonly op: "podman"; readonly is: Podman }
   | { readonly op: "doctor" }
-  | { readonly op: "server"; readonly ask: "status" | "start" | "stop" };
+  | { readonly op: "server"; readonly ask: "status" | "start" | "stop" | "restart" };
 
 const clock = movableClock(true);
 
-/** What Podman has to answer a request (`host/agent/README.md`). */
-const LIMIT_SECONDS = 20;
+/** What Podman has to answer a request, and the server to stop (`host/agent/README.md`). */
+const ANSWER_SECONDS = 20;
+const STOP_SECONDS = 30;
+
+/** How long the agent waits for Podman before it answers this; 0 when Podman answers, or refuses. */
+const limitOf = ({ silent, stuck }: Agent["podman"], action: Act): number => {
+  if (silent) return ANSWER_SECONDS;
+  if (!stuck || action.op !== "server" || action.ask === "status") return 0;
+  return action.ask === "start" ? ANSWER_SECONDS : ANSWER_SECONDS + STOP_SECONDS;
+};
 
 /**
- * The agent's answer. Once a silent Podman was asked, time passes in the agent until it has
- * answered: 18 s, then 5 at a time, enough for the doctor, who asks Podman twice. How often Podman
- * was asked does not tell how far the agent is, as it also reads the server's state every 30 s
- * by itself. An answer is early when the time that was moved and the time that really passed
- * together are less than the limit, however slow the machine is.
+ * The agent's answer. Once Podman was asked and says nothing, time passes in the agent until it has
+ * answered: to 2 s before the limit, to the limit by the second, then 5 at a time, enough for the
+ * doctor, who asks Podman twice. How often Podman was asked does not tell how far the agent is, as
+ * it also reads the server's state every 30 s by itself. An answer is early when the time that was
+ * moved and the time that really passed together are less than the limit, however slow the machine
+ * is.
  */
-const answered = async (trial: Agent, asked: Promise<Reply>): Promise<Reply> => {
+const answered = async (trial: Agent, asked: Promise<Reply>, limit: number): Promise<Reply> => {
   const began = Date.now();
   const before = trial.podman.unanswered;
   let passed = 0;
   let reply: Reply | null = null;
   const answer = asked.then((said) => {
-    const early = trial.podman.silent && passed + (Date.now() - began) / 1000 < LIMIT_SECONDS;
+    const early = passed + (Date.now() - began) / 1000 < limit;
     return (reply = early ? { status: 0, body: { code: "GAVE_UP_EARLY" } } : said);
   });
+  if (limit === 0) return answer;
   while (trial.podman.unanswered === before && reply === null && Date.now() < began + 5_000) {
     await new Promise((done) => setTimeout(done, 5));
   }
-  while (trial.podman.silent && reply === null && passed < 63) {
-    const seconds = passed === 0 ? 18 : 5;
+  while (reply === null && passed < limit + 45) {
+    const seconds = passed === 0 ? limit - 2 : passed < limit ? 1 : 5;
     clock.forward(seconds);
     passed += seconds;
     // Refused without Podman. It wakes the agent, whose timers go off, and by the last one an
@@ -57,26 +70,27 @@ const answered = async (trial: Agent, asked: Promise<Reply>): Promise<Reply> => 
       await trial.request("GET", "/v1/server", { bearer: "none" });
     }
   }
-  return trial.podman.silent && reply === null ? { status: 0, body: {} } : answer;
+  return reply === null ? { status: 0, body: {} } : answer;
 };
 
-const agent = host<Agent, Act, Reply, null>({
+const agent = host<Agent, Act, Reply, { readonly running: boolean }>({
   open: (ctx) => Agent.start(ctx.seed, { env: clock.env }),
   async act(trial, action) {
     if (action.op === "podman") {
       trial.podman.down = action.is === "down";
       trial.podman.silent = action.is === "silent";
+      trial.podman.stuck = action.is === "stuck";
       return { status: 0, body: null };
     }
-    if (action.op === "doctor") return answered(trial, trial.request("GET", "/v1/doctor"));
-    return answered(
-      trial,
-      action.ask === "status"
-        ? trial.request("GET", "/v1/server")
-        : trial.request("POST", `/v1/server/${action.ask}`),
-    );
+    const asked =
+      action.op === "doctor"
+        ? trial.request("GET", "/v1/doctor")
+        : action.ask === "status"
+          ? trial.request("GET", "/v1/server")
+          : trial.request("POST", `/v1/server/${action.ask}`);
+    return answered(trial, asked, limitOf(trial.podman, action));
   },
-  observe: () => null,
+  observe: (trial) => ({ running: trial.podman.container(SERVER)?.state === "running" }),
   close: (trial) => trial.close(),
 });
 
@@ -85,15 +99,21 @@ export default test<Act, { podman: Podman }, { agent: typeof agent }>({
   maxSteps: 10,
   hosts: { agent },
   state: () => ({ podman: "up" }),
-  choices: (w): Choice<Act>[] => [
-    ...(["up", "down", "silent"] as const)
-      .filter((is) => is !== w.state.podman)
-      .map((is) => choice<Act>({ op: "podman", is })),
-    choice<Act>({ op: "doctor" }, 2),
-    choice<Act>({ op: "server", ask: "status" }),
-    choice<Act>({ op: "server", ask: "start" }),
-    choice<Act>({ op: "server", ask: "stop" }),
-  ],
+  choices(w): Choice<Act>[] {
+    const stuck = w.state.podman === "stuck";
+    // A server that runs is not started again: Podman is not asked.
+    const commands = (["start", "stop", "restart"] as const).filter(
+      (ask) => ask !== "start" || !stuck || !w.snapshots.agent.running,
+    );
+    return [
+      ...(["up", "down", "silent", "stuck"] as const)
+        .filter((is) => is !== w.state.podman)
+        .map((is) => choice<Act>({ op: "podman", is })),
+      choice<Act>({ op: "doctor" }, 2),
+      choice<Act>({ op: "server", ask: "status" }),
+      ...commands.map((ask) => choice<Act>({ op: "server", ask }, stuck ? 3 : 1)),
+    ];
+  },
   act(w, action) {
     if (action.op === "podman") w.state.podman = action.is;
     w.hosts.agent.send(action);
@@ -101,7 +121,8 @@ export default test<Act, { podman: Podman }, { agent: typeof agent }>({
   reply(w, sent, raw) {
     const action = sent.action as Act;
     const { status, body } = raw as Reply;
-    const up = w.state.podman === "up";
+    const { podman } = w.state;
+    const up = podman === "up" || podman === "stuck";
     if (action.op === "doctor") {
       const report = body as {
         ok?: unknown;
@@ -119,8 +140,9 @@ export default test<Act, { podman: Podman }, { agent: typeof agent }>({
       }
     } else if (action.op === "server") {
       const { code = null } = body as { code?: string };
+      const done = up && !(podman === "stuck" && action.ask !== "status");
       expect({ status, code }, "podman-unavailable").toEqual(
-        up ? { status: 200, code: null } : { status: 503, code: "PODMAN_UNAVAILABLE" },
+        done ? { status: 200, code: null } : { status: 503, code: "PODMAN_UNAVAILABLE" },
       );
     }
   },
