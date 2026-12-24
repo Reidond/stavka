@@ -11,6 +11,9 @@
 //   `spend_cap` (`packages/commander-api/README.md`) after a call the cap
 //   refused, and is gone once a later call failed for another reason: the page
 //   and the CLI tell the owner by it that a rewrite is refused the same way.
+// - when-the-cap-lifts-is-told: its `reset_at_ms` is the next UTC midnight
+//   (`services/inference/README.md`, "Spend cap"). The page stops saying that a
+//   rewrite is refused by it.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -144,6 +147,12 @@ export default test<Act, State, { stavka: typeof stack }>({
       rest.model_limit?.reason === (last === "cap" ? "spend_cap" : undefined),
       "the-cap-is-named-when-it-refused-the-last-call",
       `the last call ${{ cap: "was refused at the cap", down: "failed at the provider", prose: "was answered with no debrief" }[last]}: ${shown}`,
+    );
+    const { limitLifts } = w.snapshots.stavka;
+    assert(
+      limitLifts === (last === "cap" ? "next midnight" : null),
+      "when-the-cap-lifts-is-told",
+      `the limit is to lift at ${limitLifts ?? "no time it names"}: ${shown}`,
     );
   },
 });

@@ -98,6 +98,8 @@ export interface Snap {
   readonly resendDue: boolean;
   /** How long the session means to stay `degraded` from when it went there; `null` when it is not. */
   readonly degradedForMs: number | null;
+  /** When the limit that refused the debrief's call is to lift, by its own account; `null` when it names no time. */
+  readonly limitLifts: "next midnight" | "another time" | null;
   /** The model calls the trial's script took (`provider` of a `wait`); no service of the test sees them. */
   readonly scripted: ReadonlyArray<TakenCall>;
   /** Every match so far by its epoch, as the owner opens it, in a host made with `matches`. */
@@ -121,6 +123,17 @@ const degradedFor = (detail: unknown): number | null => {
     detail as { summary?: { degraded?: { since_ms: number; until_ms: number } | null } } | null
   )?.summary?.degraded;
   return pause == null ? null : pause.until_ms - pause.since_ms;
+};
+
+/** The next UTC midnight counts from when the debrief was written, which for a refused one is when it was refused. */
+const limitLifts = (debrief: unknown): Snap["limitLifts"] => {
+  const { model_limit: limit, written_at_ms: written } = debrief as {
+    readonly model_limit?: { readonly reset_at_ms: number | null };
+    readonly written_at_ms: number | null;
+  };
+  if (limit === undefined || limit.reset_at_ms === null) return null;
+  const midnight = (Math.floor((written ?? 0) / 86_400_000) + 1) * 86_400_000;
+  return limit.reset_at_ms === midnight ? "next midnight" : "another time";
 };
 
 /** `commandResendMs` of the Commander: a command with no receipt is sent again after this long. */
@@ -243,6 +256,7 @@ const observeSide = async (trial: Trial, faction: string) => {
     status: detail.status,
     degradedForMs: detail.status === 200 ? degradedFor(detail.body) : null,
     detail: detail.status === 200 ? withoutClock(detail.body) : null,
+    limitLifts: debrief.status === 200 ? limitLifts(debrief.body) : null,
     debrief: debrief.status === 200 ? withoutClock(debrief.body) : null,
   };
 };

@@ -34,6 +34,8 @@ interface State {
   /** The same as it was after each tick, by the mission time the tick carried. */
   reported: Record<number, ReadonlyArray<string>>;
   seen: string[];
+  /** The instructions of the trial's first call. */
+  text: string | null;
   round: { step: number; answers: boolean };
 }
 
@@ -67,6 +69,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     sent: [],
     reported: {},
     seen: [],
+    text: null,
     round: { step: -1, answers: false },
   }),
   choices: (w): Choice<Act>[] => [
@@ -94,6 +97,15 @@ export default test<Act, State, { stavka: typeof stack }>({
         JSON.stringify(call.body).split("ended_tasks").length - 1 === (told.length > 0 ? 2 : 1),
         "the-situation-names-them-only-then",
         `with ${told.length} ends to show, the request names ended_tasks: ${JSON.stringify(call.body).slice(0, 4000)}`,
+      );
+      // Text that comes and goes with a fact is paid for as new input each time.
+      const { system } = (call.body as { inputs: { system: unknown } }).inputs;
+      const text = JSON.stringify(system);
+      state.text ??= text;
+      assert(
+        text === state.text,
+        "the-instructions-are-one-text",
+        `with ${told.length} ends to show, the instructions are not the first call's: ${text.slice(-1500)}`,
       );
     }
     const answers = action.op === "answer";

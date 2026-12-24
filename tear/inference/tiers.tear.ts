@@ -8,6 +8,8 @@
 //   changed are probed; one failed probe (409) or a model without a price or
 //   a moving alias (400) saves nothing, and the refusal of an alias says that it
 //   is one, not that a price is missing. What is read back is what was saved.
+// - A save that names an older mapping than the saved one (`expected_updated_at_ms`)
+//   is refused as such (409) and costs nothing: none of its models is probed.
 // - Callers name a tier: a call goes to the model the tier maps to, called
 //   as `typesafe/jev` for `typesafe/jev-1.13.0` and as written otherwise; an
 //   unmapped tier is `failed` without a call; a cap of 0 closes the tier.
@@ -66,6 +68,8 @@ type Act =
       readonly heavy: number;
       readonly cap: number;
       readonly probes: Probes;
+      /** Made from a mapping that has been saved over since. */
+      readonly stale: boolean;
     }
   | { readonly op: "classify" }
   | { readonly op: "decide"; readonly tier: "stavka/commander" | "stavka/heavy" };
@@ -73,6 +77,8 @@ type Act =
 interface State {
   sent: number;
   step: number;
+  /** How many actions the step has. */
+  together: number;
   /** The mapping the step started from. */
   start: Mapping;
   /** What the saves of this step asked for, how their probes were answered, and the ones saved. */
@@ -80,6 +86,9 @@ interface State {
   probes: Probes[];
   accepted: Mapping[];
 }
+
+/** When a mapping was saved that is not the saved one any more: no mapping of the stack is that old. */
+const LONG_AGO_MS = 1;
 
 const EMPTY: Mapping = {
   "stavka/sergeant": null,
@@ -128,7 +137,15 @@ export default test<Act, State, { inference: typeof inference }>({
   // The owner saves while the Commander calls.
   concurrency: 2,
   hosts: { inference },
-  state: () => ({ sent: 0, step: -1, start: EMPTY, saves: [], probes: [], accepted: [] }),
+  state: () => ({
+    sent: 0,
+    step: -1,
+    together: 0,
+    start: EMPTY,
+    saves: [],
+    probes: [],
+    accepted: [],
+  }),
   choices(): Choice<Act>[] {
     return [
       generated(
@@ -144,6 +161,7 @@ export default test<Act, State, { inference: typeof inference }>({
             [1, g.constant("rejected")],
             [2, g.constant("last-rejected")],
           ),
+          stale: g.frequency<boolean>([3, g.constant(false)], [1, g.constant(true)]),
         }),
         2,
       ),
@@ -165,7 +183,9 @@ export default test<Act, State, { inference: typeof inference }>({
       state.saves = [];
       state.probes = [];
       state.accepted = [];
+      state.together = 0;
     }
+    state.together += 1;
     if (action.op === "save") {
       const pick = (tier: Tier, index: number): Setting => {
         const model = CANDIDATES[tier][index] ?? null;
@@ -176,7 +196,7 @@ export default test<Act, State, { inference: typeof inference }>({
         "stavka/commander": pick("stavka/commander", action.commander),
         "stavka/heavy": pick("stavka/heavy", action.heavy),
       };
-      state.saves.push(wanted);
+      if (!action.stale) state.saves.push(wanted);
       const probed = TIER_NAMES.flatMap((tier) => {
         const model = wanted[tier]?.model;
         return model === undefined || model === state.start[tier]?.model ? [] : [model];
@@ -185,7 +205,7 @@ export default test<Act, State, { inference: typeof inference }>({
         as: "operator",
         method: "PUT",
         path: "/models/tiers",
-        body: wanted,
+        body: action.stale ? { ...wanted, expected_updated_at_ms: LONG_AGO_MS } : wanted,
         // Probes carry no marker: these entries answer calls without the trial's.
         upstream: probed.map((model) => ({
           lacks: "{trial}",
@@ -199,7 +219,7 @@ export default test<Act, State, { inference: typeof inference }>({
           ),
         })),
       } satisfies Call);
-      state.probes.push(action.probes);
+      if (!action.stale) state.probes.push(action.probes);
       return;
     }
     state.sent += 1;
@@ -239,7 +259,19 @@ export default test<Act, State, { inference: typeof inference }>({
     const reply = raw as Reply;
     const state = w.state;
     if (call.as === "operator") {
-      const wanted = call.body as Mapping;
+      const wanted = call.body as Mapping & { readonly expected_updated_at_ms?: number };
+      if (wanted.expected_updated_at_ms !== undefined) {
+        const { error } = reply.body as { readonly error?: { readonly code?: string } };
+        expect([reply.status, error?.code], "a-save-from-an-old-mapping-is-refused").toEqual([
+          409,
+          "MAPPING_CHANGED",
+        ]);
+        // The calls of an action beside it cannot be told from its probes.
+        if (state.together === 1) {
+          expect(reply.upstream, "a-save-from-an-old-mapping-is-refused").toEqual([]);
+        }
+        return;
+      }
       if (reply.status === 200) {
         state.accepted.push(wanted);
         const echoed = (reply.body as { tiers: Record<Tier, SavedTier | null> }).tiers;

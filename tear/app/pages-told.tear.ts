@@ -101,6 +101,18 @@ const sessions = (
   press,
   ...rest,
 });
+/** The Sessions page with no session on it, and the game server in this state. */
+const withoutSession = (state: string, rest: Omit<Case, keyof Visit>): Case => ({
+  path: "/",
+  told: [
+    but(`GET ${O}/sessions`, { sessions: [] }),
+    but(`GET ${O}/host/status`, {
+      server: { state, uptime_seconds: null, player_count: null, bridge_connected: null },
+    }),
+  ],
+  press: [],
+  ...rest,
+});
 /** The stand-in's first session is one whose server is gone. */
 const LIVE = { connected: true };
 
@@ -273,6 +285,32 @@ const CASES: Readonly<Record<string, Case>> = {
     { decisions: [{ status: "failed", intent: "", inference_status: "timeout", orders: [] }] },
     [],
     { says: ["No decision: the model call ended as timeout."] },
+  ),
+  // The general is asked again in minutes, and until then the rules give the orders.
+  "the decisions while the rules stand in for the general": room(
+    {
+      summary: DEGRADED,
+      decisions: [{}, { id: "d3-8", actor: "rule", intent: "Hold what is ours" }],
+    },
+    [],
+    { says: ["Hold the ridge and probe north", "Hold what is ours"] },
+  ),
+  "a sergeant's check that failed among others": room(
+    {
+      decisions: [0, 1, 2, 3, 4, 5, 6].map((at) => ({
+        id: `d3-${20 - at}`,
+        actor: "sergeant",
+        group_id: "g1",
+        intent: `Check ${at}`,
+        orders: [],
+        ...(at === 3 ? { status: "failed", intent: "", inference_status: "timeout" } : {}),
+      })),
+    },
+    ["Everything"],
+    {
+      says: ["3 sergeant checks", "No decision: the model call ended as timeout."],
+      never: ["7 sergeant checks"],
+    },
   ),
   "a list of decisions that is cut": room(
     { older: { decisions: { general: "d3-4", rule: null, sergeant: null }, receipts: null } },
@@ -482,6 +520,13 @@ const CASES: Readonly<Record<string, Case>> = {
   "a native seat in the list": sessions([{ ...LIVE, hq_mode: true }], [], {
     says: ["None: native HQ"],
   }),
+  "no live session and a server that failed": withoutSession("failed", {
+    says: ["The game server failed"],
+  }),
+  "no live session and a server the owner stopped": withoutSession("stopped", {
+    says: ["No live sessions"],
+    never: ["server failed"],
+  }),
   "a session of the history": sessions([{ session_id: "gone" }], ["Details"], {
     says: ["Last modeLLM"],
     never: ["In control"],
@@ -603,7 +648,9 @@ const CASES: Readonly<Record<string, Case>> = {
   "restart with players on it": host({ player_count: 3 }, ["Restart"], {
     says: ["3 connected players are dropped", "the running mission ends"],
   }),
-  "stop asks first": host({}, ["Stop"], { says: ["Stop the game server?"] }),
+  "stop with players on it": host({ player_count: 3 }, ["Stop"], {
+    says: ["Stop the game server?", "3 connected players are dropped", "stays stopped"],
+  }),
   "install and wait": host({}, ["Install"], { says: ["waits up to 90 s"] }, [BUILDS]),
   "install on a Workshop server": host(
     { addon_source: "workshop" },

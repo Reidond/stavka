@@ -7,10 +7,14 @@
 // minutes is not asked about again" (`PRODUCT.md` section 5.3, "The HQ seat's
 // decisions"). The model here always answers that it chooses nothing, the
 // grant is the evening's (1500 requests for 12 hours), and each change comes
-// 12 s after the last one, on the stack's clock.
+// 24 s after the last one, on the stack's clock.
+//
+// A task can also be live beside the options. "A task that ends" is "asked
+// about all the same": it makes every list new, also the one from before the
+// task, which its end mostly brings back.
 //
 // - a-list-it-answered-is-not-asked-again: the grant has paid no more requests
-//   than the game has shown different lists.
+//   than the game has shown different lists, counted anew when a task ends.
 // - a-list-not-shown-before-is-asked: once every question is answered, it has
 //   paid one for each.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
@@ -25,8 +29,11 @@ import { seatCalls, seatConnect, seatTick, SEIZE_AIRPORT, SEIZE_FARM } from "./s
 type Act =
   | { readonly op: "connect" }
   | { readonly op: "grant" }
-  /** The game lists these options now; after the first tick, `CHANGE_SECONDS` after the last change. */
-  | { readonly op: "list"; readonly list: number }
+  /**
+   * The game lists these options now, with a task live beside them or without;
+   * after the first tick, `CHANGE_SECONDS` after the last change.
+   */
+  | { readonly op: "list"; readonly list: number; readonly task: boolean }
   | { readonly op: "answer"; readonly call: string };
 
 interface State {
@@ -35,19 +42,41 @@ interface State {
   newest: number | null;
   revision: number;
   list: number;
+  task: boolean;
   granted: boolean;
-  /** The lists the game has shown under the grant. */
-  shown: number[];
+  /** What the game has shown under the grant since a task last ended. */
+  shown: string[];
+  /** How many requests that and what was shown before are worth. */
+  worth: number;
 }
+
+/** The game shows this under the grant. */
+const show = (state: State): void => {
+  const shown = `${state.list}${state.task ? " and a task" : ""}`;
+  if (state.shown.includes(shown)) return;
+  state.shown.push(shown);
+  state.worth += 1;
+};
 
 const LISTS = [[SEIZE_AIRPORT, SEIZE_FARM], [SEIZE_AIRPORT], [SEIZE_FARM]];
 
-/** Above the 10 s between two early calls; a trial stays far inside the five minutes. */
-const CHANGE_SECONDS = 12;
+const LIVE = {
+  task_id: "task-1",
+  kind: "seize",
+  target_id: SEIZE_FARM.target_id,
+  state: "assigned",
+} as const;
+
+/**
+ * Above the 10 s between two early calls, and a list that is back after one
+ * other is back after more than the 45 s between two looks. A trial stays
+ * inside the five minutes.
+ */
+const CHANGE_SECONDS = 24;
 const [BUDGET, GRANT_MS] = [1_500, 720 * 60_000];
 
 // The seat's own timing, but for the wait for options to stand still: a
-// change here is followed by nothing for 12 s.
+// change here is followed by nothing for 24 s.
 const stack = stavkaHost({ HQ_QUIET_SECONDS: "0" }, undefined, true);
 
 /** The questions about the seat that this trial has not answered yet. */
@@ -64,13 +93,15 @@ export default test<Act, State, { stavka: typeof stack }>({
     newest: null,
     revision: 0,
     list: 0,
+    task: false,
     granted: false,
     shown: [],
+    worth: 0,
   }),
   choices(w): Choice<Act>[] {
     const { state } = w;
     if (state.newest === null) return [choice<Act>({ op: "connect" })];
-    if (state.revision === 0) return [choice<Act>({ op: "list", list: 0 })];
+    if (state.revision === 0) return [choice<Act>({ op: "list", list: 0, task: false })];
     if (!state.granted) return [choice<Act>({ op: "grant" })];
     // The clock does not move under an open call.
     const asked = open(w.calls, state.newest);
@@ -80,7 +111,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     return LISTS.flatMap((_, list) =>
       list === state.list
         ? []
-        : [choice<Act>({ op: "list", list }, state.shown.includes(list) ? 3 : 1)],
+        : [
+            choice<Act>({ op: "list", list, task: false }, 3),
+            choice<Act>({ op: "list", list, task: true }),
+          ],
     );
   },
   act(w, action) {
@@ -91,7 +125,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       send(seatConnect(state.game.epoch));
     } else if (action.op === "grant") {
       state.granted = true;
-      state.shown = [state.list];
+      show(state);
       send(grant(state.game.epoch, BUDGET, GRANT_MS));
     } else if (action.op === "answer") {
       w.services["llm"]?.reply(action.call, seatDecision("Nothing to choose yet.", null));
@@ -99,12 +133,15 @@ export default test<Act, State, { stavka: typeof stack }>({
       if (state.revision > 0) send({ as: "clock", seconds: CHANGE_SECONDS });
       state.revision += 1;
       state.list = action.list;
-      if (state.granted && !state.shown.includes(action.list)) state.shown.push(action.list);
+      if (state.task && !action.task) state.shown = [];
+      state.task = action.task;
+      if (state.granted) show(state);
       send(
         seatTick(state.game, {
           revision: state.revision,
           seat: "vacant",
           options: LISTS[action.list] ?? [],
+          tasks: action.task ? [LIVE] : [],
         }),
       );
     }
@@ -123,16 +160,16 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     const paid = grantShown(w.snapshots.stavka.detail)?.requests_used;
     if (!state.granted || paid === undefined) return;
-    const lists = state.shown.length;
+    const { worth } = state;
     assert(
-      paid <= lists,
+      paid <= worth,
       "a-list-it-answered-is-not-asked-again",
-      `the game has shown ${lists} different list(s) of options in ${state.revision} revisions, and the grant has paid ${paid} requests`,
+      `the game has shown ${worth} thing(s) to answer in ${state.revision} revisions, and the grant has paid ${paid} requests`,
     );
     assert(
-      open(w.calls, state.newest).length > 0 || paid >= lists,
+      open(w.calls, state.newest).length > 0 || paid >= worth,
       "a-list-not-shown-before-is-asked",
-      `the game has shown ${lists} different list(s) of options, and the model was asked ${paid} time(s) and is not asked now`,
+      `the game has shown ${worth} thing(s) to answer, now list ${state.shown.at(-1)}, and the model was asked ${paid} time(s) and is not asked now`,
     );
   },
 });
