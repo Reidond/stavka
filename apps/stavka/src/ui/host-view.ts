@@ -94,9 +94,11 @@ const GOES_BACK =
 
 /** What an install does, for the question that is asked before one. */
 export const installEffects = (server: ServerStatus | null, waitSeconds: number): string =>
-  `The build replaces the installed addon (${
-    server?.addon_build ?? "unknown"
-  }) and the server restarts: anyone connected is dropped and the running mission ends. ${
+  `The build replaces the installed addon (${server?.addon_build ?? "unknown"}) and the server ${
+    server?.state === "stopped" || server?.state === "failed"
+      ? `is started: it is ${server.state} now, and players can join it then.`
+      : "restarts: anyone connected is dropped and the running mission ends."
+  } ${
     waitSeconds === 0
       ? "The host does not wait for the Stavka bridge, so it keeps the build even if that does not work."
       : `The host then waits up to ${waitSeconds} s for the Stavka bridge to connect. ${GOES_BACK}`

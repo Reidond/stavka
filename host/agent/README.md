@@ -267,6 +267,7 @@ longer for the container, and then records `timeout` and removes it. The
 `STAVKA_CHECK_TIMEOUT_SECONDS` is unset by default; set, it replaces the wait
 of every scenario, with the command's limit 30 s inside it.
 
+An install also starts a server that was stopped, by the owner too.
 `install` copies the build, restarts the container and looks at the server
 every 2 s, waiting for the bridge only while the server is up and the bridge has not stopped. A server that
 refuses to start without its profile, that crashes or ends, or whose bridge
