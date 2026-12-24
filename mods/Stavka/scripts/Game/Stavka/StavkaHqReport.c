@@ -44,8 +44,13 @@ class StavkaHqReport
       if (squad.phase == "idle") waiting++;
       if (!squad.target || (squad.phase != "moving" && squad.phase != "holding")) continue;
       string place = "to ";
-      if (squad.phase == "holding") place = "holding ";
-      if (squad.phase == "holding" && !squad.taskId.IsEmpty()) place = "taking ";
+      if (squad.phase == "holding")
+      {
+        // With a task it is there already. One whose side took the base first is
+        // told to hold it while still on the road.
+        if (!squad.taskId.IsEmpty()) place = "taking ";
+        else if (executor.Nearest(squad, squad.target.GetOwner().GetOrigin()) <= StavkaHqSquads.SeizeRadius(squad.target)) place = "holding ";
+      }
       place += Place(squad.target, executor.faction);
       int known = places.Find(place);
       if (known < 0)
