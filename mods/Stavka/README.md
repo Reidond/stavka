@@ -920,8 +920,9 @@ change, the task's completion and the victory.
   that are left to take it back. It goes on when the base is lost. It leaves a
   base the faction still has, and nobody is taking, only for a task that no
   squad has been on for 60 s while none waits. It stays while it fights, and while
-  no squads are recruited for that task because four were already, and it never
-  leaves a control point for a base that is none.
+  no squads are recruited for that task because four were already; after that rest
+  the 60 s start afresh, so that recruiting comes first. It never leaves a control
+  point for a base that is none.
 
 **Rules it keeps.**
 
@@ -1151,7 +1152,8 @@ stopped one, with its counters.
   squad nearest `near` that does not fight, or recruits one for that task through
   the same gates, price and debit. It recruits as well when that squad is more than
   600 m away and farther than the HQ, and the HQ can pay a new one beside what the
-  build takes. There is one lease per Establish task.
+  build takes: a nearer one is not worth 300 supplies. There is one lease per
+  Establish task.
 - `LeasedGroup(squadId)` is the group for the lessee to order, and
   `Lessee(squadId)` is who holds it. Stavka gives a leased squad no order,
   counts it for no Seize task, and still watches it for player precedence.
