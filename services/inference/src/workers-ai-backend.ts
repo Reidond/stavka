@@ -120,7 +120,6 @@ export const backendErrorFromThrown = (thrown: unknown): BackendError => {
   if (thrown instanceof DetachedStartTimeout) {
     return new BackendFailed({
       failure: "not_started",
-      sent: false,
       message: `${thrown.message}. Try again; if it repeats, the service's timer is failing.`,
     });
   }
@@ -586,7 +585,6 @@ export const WorkersAiBackendLive = Layer.effect(
       if (target === undefined) {
         if (ANTHROPIC_ID.test(call.model)) return yield* classifyAnthropic(call, started);
         return yield* new BackendFailed({
-          sent: false,
           message:
             `${call.model} is not a classify model ` +
             "(expected typesafe/jev-<version> or anthropic/claude-<model>)",
@@ -628,7 +626,6 @@ export const WorkersAiBackendLive = Layer.effect(
     const decide = Effect.fn("WorkersAi.decide")(function* (call: DecideCall, started: () => void) {
       if (!ANTHROPIC_ID.test(call.model)) {
         return yield* new BackendFailed({
-          sent: false,
           message: `${call.model} is not a decide model (expected anthropic/claude-<model>)`,
         });
       }
