@@ -12,7 +12,7 @@
 //   after a forget.
 // - a-new-game-has-its-own-map: a game that connected after a forget and sent
 //   no map is held to none; both squads go.
-import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, type Snap, stavkaHost } from "../support/host.ts";
 import { type Detail, group } from "../support/wire.ts";
@@ -43,7 +43,6 @@ interface State {
   forgets: number;
 }
 
-const ISSUE = "https://github.com/Reidond/stavka/issues/394";
 const SILENCE_SECONDS = 61;
 const FORGETS = 2;
 
@@ -133,9 +132,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       .filter((order) => order.outcome === "rejected")
       .map((order) => [order.group_id, order.reason]);
     if (anew) return expect(refused, "a-new-game-has-its-own-map").toEqual([]);
-    if (forgets > 0 && refused.length === 0) {
-      knownBug("a-forget-drops-the-map-of-a-game-that-goes-on", { issue: ISSUE });
-    }
     expect(
       refused,
       forgets === 0 ? "no-order-into-the-water" : "no-order-into-the-water-after-a-forget",

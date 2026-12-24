@@ -370,6 +370,12 @@ export const Forgotten = Schema.Struct({
     hq_squads: Schema.Boolean,
     hq_construction: Schema.Boolean,
   }),
+  /**
+   * The map that game uploaded. Its process sends it once, so the session its
+   * next tick begins gets it back. Absent when the game sent none, and on a
+   * forget stored before the key.
+   */
+  map: Schema.optionalKey(MapBriefing),
 });
 export type Forgotten = typeof Forgotten.Type;
 
