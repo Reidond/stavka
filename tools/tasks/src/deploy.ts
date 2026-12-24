@@ -344,6 +344,20 @@ export const DEPLOYED_SOURCES: ReadonlyArray<string> = [
 /** How many changed paths a refusal names before it says how many more there are. */
 const NAMED_PATHS = 5;
 
+/** Why sources with uncommitted or untracked files are not deployed; `changes` is git's list of them. */
+export const uncommitted = (sources: string, changes: string): string => {
+  const paths = changes.split("\n").map((line) => line.trim());
+  const more = paths.length - NAMED_PATHS;
+  return `${sources} have ${paths.length} uncommitted or untracked path(s): ${paths
+    .slice(0, NAMED_PATHS)
+    .join(
+      ", ",
+    )}${more > 0 ? ` and ${more} more` : ""}. Commit them, or set DEPLOY_ALLOW_DIRTY=true to deploy a build stamped dirty`;
+};
+
+/** The operator's decision to deploy such sources: production, and the addon (`mod.ts`). */
+export const allowDirty = Config.Boolean("DEPLOY_ALLOW_DIRTY").pipe(Config.withDefault(false));
+
 /**
  * Production is deployed from a commit. A tree whose deployed sources have
  * uncommitted or untracked files is refused, because its stamp would name a
@@ -369,15 +383,7 @@ export const stampProblems = (found: {
   if (found.changes === undefined) {
     problems.push("cannot read the state of the tree: `git status --porcelain` failed");
   } else if (found.changes !== "" && !found.allowDirty) {
-    const paths = found.changes.split("\n").map((line) => line.trim());
-    const more = paths.length - NAMED_PATHS;
-    problems.push(
-      `the deployed sources have ${paths.length} uncommitted or untracked path(s): ${paths
-        .slice(0, NAMED_PATHS)
-        .join(
-          ", ",
-        )}${more > 0 ? ` and ${more} more` : ""}. Commit them, or set DEPLOY_ALLOW_DIRTY=true to deploy a build stamped dirty`,
-    );
+    problems.push(uncommitted("the deployed sources", found.changes));
   }
   if (!found.onMain && !found.allowUnmerged) {
     problems.push(
@@ -391,7 +397,7 @@ const settings = Config.all({
   // Redacted: the value is only ever tested for presence here.
   token: Config.option(Config.Redacted("CLOUDFLARE_API_TOKEN")),
   account: Config.option(Config.String("CLOUDFLARE_ACCOUNT_ID")),
-  allowDirty: Config.Boolean("DEPLOY_ALLOW_DIRTY").pipe(Config.withDefault(false)),
+  allowDirty,
   allowUnmerged: Config.Boolean("DEPLOY_ALLOW_UNMERGED").pipe(Config.withDefault(false)),
 });
 

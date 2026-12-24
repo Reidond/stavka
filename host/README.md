@@ -921,14 +921,19 @@ What the base smoke covers of these is in `mods/StavkaTools/README.md`.
 
 ## Builds
 
-`pnpm mod:deploy [-- --wait <0-300>] [--label <text>]` copies `mods/Stavka`,
-and nothing of `mods/StavkaTools`, to the host, where it becomes
+`pnpm mod:deploy [-- --wait <0-300>] [--label <text>] [--yes]` copies
+`mods/Stavka`, without a `*.rdb` that Workbench left beside the sources, and
+nothing of `mods/StavkaTools`, to the host, where it becomes
 `~/stavka/agent/builds/<build>/` once all of it is there, records the commit, whether the addon
 sources were dirty, the label and the upload time in
 `~/stavka/agent/builds/.meta/<build>.json`, and asks the agent to install the
 build. It prints one JSON document: the agent's install result with `build`,
 `commit`, `dirty` and `label`, or, when the agent did not install it, those
-four with `"status":"not_installed"` and a non-zero exit. When the server
+four with `"status":"not_installed"` and a non-zero exit. When the install
+command fails, because the link to the host broke or the agent stopped looking,
+the task asks the agent's `install-state` and `status` what became of the build
+and prints that. Where they do not say, the status is `not_known`, the exit
+non-zero, and the message names the commands to look with. When the server
 restarted on the build and its bridge then stopped (`server.bridge.state` is
 `stopped`), the agent ends the wait at once, and the task prints the same
 document and exits non-zero with the reason: the HTTP status the bridge
@@ -951,6 +956,16 @@ that puts that build back (`pnpm stavka host install <build> --wait-seconds
 warns before the upload when the bridge is not connected at that moment. It
 also warns, without refusing, when the commit is not on `origin/main` as far
 as the checkout has fetched.
+
+It refuses a `mods/Stavka` with uncommitted or untracked files, before anything
+is uploaded, and names them: the build's record would name a commit that is not
+what runs. `DEPLOY_ALLOW_DIRTY=true pnpm mod:deploy` installs it all the same;
+the build's id then ends in `-dirty` and its record says `"dirty": true`.
+
+An install restarts the server, and starts one that was stopped. When somebody
+is playing, the task refuses before the upload and says how many would be
+dropped; `--yes` deploys all the same. A number the agent does not know is
+said, and the task goes on.
 
 The agent lists builds (`host-agent builds`, the Host page) and, at every
 install, keeps the installed build and the newest `STAVKA_KEEP_BUILDS`

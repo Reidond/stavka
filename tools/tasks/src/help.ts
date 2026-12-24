@@ -86,12 +86,13 @@ export const TASKS = {
   "mod-deploy": {
     command: "pnpm mod:deploy",
     purpose:
-      "Copy mods/Stavka as it is in this checkout to the game host as a build, install it there and wait for its bridge. Prints one JSON document with the build's id. Exits 0 only when the bridge connected; otherwise it says what is known and how to go back. Warns before the upload when the bridge is not connected now, and when the commit is not on origin/main.",
+      "Copy mods/Stavka as it is in this checkout to the game host as a build, install it there and wait for its bridge. It refuses uncommitted sources (DEPLOY_ALLOW_DIRTY=true) and a server on which somebody plays (--yes). Prints one JSON document with the build's id. Exits 0 only when the bridge connected; otherwise it says what is known and how to go back. Warns before the upload when the bridge is not connected now, and when the commit is not on origin/main.",
     options: {
       "--wait <seconds>": "0 to 300, how long to wait for the bridge; default 120",
       "--label <text>": "a note of at most 128 characters in the list of builds",
+      "--yes": "deploy although somebody is playing: they are dropped",
     },
-    live: "it restarts the live game server on the new build, which ends the running match",
+    live: "it restarts the live game server on the new build, which ends the running match, and starts one that was stopped",
   },
   "mod-logs": {
     command: "pnpm mod:logs",

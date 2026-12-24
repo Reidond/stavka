@@ -7,6 +7,7 @@ import {
   CHECK_SCENARIOS,
   checkScenario,
 } from "../../../packages/host-api/src/scenarios";
+import { allowDirty, DeployNotReady, uncommitted } from "./deploy";
 import { captureOutput, type ProcessCommand, runSequentially } from "./run";
 
 /** The modding loop's commands that run on the game host (`PRODUCT.md` section 9.4). */
@@ -28,7 +29,15 @@ export class ModBridgeStopped extends Data.TaggedError("ModBridgeStopped")<{
   readonly message: string;
 }> {}
 
-/** The build is installed, the host did not go back, and its bridge is not connected. */
+/** Somebody is playing on the server that the install would restart. */
+export class ModPlayersConnected extends Data.TaggedError("ModPlayersConnected")<{
+  readonly message: string;
+}> {}
+
+/**
+ * The build is installed, the host did not go back, and its bridge is not
+ * connected; or nobody can say what became of the build.
+ */
 export class ModBridgeNotConnected extends Data.TaggedError("ModBridgeNotConnected")<{
   readonly message: string;
 }> {}
@@ -53,9 +62,19 @@ export const shellQuote = (word: string): string => `'${word.replaceAll("'", `'\
 
 /**
  * Never prompt: a host that wants a password or a browser check fails the
- * task instead of hanging an unattended loop.
+ * task instead of hanging an unattended loop. So does a link that went silent,
+ * within 15 s, while a command such as an install is waited for.
  */
-export const SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"] as const;
+export const SSH_OPTIONS = [
+  "-o",
+  "BatchMode=yes",
+  "-o",
+  "ConnectTimeout=15",
+  "-o",
+  "ServerAliveInterval=5",
+  "-o",
+  "ServerAliveCountMax=3",
+] as const;
 
 /** Run one host agent command through its CLI in the agent's container. */
 export const agentCommand = (
@@ -124,6 +143,9 @@ export const modUploadTask = (
     arguments: [
       "--archive",
       "--delete",
+      // Workbench writes its index beside the sources and Git ignores it: it is in no commit.
+      "--exclude",
+      "*.rdb",
       "--rsh",
       `${HOST_SSH} ${SSH_OPTIONS.join(" ")}`,
       ADDON_SOURCES,
@@ -153,36 +175,54 @@ export const modInstallCommand = (host: string, build: string, waitSeconds: numb
     String(waitSeconds),
   ]);
 
-/**
- * The one document `pnpm mod:deploy` prints once the build is on the host:
- * the build id and its source, with the agent's install result, or with
- * `not_installed` when the agent did not install it.
- */
-export const deployDocument = (
-  build: string,
-  source: BuildSource,
-  installOutput: string | null,
-) => {
-  const uploaded = { build, commit: source.commit, dirty: source.dirty, label: source.label };
-  let result: unknown = null;
-  try {
-    result = installOutput === null ? null : JSON.parse(installOutput);
-  } catch {
-    result = null;
-  }
-  return typeof result === "object" && result !== null && !Array.isArray(result)
-    ? { ...result, ...uploaded }
-    : {
-        ...uploaded,
-        status: "not_installed" as const,
-        message: `${build} is on the host but the agent did not install it; its error is on standard error`,
-      };
-};
+type JsonObject = Readonly<Record<string, unknown>>;
+
+const isObject = (value: unknown): value is JsonObject =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const property = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Readonly<Record<string, unknown>>)[key]
-    : undefined;
+  isObject(value) ? value[key] : undefined;
+
+/** The one JSON document of an agent's command; `null` when it did not answer with one. */
+const answered = (output: string | null): JsonObject | null => {
+  try {
+    const value: unknown = output === null ? null : JSON.parse(output);
+    return isObject(value) ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * What became of a build when its install command failed or gave no answer. The
+ * agent goes on without its caller, and it records an install it broke off as
+ * `failed` though the server may run the build by then. So its record
+ * (`install-state`) and what the server runs (`status`) decide, and what they
+ * do not say is `not_known`.
+ */
+export const installFound = (
+  build: string,
+  progress: JsonObject | null,
+  server: JsonObject | null,
+): JsonObject => {
+  const unknown = (why: string): JsonObject => ({
+    status: "not_known",
+    message: `it is not known what became of ${build}: ${why}. Look with: pnpm stavka host install-status, and pnpm stavka host status`,
+  });
+  if (progress === null) return unknown("the host agent does not say");
+  const install = property(progress, "install");
+  if (!isObject(install) || install["build"] !== build) {
+    return {
+      status: "not_installed",
+      message: `${build} is on the host but the agent did not install it; its error is on standard error`,
+    };
+  }
+  if (install["status"] === "running") return unknown("the host agent is still installing it");
+  const runs = property(server, "addon_build");
+  return install["status"] === "failed" && (typeof runs !== "string" || runs === build)
+    ? unknown(`the host agent broke off (${String(install["message"])}) and may have installed it`)
+    : { ...install, server };
+};
 
 /**
  * Why the bridge of an installed build stopped, from the agent's install
@@ -213,24 +253,22 @@ export interface ServerBefore {
   readonly build: string | null;
   /** The state of its bridge; `null` when the server had none. */
   readonly bridge: string | null;
+  /** How many are playing; `null` when the agent did not say. */
+  readonly players: number | null;
 }
 
-/** The agent's `status` output; `null` when the agent did not answer with a status. */
-export const serverBefore = (statusOutput: string | null): ServerBefore | null => {
-  let status: unknown = null;
-  try {
-    status = statusOutput === null ? null : JSON.parse(statusOutput);
-  } catch {
-    status = null;
-  }
+/** The agent's `status`; `null` when the agent did not answer with a status. */
+export const serverBefore = (status: JsonObject | null): ServerBefore | null => {
   const state = property(status, "state");
   if (typeof state !== "string") return null;
   const build = property(status, "addon_build");
   const bridge = property(property(status, "bridge"), "state");
+  const players = property(status, "player_count");
   return {
     state,
     build: typeof build === "string" ? build : null,
     bridge: typeof bridge === "string" ? bridge : null,
+    players: typeof players === "number" ? players : null,
   };
 };
 
@@ -246,16 +284,29 @@ const HOW_IT_ENDS =
  */
 export const noWayBack = (host: string, before: ServerBefore | null): string | null => {
   if (before === null) {
-    return `the host agent on ${host} did not say what the game server runs now, so it is not known whether it would go back from a build whose bridge does not connect.`;
+    return `the host agent on ${host} did not say what the game server runs now, so it is not known whether anybody is playing, nor whether it would go back from a build whose bridge does not connect.`;
   }
   if (!isUp(before.state)) {
-    return `the game server on ${host} is not up now (${before.state}). ${HOW_IT_ENDS}`;
+    return `the game server on ${host} is not up now (${before.state}).${
+      before.state === "missing" ? "" : " The install starts it."
+    } ${HOW_IT_ENDS}`;
   }
   return before.bridge === "connected"
     ? null
     : `the bridge on ${host} is not connected now (${before.bridge ?? "no bridge"}${
         before.build === null ? "" : `, build ${before.build}`
       }). ${HOW_IT_ENDS}`;
+};
+
+/** Whom the install drops, in the words of `stavka host restart`; `null` when nobody is playing. */
+export const dropped = (host: string, before: ServerBefore | null): string | null => {
+  if (before === null || !isUp(before.state) || before.players === 0) return null;
+  const { players } = before;
+  return players === null
+    ? `the host agent on ${host} does not know how many are playing. The install restarts the server: anyone connected is dropped and the running mission ends.`
+    : `the install restarts the server on ${host}: ${players} connected player${
+        players === 1 ? " is" : "s are"
+      } dropped and the running mission ends.`;
 };
 
 /**
@@ -365,12 +416,16 @@ export const modCheck = (repositoryRoot: string, args: ReadonlyArray<string>) =>
     ]);
   });
 
-const DEPLOY_USAGE = "usage: pnpm mod:deploy [-- --wait <0-300>] [--label <text>]";
+const DEPLOY_USAGE = "usage: pnpm mod:deploy [-- --wait <0-300>] [--label <text>] [--yes]";
 
-/** `--wait` and `--label` of `pnpm mod:deploy`; a string is a usage error. */
+/** `--wait`, `--label` and `--yes` of `pnpm mod:deploy`; a string is a usage error. */
 export const parseDeployArguments = (
-  args: ReadonlyArray<string>,
-): { readonly waitSeconds: number; readonly label: string | null } | string => {
+  given: ReadonlyArray<string>,
+):
+  | { readonly waitSeconds: number; readonly label: string | null; readonly yes: boolean }
+  | string => {
+  const args = given.filter((word) => word !== "--yes");
+  const yes = args.length < given.length;
   let waitSeconds = 120;
   let label: string | null = null;
   if (args.length % 2 !== 0) return DEPLOY_USAGE;
@@ -388,11 +443,11 @@ export const parseDeployArguments = (
       label = trimmed;
     } else return DEPLOY_USAGE;
   }
-  return { waitSeconds, label };
+  return { waitSeconds, label, yes };
 };
 
 /**
- * `pnpm mod:deploy [-- --wait <seconds>] [--label <text>]`. Prints one JSON
+ * `pnpm mod:deploy [-- --wait <seconds>] [--label <text>] [--yes]`. Prints one JSON
  * document carrying the id of the build it uploaded. The agent's install
  * applies the host's retention rule to older builds. The task succeeds only
  * when the agent says the bridge connected. When the bridge of the installed
@@ -401,7 +456,10 @@ export const parseDeployArguments = (
  * out `--wait`; so it does when the build is installed and its bridge is not
  * connected, with what is known and how to go back. Before the upload it says
  * when the agent would not go back by itself, and when the commit is not on
- * `origin/main`.
+ * `origin/main`. Addon sources with uncommitted or untracked files are refused,
+ * as `deploy:production` refuses its own, unless `DEPLOY_ALLOW_DIRTY=true`; so
+ * is a server on which somebody plays, unless `--yes`. When the install command
+ * fails, the agent is asked what became of the build before anything is said.
  */
 export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -418,6 +476,14 @@ export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =
       executable: "git",
       arguments: ["status", "--porcelain", "--", ADDON_SOURCES],
     });
+    if (changes !== "") {
+      if (!(yield* allowDirty)) {
+        return yield* new DeployNotReady({ problems: [uncommitted("the addon sources", changes)] });
+      }
+      yield* Console.error(
+        `\nWARNING: DEPLOY_ALLOW_DIRTY is set and the addon sources are dirty. The game server will run an addon that is not commit ${commit.slice(0, 12)}.`,
+      );
+    }
     const merged = yield* captureOutput(repositoryRoot, {
       label: "Look for the commit on origin/main",
       executable: "git",
@@ -428,12 +494,21 @@ export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =
         `\nWARNING: commit ${commit.slice(0, 12)} is not on origin/main, as far as this checkout has fetched.`,
       );
     }
-    const before = serverBefore(
-      yield* captureOutput(
-        repositoryRoot,
-        agentCommand(host, `Read what the server on ${host} runs now`, ["status"]),
-      ).pipe(Effect.option, Effect.map(Option.getOrNull)),
-    );
+    const ask = (label: string, command: string) =>
+      captureOutput(repositoryRoot, agentCommand(host, label, [command])).pipe(
+        Effect.option,
+        Effect.map((output) => answered(Option.getOrNull(output))),
+      );
+    const before = serverBefore(yield* ask(`Read what the server on ${host} runs now`, "status"));
+    const drops = dropped(host, before);
+    if (drops !== null) {
+      if (typeof before?.players === "number" && !options.yes) {
+        return yield* new ModPlayersConnected({
+          message: `${drops} Nothing was uploaded. Run it again with --yes to deploy all the same`,
+        });
+      }
+      yield* Console.error(`\nWARNING: ${drops}`);
+    }
     const warning = noWayBack(host, before);
     if (warning !== null) yield* Console.error(`\nWARNING: ${warning}`);
     const now = Date.now();
@@ -448,10 +523,19 @@ export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =
     const install = modInstallCommand(host, build, options.waitSeconds);
     yield* Console.error(`\n> ${install.label}`);
     const installed = yield* Effect.result(captureOutput(repositoryRoot, install));
-    const output = installed._tag === "Success" ? installed.success : null;
-    const document = deployDocument(build, source, output);
+    const found =
+      (installed._tag === "Success" ? answered(installed.success) : null) ??
+      installFound(
+        build,
+        yield* ask(`Ask what became of ${build}`, "install-state"),
+        yield* ask(`Read what the server on ${host} runs now`, "status"),
+      );
+    // The one document: the build and its source, with what the agent says of the install.
+    const document = { ...found, build, commit, dirty: source.dirty, label: source.label };
     yield* Console.log(JSON.stringify(document));
-    if (installed._tag === "Failure") return yield* Effect.fail(installed.failure);
+    if (installed._tag === "Failure" && found["status"] === "not_installed") {
+      return yield* Effect.fail(installed.failure);
+    }
     const back = takenBack(document);
     if (back !== null) {
       return yield* new ModBridgeStopped({ message: `${build} was not installed: ${back}` });

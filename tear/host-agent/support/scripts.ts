@@ -112,7 +112,8 @@ child.on("close", (code) => process.exit(link === "drops" ? 255 : (code ?? 1)));
 
 /**
  * Copies a directory or a file to the path after `host:`, through the command
- * `-e` or `--rsh` names. `TEAR_UPLOAD=breaks` loses the link after the first file.
+ * `-e` or `--rsh` names, without what `--exclude` names. `TEAR_UPLOAD=breaks`
+ * loses the link after the first file.
  */
 export const RSYNC = `#!/usr/bin/env node
 const { execFileSync } = require("node:child_process");
@@ -124,9 +125,10 @@ const [shell, ...options] = flag < 0 ? ["ssh"] : args[flag + 1].split(" ");
 const [from, to] = args.slice(-2);
 const [host, path] = to.split(/:(.*)/s);
 const breaks = process.env.TEAR_UPLOAD === "breaks";
+const without = args.flatMap((word, at) => (args[at - 1] === "--exclude" ? ["--exclude=" + word] : []));
 const tree = from.endsWith("/");
 const packed = execFileSync("tar", tree
-  ? ["-C", from, "-c", breaks ? "addon.gproj" : "."]
+  ? ["-C", from, ...without, "-c", breaks ? "addon.gproj" : "."]
   : ["-C", dirname(from), "-c", basename(from)], { maxBuffer: 2 ** 30 });
 const unpack = tree
   ? "mkdir -p " + path + " && tar -x -C " + path

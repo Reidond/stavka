@@ -19,7 +19,7 @@ interface Command {
 const TASKS: Readonly<Record<string, Command>> = {
   "pnpm run deploy:production": { options: ["--dry-run"], live: true, before: ["--dry-run"] },
   "pnpm mod:deploy": {
-    options: ["--wait", "--label"],
+    options: ["--wait", "--label", "--yes"],
     live: true,
     // The flag in the place of a label: `--label --help` is no label.
     before: ["--wait 5", "--label", "-- --wait 5", "--wrong"],
