@@ -462,7 +462,7 @@ reports a base one of its squads stands at; HQ mode has no such squads.
 
   ```json
   {"revision":1,"seat":"vacant",
-   "options":[{"option_id":"seize:47","kind":"seize","target_id":"base-SP_T3H_SpaniardsBay","label":"Seize Spaniards Bay Pier"}],
+   "options":[{"option_id":"seize:47","kind":"seize","target_id":"base-SP_T3H_SpaniardsBay","label":"Seize Spaniards Bay Pier; relays no radio"}],
    "tasks":[{"task_id":"USSR_SeizeCampaignMilitaryBase_47","kind":"seize","target_id":"base-SP_T3H_SpaniardsBay","state":"created"}]}
   ```
 
@@ -476,8 +476,11 @@ reports a base one of its squads stands at; HQ mode has no such squads.
   callsign two bases share is offered for neither.
 - A label is `Seize <name>`, or `Seize control point <name>` for a base the
   game counts towards the win (`IsControlPoint()`), which the faction's own
-  map marks too. At most 128 bytes; the end of the name is what is cut, never
-  inside a character.
+  map marks too. A note follows with the base's own radio range, the game's
+  number at that moment: `; relays radio 2000 m around it`, so taking it brings
+  the bases within that distance into reach, or `; relays no radio` for a range
+  of 1 m or less (every harbour, pier and the airport). At most 128 bytes; the
+  end of the name is what is cut, never the note and never inside a character.
 - `revision` goes up when the seat or the options change, and never goes
   back within an epoch: the Commander refuses an applied tick with an older
   revision (400). A restart needs a new epoch; a reconnect of the same process
@@ -1223,7 +1226,17 @@ player-only in the game (the building editor and a client user action); this
 file is the disclosed adaptation, and the only one:
 
 1. **Options.** For each control point the faction neither holds nor reaches,
-   a point toward it from a base its radio reaches. First choice: a point
+   a point toward it from a base its radio reaches. None toward a control
+   point that needs no build: one within the own radio range of a base of the
+   faction's network, or of a base in reach that the faction has a live Seize
+   task on, since taking that base brings it into reach (the game passes the
+   signal on from every base that hears it). Such a task counts for 20 minutes
+   from when it is first seen; the six control
+   points taken in the two live matches of 23 December fell 406 to 935 s after
+   the order. After that the sites are listed again for as long as that task
+   lives, and they are back at once when it ends without the capture. The log
+   says both: `no site toward <name> while the Seize task <id> on <name> is
+   live` and `sites toward <name> … are listed again`. First choice: a point
    990 m from the control point, where the new base's own radio (1000 m)
    reaches it, on the line or up to 45 degrees off it. That one build opens the
    control point, and the option's label says `; brings it into radio reach`.
@@ -1519,7 +1532,7 @@ Everything comes from the game:
   headquarters at match start (`SCR_CampaignMilitaryBaseComponent`
   `SpawnStartingVehicles`; `Ural4320_engineer_filled.et` or
   `M923A1_engineer_MERDC_filled.et`, 800 supplies in its box). It is used only
-  while it is intact, nobody is in it, no living player stands within 15 m of
+  while it is intact, nobody alive is in it, no living player stands within 15 m of
   it when it is chosen, it stands within 150 m of its headquarters or within
   50 m of where Stavka last stopped it, or where a squad that had not got out
   yet then took it (anywhere else somebody drove it, perhaps with a load of
@@ -1529,6 +1542,16 @@ Everything comes from the game:
   (`SCR_CatalogEntitySpawnerComponent.GetRequestState`) refuses a requester that
   is not a player, so an AI commander has no request to make. Losing the truck
   ends Establish for the match.
+- The game deletes a vehicle some time after its crew got out
+  (`SCR_GarbageSystem`: 40 minutes with supplies in it, 20 almost empty; only a
+  crew or a player within 35 m stops that). A truck the side may still use is
+  held back from it (`Keep`), as the game does for its own transport groups. The
+  game has it back once it is destroyed, a player owns it or drove it off, or it
+  is given up as stuck (below).
+- The dead stay in their seats for ten minutes and more. They do not make a truck
+  taken, and are put out at the door before the new crew comes (`PutOutDead`, as
+  the game's own action for a soldier does it). Logged:
+  `<n> dead soldier(s) put out of the truck at <pos> for its new crew`.
 - Supplies are what the truck's box holds: the resource container of the
   building provider construction places from (`SERVICE_HQ` trait), read the
   same way construction reads it, with the pool the game's budget charges
@@ -1617,8 +1640,9 @@ no road in that square nothing is known, and construction lists the site only
 when it has no other: such drives go cross-country, and in the lab runs trucks
 from the headquarters never reached two of five such sites. This can refuse a
 site a truck could reach by a longer way round (one of 14 sites with a road in
-the lab runs). It costs one frame of about 40 ms per site, one site a second.
-The verdict is logged: `a truck can get to`, `no way for a truck to` or `no
+the lab runs). The reading takes 12 to 57 ms per site and is spread over frames,
+2 ms in each (all of it in one frame was the longest regular frame of a match);
+one site at a time, one a second at most. The verdict is logged: `a truck can get to`, `no way for a truck to` or `no
 road near to tell if a truck can get to` `the site at grid <grid>: <n> of <m>
 parking cells on the vehicle navmesh join a road ...`.
 
@@ -1636,9 +1660,50 @@ as a `STUCK` is, below), the delivery ends at that second: `unreachable` on
 the way to the site, `stuck` on the way to a load. The game orders the crew out
 as it reports it, so another try from there would cost a whole boarding first.
 
-**A jammed truck.** The game spawns every starting vehicle facing north,
-wherever its place is, so at some headquarters the truck starts nose against a
-house or a wall. The driver AI backs off a few metres, drives into it again,
+**The way out.** The game spawns every starting vehicle facing north, wherever
+its place is, and a truck that delivered stands as it parked. Turning round
+there takes the driver AI most of a minute, and at some headquarters, nose
+against a house or a wall, it never got away. So once per delivery, before the
+crew walks to the truck or boards, an empty truck that faces more than about 45
+degrees away from its way is turned on the spot (`Face`). The way is the
+cheapest one over the same grid, read around the truck, towards the site or the
+load base (not one the truck already stands in), with open ground three times
+as dear as road, as the driver AI goes; the truck faces the farthest point of
+it within 24 m in a clear line. The grid is read 2 ms a frame like a site's,
+once the crew is there to go (12 to 112 ms in all, within about a second); the
+crew waits a second for it. The truck is not turned while anybody is in it,
+when it lies on its side, while a player within 300 m could see it, or when it
+would not stand clear of everything by half a metre. Where players live at the
+main base, the turn will seldom happen: then the truck starts as it stands, as
+it did before. Each delivery logs one of `the empty truck at <pos> is turned
+from <n> to <m> degrees, its way out` and `the truck at <pos> starts as it
+stands: <why>`.
+
+**A truck shut in.** The game puts a headquarters' starting vehicles down
+wherever it finds room for one. At some headquarters the engineer truck then
+stands shut in by a house, trees and the others: at grid 075 088 the only way
+out led through a parked transport truck, and the truck hardly ever got away.
+So once per match, as soon as the vehicles are there, the same grid tells
+whether any way leads from the truck's place 160 m out (`Berths`). The navmesh
+does not know parked vehicles, nor does the driver AI's way, which leads into
+them; a navmesh ray goes through trees, but the driver AI goes round them,
+however far. So this grid leaves out the ground within 1.5 m of a vehicle and,
+off the road, within 2.8 m of a tree, as far as 60 m from the truck. If no way
+leads out, the truck changes places with the first of the other starting
+vehicles from whose place one does. Both must stand empty where the game put
+them, Stavka must be in control of the side, and no player may own one or be
+within 300 m; if that does not hold it is tried again until the first delivery
+takes the truck. One that is deleted, destroyed or driven off meanwhile is
+passed over for the next. The game itself put each of them where nothing stood
+within 6 m, so either fits in the other's place. These vehicles come from the
+headquarters (`SpawnStartingVehicles`), not from the map's ambient vehicle
+points, so no spawn point misses the one it made. Logged: `the engineer truck
+at <pos> stood shut in; it changed places with <prefab> at <pos>, from where a
+way leads out`, or once `stands shut in, and no vehicle beside it has a better
+place`.
+
+**A jammed truck.** Elsewhere too a truck can stand nose against something. The
+driver AI backs off a few metres, drives into it again,
 and soon the stock `STUCK` orders the crew out. A crewed truck on its way, more
 than 60 m from its goal, that stands still for 8 s or stays within 8 m of one
 place for 45 s therefore gets a Move to a point 15 m behind it (11 m, or up to
@@ -1646,9 +1711,13 @@ place for 45 s therefore gets a Move to a point 15 m behind it (11 m, or up to
 to, and then the same drive order again. From the second try on it drives to a
 road in between (the nearest road point at least 20 m off, 40 and 60 m on
 later tries), since its own way to the goal may lead back into the same place.
-These are the game's Move waypoints; nothing else moves the truck. Six tries,
-12 s apart at least, counted afresh once it is 60 m clear; then the delivery
-ends `stuck`. Each is logged: `the truck is jammed at <pos>, ...; backing off
+These are the game's Move waypoints; but for the turn above nothing else moves
+the truck. Six tries, 12 s apart at least, counted afresh once it is 60 m clear;
+then the delivery ends `stuck`. For the game a truck that stands in water or has
+no working gearbox is not a destroyed one, and would be sent again and again. So
+one that ended `stuck` twice within 20 m of one place, for any reason, is left
+alone (`no_truck`: no Establish is offered) until it stands
+more than 20 m from there. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
 
 A parked truck needs about 10 s to start: the driver plans its way, releases

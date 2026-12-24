@@ -10,7 +10,8 @@
 //   before this one, why.
 // - an-end-can-be-made: while a grant waits for the next mission it can be revoked.
 // - ran-out-is-said: of a running mission that its grant does not cover the
-//   page says that the AI is not playing, with a button that renews the grant.
+//   page says that the AI is not playing, with the one button that renews the
+//   grant.
 // - said-only-then: the page says so only beside a grant that it shows as
 //   run out.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
@@ -113,7 +114,7 @@ export default test<Act, State, { page: typeof page }>({
     if (live && summary.mode === "rule" && grant?.ended !== undefined) {
       assert(
         text.includes(NOT_PLAYING) &&
-          look.controls.filter((name) => name === OPENS[1]).length === 2,
+          look.controls.filter((name) => name === OPENS[1]).length === 1,
         "ran-out-is-said",
         `the grant ended (${grant.ended}) before this mission, and the page says: ${text}`,
       );

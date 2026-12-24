@@ -12,7 +12,7 @@
 //   cannot be taken back in this mission, no switch is sent before a
 //   confirmation in a dialog.
 // - ended-claims-no-control: once the mission has ended, the strip says
-//   ENDED, the view is not LIVE and nothing offers to switch the mode.
+//   ENDED, no View cell says LIVE and nothing offers to switch the mode.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, ownerTabHost, type Seat, type Snap } from "../support/owner-tab.ts";
@@ -128,7 +128,7 @@ export default test<Act, State, { page: typeof page }>({
     }
     if (summary?.mission_ended === true && look.text.includes("Mission ended")) {
       assert(
-        look.control?.startsWith("ENDED") === true && look.view?.startsWith("LIVE") === false,
+        look.control?.startsWith("ENDED") === true && look.view?.startsWith("LIVE") !== true,
         "ended-claims-no-control",
         `the mission has ended, and the strip says "${look.control}", its view "${look.view}"`,
       );

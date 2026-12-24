@@ -538,19 +538,11 @@ export const TIERS = {
   "stavka/heavy": { model: "anthropic/claude-opus-5.6", daily_spend_cap_usd: 50 },
 };
 
-const start = async (
-  commanderVars: Readonly<Record<string, string>>,
-  clock: Clock | null,
-  inferenceVars: Readonly<Record<string, string>>,
-): Promise<Stack> => {
+/** Runs the three Workers with these additions to the environment; they stop with this process. */
+const boot = async (env: Readonly<Record<string, string>>): Promise<StackInfo> => {
   const child = spawn("node", [fileURLToPath(new URL("./stack-process.mjs", import.meta.url))], {
     stdio: ["pipe", "pipe", "inherit"],
-    env: {
-      ...process.env,
-      ...clock?.env,
-      COMMANDER_VARS: JSON.stringify(commanderVars),
-      INFERENCE_VARS: JSON.stringify(inferenceVars),
-    },
+    env: { ...process.env, ...env },
   });
   const lines = createInterface({ input: child.stdout });
   const first = await new Promise<string>((done, fail) => {
@@ -564,8 +556,36 @@ const start = async (
   (child.stdin as unknown as { unref?: () => void }).unref?.();
   (child.stdout as unknown as { unref?: () => void }).unref?.();
   process.once("exit", () => child.kill());
+  return JSON.parse(first) as StackInfo;
+};
 
-  const info = JSON.parse(first) as StackInfo;
+type Settings = Readonly<Record<string, string | null>>;
+
+/**
+ * A deployment of its own whose services have these settings instead (`null`:
+ * the setting is absent), and no mapping of the tiers.
+ */
+export const deployedWith = (settings: {
+  readonly app?: Settings;
+  readonly commander?: Settings;
+  readonly inference?: Settings;
+}): Promise<StackInfo> =>
+  boot({
+    APP_VARS: JSON.stringify(settings.app ?? {}),
+    COMMANDER_VARS: JSON.stringify(settings.commander ?? {}),
+    INFERENCE_VARS: JSON.stringify(settings.inference ?? {}),
+  });
+
+const start = async (
+  commanderVars: Readonly<Record<string, string>>,
+  clock: Clock | null,
+  inferenceVars: Readonly<Record<string, string>>,
+): Promise<Stack> => {
+  const info = await boot({
+    ...clock?.env,
+    COMMANDER_VARS: JSON.stringify(commanderVars),
+    INFERENCE_VARS: JSON.stringify(inferenceVars),
+  });
   const accessKey = await crypto.subtle.importKey("jwk", info.privateJwk, RS256, false, ["sign"]);
   const foreign = await crypto.subtle.generateKey(
     { ...RS256, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) },

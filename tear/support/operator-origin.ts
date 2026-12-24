@@ -23,8 +23,8 @@ export interface Seen {
  * What the stand-in answers one run's calls of a route with instead of its
  * fixed answer: each entry once, in order, the last one from then on. Either
  * the fixed answer with some fields changed (`but`; the entries of a list are
- * each made from the fixed list's first), a refusal in the error envelope, or
- * a redirect.
+ * each made from the fixed list's first; `{ ago_ms }` is the time that long
+ * before the answer), a refusal in the error envelope, or a redirect.
  */
 export interface Told {
   /** `<method> <path>`. */
@@ -46,6 +46,7 @@ const changed = (fixed: unknown, but: unknown): unknown => {
     return but.map((entry) => changed(first, entry));
   }
   if (!isRecord(but)) return but;
+  if (typeof but["ago_ms"] === "number") return Date.now() - but["ago_ms"];
   const out = isRecord(fixed) ? { ...fixed } : {};
   for (const [key, value] of Object.entries(but)) out[key] = changed(out[key], value);
   return out;
@@ -411,6 +412,7 @@ const answers = (
     ["GET", native, () => [200, { ...detail, summary: summary(seat) }]],
     ["PUT", `${native}/mode`, (body) => [200, summary({ ...seat, mode: field(body, "mode") })]],
     ["DELETE", session, () => [200, { session_id: SESSION, faction: FACTION }]],
+    ["PUT", `${native}/grant`, () => [200, summary(seat)]],
     ["PUT", `${session}/grant`, () => [200, summary()]],
     ["DELETE", `${session}/grant`, () => [200, summary({ grant: null, mode: "rule" })]],
     ["PUT", `${session}/mode`, (body) => [200, summary({ mode: field(body, "mode") })]],

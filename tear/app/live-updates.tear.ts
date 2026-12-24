@@ -1,8 +1,9 @@
 // Pass 1. The war room's live view (`apps/stavka/README.md`, "Live view"):
 // the tab reads the session every 3 s, a read that hangs is cancelled after
 // 8 s, a failed read is tried again after 1, 2, 4, up to 8 s, a tab shown
-// again reads at once, and the control strip's View cell says LIVE only
-// while its last good read is at most two intervals and two seconds old. The
+// again reads at once, and the control strip is without a View cell, which
+// says STALE or DISCONNECTED, only while its last good read is at most two
+// intervals and two seconds old: that is LIVE below. The
 // shell shows no page until it has read who is signed in, and reads that the
 // same way until the read succeeds.
 //

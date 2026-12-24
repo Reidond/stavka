@@ -28,7 +28,7 @@ const cli = (command: string): ReadonlyArray<Call> => [
 const WAYS = {
   page: [
     { as: "fill", name: "Wait for the bridge, seconds", nth: 0, value: "1" },
-    { as: "press", name: "Install" },
+    { as: "press", name: `Install build ${BAD}` },
     { as: "press", name: "Install and restart" },
     { as: "install-ends" },
   ],

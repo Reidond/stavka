@@ -162,6 +162,10 @@ export class Edge {
   lastDetailAt: number | null = null;
   /** The tab has some turns of its own event loop, in which it reads what was delivered. */
   tabTurns: () => Promise<void> = () => Promise.resolve();
+  /** How many requests of the tab the app is still to answer, or the tab to receive. */
+  answering = 0;
+  /** The app begins to work on an answer to the tab, or the tab has received one. */
+  answeringChanged: () => Promise<void> = () => Promise.resolve();
   /** Whether the edge has delivered the signed-in identity to the tab. */
   signedIn = false;
   readonly #held = new Set<Socket>();
@@ -234,6 +238,8 @@ export class Edge {
       }
       const detail = method === "GET" && url.pathname === this.#detailPath;
       if (detail) this.#underWay += 1;
+      this.answering += 1;
+      await this.answeringChanged();
       try {
         const headers: Record<string, string> = {};
         const type = request.headers["content-type"];
@@ -267,6 +273,8 @@ export class Edge {
         }
       } finally {
         if (detail) this.#underWay -= 1;
+        this.answering -= 1;
+        await this.answeringChanged();
       }
       return;
     }
@@ -310,9 +318,14 @@ export interface Look {
   readonly path: string;
   /** All the text on the page. */
   readonly text: string;
-  /** The strip's cells `In control` and `View`; `null` outside a war room. */
+  /**
+   * The strip's cells `In control` and `View`; `null` outside a war room, and
+   * `view` also while the view is current, which the strip does not say.
+   */
   readonly control: string | null;
   readonly view: string | null;
+  /** What hovering over the strip's mission says: its map, epoch and doctrine. */
+  readonly mission: string | null;
   readonly dialog: { readonly title: string; readonly text: string } | null;
   /** The buttons, links and fields that can be used now, by accessible name; those of an open dialog only. */
   readonly controls: ReadonlyArray<string>;
@@ -347,7 +360,7 @@ export class Tab {
 
   /**
    * `speed`: how many times faster than the wall the tab's clock and timers
-   * run; `aheadMs`: how far ahead of the wall its clock starts.
+   * run (`readsThrough`); `aheadMs`: how far ahead of the wall its clock starts.
    */
   static async open(url: string, speed = 1, aheadMs = 0): Promise<Tab> {
     if (!existsSync(join(DIST, "index.html"))) {
@@ -412,6 +425,31 @@ export class Tab {
   /** The page has some turns of its own event loop, however long the machine takes over them. */
   async rest(): Promise<void> {
     await this.#send({ op: "rest" });
+  }
+
+  /**
+   * A tab with a speed of its own reads through this edge: its clock runs no
+   * faster than the wall while the app works on an answer, until the tab has
+   * read it. Without that, a machine that takes 3 s over an answer uses up the
+   * 8 s a read of the war room may take in a tab three times as fast.
+   */
+  readsThrough(edge: Edge): void {
+    edge.answeringChanged = async () => {
+      if (edge.answering === 0) await this.rest();
+      // Another request may have come during that rest.
+      await this.#send({ op: "answering", on: edge.answering > 0 });
+    };
+  }
+
+  /** What the page's clock says. */
+  async now(): Promise<number> {
+    return (await this.#send<{ readonly now: number }>({ op: "clock" })).now;
+  }
+
+  /** `ms` pass by the page's clock. */
+  async passes(ms: number): Promise<void> {
+    const end = (await this.now()) + ms;
+    while ((await this.now()) < end) await sleep(20);
   }
 
   /** The page's clock goes on by `ms` at once, as over a night with the machine asleep. */

@@ -16,6 +16,7 @@ import {
   logQuery,
   runSummary,
   runTiming,
+  scriptErrorsView,
   unreachableAdvice,
   unreachableTitle,
 } from "@stavka/app/view/host";
@@ -48,6 +49,7 @@ import { blocks, facts, section, table } from "../text";
 
 const serverText = (server: ServerStatus, now: number): string => {
   const bridge = bridgeView(server);
+  const errors = scriptErrorsView(server);
   const up = server.state === "running" || server.state === "starting";
   return blocks(
     section(
@@ -74,6 +76,7 @@ const serverText = (server: ServerStatus, now: number): string => {
           }`,
         ]),
         ["Mission epoch", bridge.epoch === null ? "Unknown" : String(bridge.epoch)],
+        ...(errors === null ? [] : [["Script errors", errors.label] as [string, string]]),
         ["Container", server.container],
         ["Image", server.image ?? "Unknown"],
         ["Checked", `by the host ${ago(server.checked_at_ms, now)}`],
@@ -83,6 +86,7 @@ const serverText = (server: ServerStatus, now: number): string => {
       ? "There is no game server container on the host. The host agent starts and stops the container but never creates it; the host's own unit does. Start, stop, restart and install need it."
       : null,
     ...bridge.stops.map(({ title, explanation }) => `${title}. ${explanation}`),
+    errors === null || errors.note === null ? null : `${errors.note.title}. ${errors.note.text}`,
   );
 };
 

@@ -201,9 +201,8 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
  * never gets a soldier back, so a cap reached by weak ones is a force that can
  * attack nothing. It is the weakest at or below half strength that this
  * Commander raised, at a held objective or standing still, with no known enemy
- * near. None while a player of the faction is in the game: the wire does not
- * say where, and an addon from before 2026-12-23 removes a squad before their
- * eyes instead of answering `cannot_despawn_now`.
+ * near. Whether a player would see it vanish only the game knows: it answers
+ * `cannot_despawn_now`, and another is tried.
  */
 const spentSquad = (
   input: RuleInput,
@@ -212,7 +211,7 @@ const spentSquad = (
 ): GroupState | undefined => {
   const { world, nowMs } = input;
   const lately = (atMs: number | undefined) => atMs !== undefined && nowMs - atMs < RETIRE_AGAIN_MS;
-  if (world.mission?.player_count.friendly !== 0 || lately(input.retiredAtMs)) return undefined;
+  if (lately(input.retiredAtMs)) return undefined;
   if (controllable.some((group) => input.current[group.id]?.type === "despawn_group")) {
     return undefined;
   }

@@ -100,7 +100,8 @@ or stores the token. `STAVKA_ORIGIN` names another origin. See `apps/cli/README.
 
 ## Response headers
 
-Answers of the API are never stored (`cache-control: no-store`). The UI's files carry a
+Answers of the API are never stored (`cache-control: no-store`), and every answer forbids the browser
+to guess another type for it (`x-content-type-options: nosniff`). The UI's files carry a
 `content-security-policy` that allows scripts, fonts, images and requests of this origin only, and
 no inline script (`src/worker/assets.ts`): something the UI loads from elsewhere needs a change there.
 
@@ -117,7 +118,7 @@ no inline script (`src/worker/assets.ts`): something the UI loads from elsewhere
 | -------------------- | ------- | -------------------------------------------------------------------- |
 | `ACCESS_TEAM_DOMAIN` | var     | Access team domain; issuer of the JWT and origin of the JWKS.        |
 | `ACCESS_AUD`         | secret  | Audience tag of the Access application. Unset: every request is 503. |
-| `OWNER_EMAILS`       | secret  | Comma-separated owner allow-list for operator routes.                |
+| `OWNER_EMAILS`       | secret  | Owner allow-list of operator routes, by commas. Unset: nobody.       |
 | `GAME_BEARER`        | secret  | Machine bearer the addon sends. Unset: the game ingress is 503.      |
 | `HOST_AGENT_BEARER`  | secret  | Bearer the host agent expects. Unset: the Host page says so.         |
 | `COMMANDER`          | binding | Service binding to `stavka-commander-v2`.                            |
@@ -199,6 +200,7 @@ rules: the Commander records that switch only for a grant that covers later miss
 | `host`      | The host agent does not answer: the host, its network or the tunnel is down.  |
 | `server`    | The game server is not running.                                               |
 | `bridge`    | A bridge of the server has stopped, which only a restart of the server mends. |
+| `scripts`   | The addon's scripts wrote an error to the log in the last five minutes.       |
 | `disk`      | `doctor` warns about the host's disk (less than 10 GiB free).                 |
 | `session`   | The game stopped sending or was refused, in a mission that has not ended.     |
 | `grant`     | The grant's requests are used up, or it does not cover the running mission.   |
@@ -210,8 +212,9 @@ rules: the Commander records that switch only for a grant that covers later miss
 The Worker's schedule (`triggers` in `wrangler.jsonc`) makes the same check every two minutes. A run
 that finds a trouble fails with the troubles in its error, so the owner can have Cloudflare send an
 e-mail when no run has succeeded for ten minutes. That also covers a Worker that no longer runs, and
-a restart or a change of the match is over before. The app sends nothing itself and needs no secret
-for it. Once, in the Cloudflare dashboard, **Alerts > Monitors > Create a Monitor**: method
+a restart or a change of the match is over before. So is one error in the addon's scripts, which is
+told for five minutes; one that keeps coming fails every run. The app sends nothing itself and needs
+no secret for it. Once, in the Cloudflare dashboard, **Alerts > Monitors > Create a Monitor**: method
 Threshold, evaluation window 10 minutes, result `< 1`, the owner's e-mail address as destination,
 and this query with the account's id:
 
@@ -254,12 +257,12 @@ API could not be reached, or that the account is not an owner, with the reason a
 again; `Try again now` reads at once.
 
 Every read of the war room is the whole `SessionDetail`, so the first read after a gap brings the
-whole view up to date. The control strip's View cell says how current it is (`src/ui/live-view.ts`):
-`LIVE`, `STALE` once the last good read is older than two intervals and two seconds or one read
-failed, `DISCONNECTED` after two failed reads in a row, each with the time of the read shown and
-when the next try is; `Reconnect now` reads at once. An ended session reads `FINAL` instead of
-`LIVE`, and the strip says `ENDED`, not who had control; a session whose server is gone says
-`LAST KNOWN`.
+whole view up to date. While the view is current the header says when it was read ("Updated 3 s
+ago"). Once it is not, the control strip gets a View cell (`src/ui/live-view.ts`): `STALE` once the
+last good read is older than two intervals and two seconds or one read failed, `DISCONNECTED` after
+two failed reads in a row, each with the time of the read shown and when the next try is;
+`Reconnect now` reads at once. Of an ended session the strip says `ENDED`, not who had control; a
+session whose server is gone says `LAST KNOWN`.
 
 A game whose last call was refused reads `REFUSED` in the strip and `Refused` in the list of
 sessions, and a banner on both says when, the Commander's message and what to do (`refusalNotice` in
