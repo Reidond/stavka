@@ -94,7 +94,9 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
 - **A grant is one object per session and faction**: `mission_epoch`,
   `request_budget`, `expires_at_ms`, `granted_by`. `PUT` replaces it, `DELETE`
   removes it, and both return the `SessionSummary`. A grant for another epoch
-  than the session's is a 409 `STALE_EPOCH`.
+  than the session's is a 409 `STALE_EPOCH`. Once the mission has ended a grant
+  without `later_missions` is a 400: the debrief is started with the end, so it
+  would pay for nothing.
 - **`stopAllAi` ends the grant of every session** as `DELETE` on that one grant
   does. It asks every session with a row in the list, also one `listSessions`
   leaves out and whatever the row says, because the row can be older than the

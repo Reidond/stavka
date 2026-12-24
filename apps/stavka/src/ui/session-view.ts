@@ -62,9 +62,9 @@ export const hqEnded = (
   summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "mission_ended">>,
 ): boolean => summary.hq_mode === true && summary.mission_ended === true;
 
-/** What a grant does once a native-seat mission has ended (the Commander keeps the mode at rule). */
-export const HQ_DEBRIEF_ONLY =
-  "The mission has ended and the commander seat is back with the game: this grant only pays for the debrief. LLM mode is not available, and no task is created.";
+/** Why an ended mission gets no grant of its own: its debrief was started with its end. The Commander refuses one. */
+export const GRANT_FOR_NOTHING =
+  "The mission has ended: a grant for it alone pays for nothing, not even its debrief. Cover later missions, or have a debrief that no model wrote rewritten from the Debrief tab: that needs no grant.";
 
 /**
  * The End mission dialog, on the page and in `stavka session end`. A
@@ -188,6 +188,19 @@ export const GRANT_REACH = [
 ] as const;
 export type GrantReach = (typeof GRANT_REACH)[number]["value"];
 
+/** The missions a grant can still cover: of one that has ended only the later ones. */
+export const grantReaches = (summary: Pick<SessionSummary, "mission_ended">) =>
+  GRANT_REACH.filter(({ value }) => value === "later" || !summary.mission_ended);
+
+/**
+ * What the grant dialog opens on: this mission only, unless that is over or the
+ * grant that runs covers later ones too, which a renewal must not end unasked.
+ */
+export const grantReach = (
+  summary: Pick<SessionSummary, "grant" | "mission_ended">,
+  now: number,
+): GrantReach => (summary.mission_ended || grantGoesOn(summary.grant, now) ? "later" : "this");
+
 /** How many missions of a grant are listed one by one. */
 const GRANT_MISSIONS_SHOWN = 5;
 
@@ -252,34 +265,29 @@ export const llmBlocked = (summary: Pick<SessionSummary, "grant">, now: number):
 const hqGrantNote = (
   summary: Pick<SessionSummary, "hq_mode"> &
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
-  later: boolean,
 ): string | null =>
-  hqEnded(summary) && !later
-    ? HQ_DEBRIEF_ONLY
-    : summary.hq_mode === true
-      ? `${
-          hqEnded(summary)
-            ? "The mission has ended and the commander seat is back with the game: the grant takes effect in the next one. "
-            : ""
-        }This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (${
-          summary.hq_squads === true && summary.hq_construction === true
-            ? "seize a base, or establish a new one"
-            : "seize a base"
-        }), one at a time.${
-          summary.hq_squads === true ? "" : " It sends no squad commands."
-        } While a player holds the commander seat it selects nothing. ${HQ_GRANT_WINDOW}`
-      : null;
+  summary.hq_mode === true
+    ? `${
+        hqEnded(summary)
+          ? "The mission has ended and the commander seat is back with the game: the grant takes effect in the next one. "
+          : ""
+      }This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (${
+        summary.hq_squads === true && summary.hq_construction === true
+          ? "seize a base, or establish a new one"
+          : "seize a base"
+      }), one at a time.${
+        summary.hq_squads === true ? "" : " It sends no squad commands."
+      } While a player holds the commander seat it selects nothing. ${HQ_GRANT_WINDOW}`
+    : null;
 
 /**
  * The grant dialog's construction section (`hq_construction`), and what
  * `stavka session grant` prints before it asks; `null` otherwise.
  */
 export const hqConstructionGrant = (
-  summary: Pick<SessionSummary, "hq_mode"> &
-    Partial<Pick<SessionSummary, "mission_ended" | "hq_construction">>,
-  later: boolean,
+  summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "hq_construction">>,
 ): { readonly title: string; readonly text: string } | null =>
-  summary.hq_mode === true && summary.hq_construction === true && (later || !hqEnded(summary))
+  summary.hq_mode === true && summary.hq_construction === true
     ? { title: "Construction and logistics", text: HQ_CONSTRUCTION_GRANT }
     : null;
 
@@ -288,11 +296,9 @@ export const hqConstructionGrant = (
  * and what `stavka session grant` prints before it asks; `null` otherwise.
  */
 export const hqSquadsGrant = (
-  summary: Pick<SessionSummary, "hq_mode"> &
-    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads">>,
-  later: boolean,
+  summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "hq_squads">>,
 ): { readonly title: string; readonly text: string } | null =>
-  summary.hq_mode === true && summary.hq_squads === true && (later || !hqEnded(summary))
+  summary.hq_mode === true && summary.hq_squads === true
     ? { title: "AI squads", text: HQ_SQUADS_GRANT }
     : null;
 
@@ -304,23 +310,16 @@ export const HQ_CONSTRUCTION_GRANT =
 export const HQ_SQUADS_GRANT =
   "Stavka recruits AI squads at catalog prices from the base's real supplies: at the HQ or a base with a barracks it holds, the nearest to the task that can pay. Squads follow Stavka's seize tasks under the game's capture rules; a base marked players only gets no squads and nothing is spent on it. A human commander or an ended grant stops their orders at once; they resume only if the seat returns to the AI under a live grant. Recruited squads remain; nothing is refunded.";
 
-/**
- * The grant button's label, and the CLI confirmation's: what the grant lets
- * act. On an ended native seat only the debrief is left to pay for, unless
- * the grant covers later missions.
- */
+/** The grant button's label, and the CLI confirmation's: what the grant lets act. */
 export const grantActionLabel = (
   summary: Pick<SessionSummary, "hq_mode"> &
-    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
-  later: boolean,
+    Partial<Pick<SessionSummary, "hq_squads" | "hq_construction">>,
 ): string =>
-  hqEnded(summary) && !later
-    ? "Grant for the debrief"
-    : hqConstructionGrant(summary, later) !== null
-      ? "Grant AI, squads and construction"
-      : hqSquadsGrant(summary, later) !== null
-        ? "Grant AI and squads"
-        : "Grant";
+  hqConstructionGrant(summary) !== null
+    ? "Grant AI, squads and construction"
+    : hqSquadsGrant(summary) !== null
+      ? "Grant AI and squads"
+      : "Grant";
 
 /**
  * The grant dialog's first line, and `stavka session grant`'s: what the grant
@@ -333,16 +332,14 @@ const grantLead = (
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
   later: boolean,
 ): string => {
-  if (hqEnded(summary) && !later) {
-    return "The mission has ended: this grant only pays for the model that writes the debrief.";
-  }
+  if (summary.mission_ended === true && !later) return GRANT_FOR_NOTHING;
   const missions = !later
     ? "in this mission"
-    : hqEnded(summary)
+    : summary.mission_ended === true
       ? "in every later mission, without asking again"
       : "in this mission and every later one, without asking again";
-  const squads = hqSquadsGrant(summary, later) !== null;
-  const builds = hqConstructionGrant(summary, later) !== null;
+  const squads = hqSquadsGrant(summary) !== null;
+  const builds = hqConstructionGrant(summary) !== null;
   const does =
     summary.hq_mode === true
       ? `takes the commander seat ${missions}: it creates HQ tasks${
@@ -406,7 +403,7 @@ export const grantDialog = (
       : `It replaces the current grant${
           grantGoesOn(summary.grant, now) && !later ? ", which covers later missions too" : ""
         }, and its count of requests starts at 0.`;
-  const seat = hqGrantNote(summary, later);
+  const seat = hqGrantNote(summary);
   const told = (lines: ReadonlyArray<string | null>): string =>
     lines.filter((line) => line !== null).join(" ");
   return {

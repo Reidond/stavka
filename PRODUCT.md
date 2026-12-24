@@ -674,6 +674,13 @@ of an evening and nothing told the owner.
 
 - Nothing starts without a grant the owner gave. It still belongs to one session
   and faction, and one given for an epoch that is over is refused.
+- After the end of a mission only later ones can be granted, on the native seat
+  and on squads alike. The debrief is started with the end, so a grant for the
+  ended mission alone would pay for nothing: it is refused, with the way to the
+  rewrite. A renewal keeps the later missions of the grant that runs unless the
+  owner chooses this mission only. *Away decision, 2026-12-24.* Before it the
+  page offered a "grant for the debrief" that paid for none, and that took the
+  grant for the evening away when one ran.
 - It ends at the time the owner set. One budget counts for all its missions, and
   a new mission never refills it; the pace above spreads it over that whole time.
 - When the next epoch starts while the grant has time and requests left, its

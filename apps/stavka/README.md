@@ -31,13 +31,16 @@ An action that ends something in the running mission is confirmed in a dialog: `
 grant and `End mission` name the epoch of the mission their dialog was opened for, so when the
 mission restarts while the dialog is open the Commander refuses them (`STALE_EPOCH`) and the new
 mission is not touched. A revoke and a mode switch name no epoch. `Switch to LLM` waits for a grant that still has time and budget. An ended
-squad session has no actions; an ended native seat keeps its grant for the debrief.
+squad session has no actions; on an ended native seat only later missions can be granted.
 
-The grant dialog asks what the grant covers: `This mission only`, chosen each time it opens, or
-`Later missions too`, with one budget and one expiry for all of them. Under the grant the page says
-which it is, the missions covered so far with the requests of each, and, when the grant did not reach
-the running mission, why. While a grant waits for the next mission an ended session keeps its
-actions, so that the grant can be revoked.
+The grant dialog asks what the grant covers: `This mission only`, or `Later missions too`, with one
+budget and one expiry for all of them. It opens on the first, unless the grant that runs covers later
+missions too: a renewal keeps that until the owner chooses otherwise. Once the mission has ended it
+offers later missions alone. A grant for the ended one would pay for nothing, its debrief included,
+and the Commander refuses it: such a debrief is rewritten from the Debrief tab. Under the grant the
+page says which it is, the missions covered so far with the requests of each, and, when the grant did
+not reach the running mission, why. While a grant waits for the next mission an ended session keeps
+its actions, so that the grant can be revoked.
 
 `Stop all AI` ends the grants of every session at once. It is a component of its own
 (`src/ui/components/stop-all-ai.tsx`) in two places: the head of the Sessions page, and the top bar of

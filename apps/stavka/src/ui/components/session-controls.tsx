@@ -18,8 +18,9 @@ import {
   grantDialog,
   grantHint,
   grantNotice,
-  GRANT_REACH,
   type GrantReach,
+  grantReach,
+  grantReaches,
   grantReachText,
   grantStanding,
   hqEnded,
@@ -247,8 +248,8 @@ export function SessionControls(props: {
   const [asked, ask] = useAsked(summary);
   const [reach, setReach] = useState<GrantReach>("this");
   const later = reach === "later";
-  const squads = hqSquadsGrant(asked, later);
-  const construction = hqConstructionGrant(asked, later);
+  const squads = hqSquadsGrant(asked);
+  const construction = hqConstructionGrant(asked);
   const [open, setOpen] = useState(false);
   const [budget, setBudget] = useState("500");
   const [minutes, setMinutes] = useState("120");
@@ -292,8 +293,7 @@ export function SessionControls(props: {
   const openGrant = () => {
     grant.clear();
     ask();
-    // Later missions are the owner's choice each time, never a remembered one.
-    setReach("this");
+    setReach(grantReach(summary, props.now));
     setOpen(true);
   };
   useImperativeHandle(props.grantOpener, () => openGrant);
@@ -372,19 +372,25 @@ export function SessionControls(props: {
             <Button
               variant="primary"
               loading={grant.pending}
-              disabled={parsedBudget === undefined || parsedMinutes === undefined || grant.pending}
+              disabled={
+                parsedBudget === undefined ||
+                parsedMinutes === undefined ||
+                grant.pending ||
+                // The mission ended under the open dialog: later ones are still the owner's to choose.
+                (asked.mission_ended && !later)
+              }
               onClick={() => {
                 if (parsedBudget !== undefined && parsedMinutes !== undefined) {
                   void grant.run({ budget: parsedBudget, minutes: parsedMinutes });
                 }
               }}
             >
-              {grantActionLabel(asked, later)}
+              {grantActionLabel(asked)}
             </Button>
           </>
         }
       >
-        <Segmented label="Covers" value={reach} options={GRANT_REACH} onChange={setReach} />
+        <Segmented label="Covers" value={reach} options={grantReaches(asked)} onChange={setReach} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <TextField
             label="Request budget"

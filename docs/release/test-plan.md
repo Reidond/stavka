@@ -144,9 +144,10 @@ matches the number of people.
 
 1. Let a match end by victory, with AI granted.
 2. Wait. The process should end after about 60 seconds and start again.
-3. Grant AI again. A grant without `--later-missions` does not cover the second match.
-   With it, do not grant: the model commands the second match by itself, and the session
-   page lists both matches under the grant.
+3. When the second match has begun, grant AI again: a grant without `--later-missions`
+   does not cover it, and one given after the end of the first is refused. With it, do not
+   grant: the model commands the second match by itself, and the session page lists both
+   matches under the grant.
 
 **Pass:** the session page shows a debrief; the log shows `Mission epoch` with a
 higher number and `Starting new playthrough`; the bridge connects; the commander

@@ -26,6 +26,8 @@ import {
   grantAcknowledgesSquads,
   grantActionLabel,
   grantDialog,
+  GRANT_FOR_NOTHING,
+  grantGoesOn,
   HQ_EXECUTION_NOT_REPORTED,
   hqConstructionGrant,
   hqSquadsGrant,
@@ -1069,7 +1071,16 @@ const grant = (
       );
     }
     const epoch = epochOf(input.epoch, summary);
-    const later = input.laterMissions;
+    // As the page's dialog opens: a renewal does not end the evening unasked.
+    const later = input.laterMissions || (renew && grantGoesOn(summary.grant, serverNow()));
+    if (summary.mission_ended && !later) {
+      return yield* failure(
+        "refused",
+        "MISSION_ENDED",
+        GRANT_FOR_NOTHING.replace("from the Debrief tab", "with `stavka session rewrite`"),
+        "To cover later missions, add --later-missions.",
+      );
+    }
     const dialog = grantDialog(input.session, input.faction, epoch, summary, later, serverNow());
     const description = [
       dialog.lead,
@@ -1077,8 +1088,8 @@ const grant = (
       `Request budget ${input.budget}; expires after ${input.minutes} minutes.`,
     ];
     const squads = grantAcknowledgesSquads(summary);
-    const squadsNote = hqSquadsGrant(summary, later);
-    const constructionNote = hqConstructionGrant(summary, later);
+    const squadsNote = hqSquadsGrant(summary);
+    const constructionNote = hqConstructionGrant(summary);
     // Squads act on the model's choices: the owner confirms that knowingly,
     // as in the page's dialog, unless --yes.
     if (squads.hq_squads === true && squadsNote !== null) {
@@ -1091,7 +1102,7 @@ const grant = (
             ? []
             : [`${constructionNote.title}: ${constructionNote.text}`]),
         ],
-        action: grantActionLabel(summary, later),
+        action: grantActionLabel(summary),
       });
     } else {
       yield* explain(dialog.title, ...description);
@@ -1121,7 +1132,7 @@ export const sessionGrant = define({
     "With --later-missions the grant goes on when the next mission starts, with what is left of its budget and time; revoking it ends it for all of them.",
     "The grantor is the Access identity the deployment verified; the CLI cannot choose it.",
     "On a native seat with squads it prints what the squads do (and, with construction, what Establish tasks spend) and asks for confirmation unless --yes; the grant then acknowledges them.",
-    "On an ended native seat a grant without --later-missions only pays for the debrief.",
+    "Refused without --later-missions once the mission has ended: the debrief is then a matter of `stavka session rewrite`, which needs no grant.",
   ],
   confirms: "on a native seat with squads",
   config: grantConfig,
@@ -1134,7 +1145,7 @@ export const sessionRenew = define({
   control: "the Renew grant button and its dialog (also on the Sessions page)",
   summary: "Renew the AI grant with a new budget and expiry",
   details: [
-    "The same request as `stavka session grant`, and like it for this mission only unless --later-missions is given; refused here when the session has no grant, as the button is absent then.",
+    "The same request as `stavka session grant`, but a grant for later missions that still runs is renewed for them without --later-missions, as the dialog opens on its reach; refused here when the session has no grant, as the button is absent then.",
   ],
   confirms: "on a native seat with squads",
   config: grantConfig,
@@ -1171,7 +1182,7 @@ export const sessionMode = define({
     'Switching to llm needs an AI grant: without one the answer is GRANT_REQUIRED, as the button is disabled with "Grant AI first".',
     "Only the Commander enters degraded mode; it cannot be chosen.",
     "On a native seat, switching to rule gives the seat to the game's own AI commander until llm mode or a new grant takes it back: it asks for confirmation unless --yes.",
-    "On a native HQ session whose mission has ended, llm is refused (BAD_REQUEST): the seat is back with the game, and a grant without --later-missions only pays for the debrief. The war room shows no mode switch then.",
+    "On a native HQ session whose mission has ended, llm is refused (BAD_REQUEST): the seat is back with the game. The war room shows no mode switch then.",
     "Under a grant for later missions the choice also holds for the missions that start later.",
   ],
   confirms: "to rules on a native seat",

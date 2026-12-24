@@ -635,7 +635,8 @@ export const makeSessionEngine = Effect.gen(function* () {
   /**
    * An ended native seat decides nothing more and goes back to the game: it
    * reads `rule` to the addon and to the owner, whatever a grant or a mode
-   * request did since. The grant itself stays: it still pays for the debrief.
+   * request did since. The grant itself stays: the debrief is charged to it,
+   * and it may cover later missions.
    */
   const seatReleased = (meta: Meta): boolean => isHq(meta) && meta.mission_ended;
 
@@ -3969,6 +3970,14 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (request.expires_at_ms <= state.now) {
         return yield* new BadRequest({ message: "the grant has already expired" });
       }
+      // Every end writes its debrief in the same transaction, so nothing of an
+      // ended mission is left for a grant to pay for.
+      if (state.meta.mission_ended && request.later_missions !== true) {
+        return yield* new BadRequest({
+          message:
+            "the mission has ended: a grant for it alone pays for nothing; cover later missions (later_missions: true), or have a debrief that no model wrote rewritten, which needs no grant",
+        });
+      }
       // Squads act on the model's choices only when the owner said so knowingly:
       // a grant that does not acknowledge them, from a page or CLI that did not
       // show them, is refused, and so is one acknowledging squads the epoch
@@ -4007,7 +4016,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             : {}),
         },
         // The grant is the owner's decision to let the models command; an ended
-        // native seat keeps it only for the debrief and for later missions.
+        // native seat keeps it for later missions.
         mode: seatReleased(state.meta) ? "rule" : "llm",
         degraded: null,
         sergeants_suspended: null,
@@ -4018,10 +4027,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       recall(state);
       note(
         state,
-        seatReleased(state.meta)
-          ? `granted by ${request.granted_by} for ${request.request_budget} request(s); the mission has ended, so the grant ${
-              later ? "covers the missions that start later" : "only pays for the debrief"
-            }`
+        state.meta.mission_ended
+          ? `granted by ${request.granted_by} for ${request.request_budget} request(s); the mission has ended, so the grant covers the missions that start later`
           : `llm mode: granted by ${request.granted_by} for ${request.request_budget} request(s)${
               hqSquads(state.meta) ? ", squads on the seat's tasks acknowledged" : ""
             }${later ? ", for this mission and the ones that start later" : ""}`,
