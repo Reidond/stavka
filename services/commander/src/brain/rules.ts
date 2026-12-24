@@ -220,8 +220,9 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
  * never gets a soldier back, so a cap reached by weak ones is a force that can
  * attack nothing. It is the weakest at or below half strength that this
  * Commander raised, at a held objective or standing still, with no known enemy
- * near. Whether a player would see it vanish only the game knows: it answers
- * `cannot_despawn_now`, and another is tried. `mayGo` leaves out more.
+ * near and not at a held one that reads `contested`. Whether a player would see
+ * it vanish only the game knows: it answers `cannot_despawn_now`, and another is
+ * tried. `mayGo` leaves out more.
  */
 export const spentSquad = (
   input: SpentInput,
@@ -237,16 +238,17 @@ export const spentSquad = (
   }
   const candidates = controllable.filter((group) => {
     const memory = input.groups[group.id];
+    const posts = held.filter(
+      (objective) => distance(objective.position, group.position) <= DEFENDED_RADIUS_METERS,
+    );
     return (
       isWeak(group) &&
       mayGo(group) &&
       memory?.spawned === true &&
       !lately(memory.despawn_refused_at_ms) &&
       enemiesNear(world.contacts, group.position, input.threatRangeMeters) === 0 &&
-      (nowMs - (memory.stood?.since_ms ?? nowMs) >= STANDSTILL_MS ||
-        held.some(
-          (objective) => distance(objective.position, group.position) <= DEFENDED_RADIUS_METERS,
-        ))
+      posts.every((objective) => objective.status !== "contested") &&
+      (posts.length > 0 || nowMs - (memory.stood?.since_ms ?? nowMs) >= STANDSTILL_MS)
     );
   });
   return sorted(candidates, (left, right) => left.strength.current - right.strength.current)[0];
@@ -420,7 +422,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
     resources.reinforcement_cooldown_seconds === 0;
   const full = resources !== null && world.groups.length >= resources.max_active_units;
   const quiet = uncontested.filter((objective) => !enemyWithin(objective.position));
-  const spent = affordable && full && quiet.length > 0 ? spentSquad(input, uncontested) : undefined;
+  const spent = affordable && full && quiet.length > 0 ? spentSquad(input, held) : undefined;
 
   const tasks = new Map<string, Task>();
   const assign = (group: GroupState, task: Task) => {
