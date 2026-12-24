@@ -451,6 +451,16 @@ boot, and leaves the rest to Podman: the container is kept when it stops, and
 Podman restarts it after a crash (`--restart=on-failure:5`). A stop through
 the agent is not a failure and stays stopped until the next start or boot.
 
+Podman starts a crashed server again at once, without a pause, and five times
+in all: it counts every such start since somebody last started the server (a
+start, restart or install through the agent, or a boot), and good hours in
+between do not set the count back. The sixth crash leaves the server `failed`
+(Podman 6.2.1, measured on 2026-12-24). After each of them the state is
+`running` again, but every player was dropped and a new mission began, which
+a grant for one mission does not cover. The Host page and
+`pnpm stavka host status` say how often it happened, and the alarm names it
+for 15 minutes (`crash`; `apps/stavka/README.md`, "The alarm").
+
 | Action | Effect |
 |---|---|
 | `host-agent start`, `stop`, `restart`, `install <build>` | The normal way; `pnpm mod:deploy` uses `install` |

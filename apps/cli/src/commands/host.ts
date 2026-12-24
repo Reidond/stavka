@@ -14,6 +14,7 @@ import {
   isActive,
   logNote,
   logQuery,
+  restartsView,
   runSummary,
   runTiming,
   scriptErrorsView,
@@ -50,6 +51,7 @@ import { blocks, facts, section, table } from "../text";
 const serverText = (server: ServerStatus, now: number): string => {
   const bridge = bridgeView(server);
   const errors = scriptErrorsView(server);
+  const restarts = restartsView(server);
   const up = server.state === "running" || server.state === "starting";
   return blocks(
     section(
@@ -86,6 +88,7 @@ const serverText = (server: ServerStatus, now: number): string => {
       ? "There is no game server container on the host. The host agent starts and stops the container but never creates it; the host's own unit does. Start, stop, restart and install need it."
       : null,
     ...bridge.stops.map(({ title, explanation }) => `${title}. ${explanation}`),
+    restarts === null ? null : `${restarts.title}. ${restarts.text}`,
     errors === null || errors.note === null ? null : `${errors.note.title}. ${errors.note.text}`,
   );
 };

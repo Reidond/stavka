@@ -20,6 +20,7 @@ import {
   installRunning,
   type LogFilter,
   parseWaitSeconds,
+  restartsView,
   scriptErrorsView,
   serverTone,
   unreachableAdvice,
@@ -70,6 +71,7 @@ function ServerPanel(props: {
   };
   const bridge = bridgeView(server);
   const errors = scriptErrorsView(server);
+  const restarts = restartsView(server);
   const missing = server.state === "missing";
   const up = server.state === "running" || server.state === "starting";
   const down = server.state === "stopped" || server.state === "failed";
@@ -99,6 +101,9 @@ function ServerPanel(props: {
         {bridge.stops.map(({ title, explanation }) => (
           <Banner key={title + explanation} tone="error" title={title} description={explanation} />
         ))}
+        {restarts === null ? null : (
+          <Banner tone="warn" title={restarts.title} description={restarts.text} />
+        )}
         {errors === null || errors.note === null ? null : (
           <Banner tone="warn" title={errors.note.title} description={errors.note.text} />
         )}

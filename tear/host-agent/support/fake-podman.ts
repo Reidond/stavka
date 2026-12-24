@@ -324,6 +324,21 @@ export class FakePodman {
     if (entry !== undefined) entry.command = SERVER_COMMANDS[addon].split(" ");
   }
 
+  /** The game server's process crashes and Podman starts it again by itself, as `--restart=on-failure` does. */
+  crashServer(): void {
+    const entry = this.#containers.get(SERVER);
+    if (entry === undefined || entry.state !== "running") return;
+    const again = Date.now() + 5;
+    this.#epoch += 1;
+    entry.log.push(
+      { atMs: again - 5, text: "ENGINE    (F): Crashed" },
+      { atMs: again, text: `reforger: mission epoch ${this.#epoch} for this game process` },
+    );
+    entry.startedAtMs = again;
+    entry.restarts = (entry.restarts ?? 0) + 1;
+    this.#sayBridge(entry, again, "connects");
+  }
+
   /** The game server's process ends by itself; Podman has given up restarting it. */
   endServer(exitCode: number, oomKilled = false): void {
     const entry = this.#containers.get(SERVER);

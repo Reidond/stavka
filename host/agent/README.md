@@ -429,7 +429,8 @@ podman exec stavka-host-agent host-agent doctor
 An older agent ignores `agent/bridge.json` and answers without `bridge`; the
 app then shows what `bridge_connected` meant before 0.3.0. An agent older than
 0.6.0 answers without `bridges` and gives the wrong `bridge` for a server with
-both HQ seats on, and one older than 0.7.0 answers without `script_errors`, of
+both HQ seats on, one older than 0.7.0 answers without `script_errors` and one
+older than 0.8.0 without `restarts`, of
 which the app and the CLI then say nothing; an agent that finds the
 `bridge.json` of such a one reads the newest 40 000 lines once more. An agent older
 than 0.4.0 ignores `scenario` in a check request and runs the request's

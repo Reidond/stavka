@@ -147,6 +147,12 @@ export const ServerStatus = Schema.Struct({
    * agent older than 0.7.0 still decodes; its callers then say nothing of them.
    */
   script_errors: Schema.optionalKey(Schema.NullOr(ScriptErrors)),
+  /**
+   * How often Podman started the server again by itself, after a crash, since
+   * somebody last started it; `null` when Podman does not say. Optional so that
+   * the reply of an agent older than 0.8.0 still decodes.
+   */
+  restarts: Schema.optionalKey(Schema.NullOr(Natural)),
   checked_at_ms: EpochMs,
 });
 export type ServerStatus = typeof ServerStatus.Type;

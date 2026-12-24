@@ -2,6 +2,8 @@ import type { SessionSummary } from "@stavka/commander-api";
 import {
   bridgeStopMessage,
   bridgeStops,
+  RESTARTS_COST,
+  restartsTitle,
   scriptErrorsTitle,
   scriptErrorText,
   type ServerStatus,
@@ -20,6 +22,11 @@ const SESSIONS_TIMEOUT = Duration.seconds(15);
  * monitor waits for a good run, so an error that does not come back mails nobody.
  */
 const SCRIPT_ERROR_NEWS_MS = 5 * 60_000;
+/**
+ * How long a server that Podman started again is news: longer than the owner's
+ * monitor waits, so one crash, which dropped every player, mails once.
+ */
+const RESTART_NEWS_SECONDS = 15 * 60;
 
 const about = (name: string, message: string): Trouble => ({
   name,
@@ -101,6 +108,12 @@ const scriptTroubles = (server: ServerStatus): ReadonlyArray<Trouble> => {
     : [about("scripts", `${scriptErrorsTitle(errors)}. The last one: ${scriptErrorText(last)}`)];
 };
 
+/** A server that crashed and runs again; its uptime is since the last time. */
+const restartTroubles = ({ restarts, uptime_seconds: up }: ServerStatus): ReadonlyArray<Trouble> =>
+  restarts == null || restarts === 0 || up === null || up >= RESTART_NEWS_SECONDS
+    ? []
+    : [about("crash", `${restartsTitle(restarts)}. ${RESTARTS_COST}`)];
+
 const hostTroubles = Effect.gen(function* () {
   const host = yield* HostAgent;
   const server = yield* host.call((agent) => agent.server.status());
@@ -109,6 +122,7 @@ const hostTroubles = Effect.gen(function* () {
       ? [
           ...bridgeStops(server).map((stop) => about("bridge", bridgeStopMessage(stop))),
           ...scriptTroubles(server),
+          ...restartTroubles(server),
         ]
       : [about("server", `The game server is not running: ${server.state}.`)];
   const report = yield* host.call((agent) => agent.observe.doctor());
