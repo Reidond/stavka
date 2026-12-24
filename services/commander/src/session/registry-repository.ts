@@ -20,9 +20,12 @@ export interface KnownSession {
 export interface RegistryRepositoryShape {
   readonly upsert: (summary: SessionSummary, atMs: number) => Effect.Effect<void, StorageError>;
   /**
-   * Every live session, then at most `limit` of the others; each kind most
-   * recently updated first. Live: the summary says connected, and its last
-   * tick, or without one its last update, is not before `liveSinceMs`.
+   * Every live session in the order of session and faction, then at most
+   * `limit` of the others, most recently updated first. Live: the summary
+   * says connected, and its last tick, or without one its last update, is
+   * not before `liveSinceMs`. A live row is updated every few seconds, so an
+   * order by that would swap the cards of a match's two sides under the hand
+   * that is about to press a button of one.
    */
   readonly list: (
     limit: number,
@@ -125,7 +128,7 @@ export const makeRegistryRepository = (
         attempt("list sessions", () => [
           ...sql.run(
             `SELECT summary, updated_at_ms FROM sessions WHERE ${LIVE}
-             ORDER BY updated_at_ms DESC`,
+             ORDER BY session_id, faction`,
             liveSinceMs,
           ),
           ...sql.run(

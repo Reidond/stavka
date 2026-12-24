@@ -7,9 +7,9 @@ import { type KnownSession, RegistryRepository } from "./registry-repository";
 import type { StorageError } from "./session-repository";
 
 /**
- * `listSessions` returns every connected session, then this many of the
- * others, each kind newest first: a session that plays is never left out,
- * however many others there are.
+ * `listSessions` returns every connected session, in the order of session and
+ * faction, then this many of the others, newest first: a session that plays is
+ * never left out, however many others there are.
  */
 export const REGISTRY_LIMIT = 200;
 /** A row is dropped after this long without a change, unless its grant lasts longer: 60 days. */

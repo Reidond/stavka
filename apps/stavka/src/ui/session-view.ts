@@ -875,21 +875,6 @@ export const SERVER_FAILED = {
   link: "Open Host",
 } as const;
 
-/**
- * The live sessions in the order the Sessions page lists them: first those the
- * page has a notice for (a game that was refused, a session that waits for its
- * model, or whose sergeants are suspended), then the others, each group as the
- * Commander lists it.
- */
-export const troubleFirst = (
-  rows: ReadonlyArray<SessionSummary>,
-  now: number,
-): ReadonlyArray<SessionSummary> => {
-  const noticed = (row: SessionSummary) =>
-    row.refusal !== undefined || pauseNotices(row, now).length > 0;
-  return [...rows.filter(noticed), ...rows.filter((row) => !noticed(row))];
-};
-
 type Tone = "green" | "red" | "orange" | "blue" | "neutral";
 
 /**

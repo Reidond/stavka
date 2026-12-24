@@ -39,7 +39,6 @@ import {
   noLiveSessions,
   noMatchingSessions,
   SERVER_FAILED,
-  troubleFirst,
 } from "../session-view";
 
 type Overview = ReturnType<typeof useOverview>;
@@ -456,7 +455,7 @@ export function SessionsPage() {
                   )}
                 </div>
               ) : (
-                troubleFirst(groups.live, now).map((summary) => (
+                groups.live.map((summary) => (
                   <LiveSession
                     key={keyOf(summary)}
                     summary={summary}
