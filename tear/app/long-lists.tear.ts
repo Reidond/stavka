@@ -133,8 +133,9 @@ export default test<Act, State, { page: typeof page }>({
     state.wanted = null;
     if (action.op === "companies") {
       tab.send({ as: "mission", seat: "squads" });
-      for (let at = 0; at < action.count; at += 1) tab.send({ as: "company" });
-      return;
+      // One call: Tear's limit for a step covers all its calls, and each of
+      // them waits for the page.
+      return void tab.send({ as: "companies", count: action.count });
     }
     const open = pageOf(snap, state);
     const waits = (id: string): boolean => !state.answered.includes(id);

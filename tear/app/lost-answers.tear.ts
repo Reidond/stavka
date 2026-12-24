@@ -14,6 +14,9 @@
 //   made, and nowhere that it was not.
 // - alerts-hold-still: over a wait with the link cut the page's alerts change
 //   only as the failure itself does, not every second.
+// - cut-is-told: the View cell then says DISCONNECTED, does not call the last
+//   good read younger than the cut, and tries again within 8 s, however long
+//   the cut.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, ownerTabHost, type Snap } from "../support/owner-tab.ts";
@@ -33,8 +36,8 @@ interface State {
   link: "up" | "hold" | "refuse" | "cut";
   /** The write that got no answer, and for how long at least, by the tab's clock. */
   lost: { readonly write: Write; readonly ms: number } | null;
-  /** The last action was a wait with every request refused. */
-  waitedCut: boolean;
+  /** How long every request has been refused at least, by the tab's clock, when the last action was a wait. */
+  waitedCut: number;
 }
 
 /** A write's limit, and how much later the page must have said so. */
@@ -43,6 +46,18 @@ const MARGIN_MS = 15_000;
 const WAIT_MS = 20_000;
 /** What the alerts of a cut link may say in one wait: that a read failed, and how. */
 const MAX_ALERTS = 4;
+/** The longest pause of the war room between two tries. */
+const MAX_PAUSE_MS = 8_000;
+
+/** The page draws an age once a second. */
+const DRAWN_WITHIN_MS = 2_000;
+
+/** The most a duration the page writes, rounded to `22 s` or `2 min`, can stand for. */
+const mostOf = (text: string | undefined): number | null => {
+  const [, amount, unit] = /^(\d+) (s|min)$/.exec(text ?? "") ?? [];
+  if (amount === undefined) return null;
+  return unit === "s" ? Number(amount) * 1000 : (Number(amount) + 0.5) * 60_000;
+};
 
 /** The buttons of each write: the one of the strip, and the one of its dialog. */
 const BUTTONS: Readonly<Record<Write, readonly [open: string, confirm: string]>> = {
@@ -60,7 +75,7 @@ export default test<Act, State, { page: typeof page }>({
   id: "app-lost-answers",
   maxSteps: 7,
   hosts: { page },
-  state: () => ({ link: "up", lost: null, waitedCut: false }),
+  state: () => ({ link: "up", lost: null, waitedCut: 0 }),
   choices(w): Choice<Act>[] {
     const snap = w.snapshots.page as Snap | undefined;
     if (snap === undefined || snap.epoch === 0) return [choice<Act>({ op: "start" })];
@@ -88,7 +103,7 @@ export default test<Act, State, { page: typeof page }>({
     const send = (call: Call): void => {
       w.hosts.page.send(call);
     };
-    state.waitedCut = action.op === "wait" && state.link === "cut";
+    state.waitedCut = action.op === "wait" && state.link === "cut" ? state.waitedCut + WAIT_MS : 0;
     switch (action.op) {
       case "start":
         send({ as: "mission", seat: "squads" });
@@ -119,11 +134,22 @@ export default test<Act, State, { page: typeof page }>({
   check(w) {
     const { look } = w.snapshots.page;
     const { state } = w;
-    if (state.waitedCut) {
+    if (state.waitedCut > 0) {
       assert(
         look.alerts.length <= MAX_ALERTS,
         "alerts-hold-still",
         `over ${WAIT_MS / 1000} s the alerts said ${look.alerts.length} things: ${JSON.stringify(look.alerts.slice(0, 6))}`,
+      );
+      const view = look.view ?? "";
+      const age = mostOf(/read from ([^,]*) ago/.exec(view)?.[1]);
+      const pause = mostOf(/Trying again in ([^.]*)\./.exec(view)?.[1]);
+      assert(
+        view.startsWith("DISCONNECTED") &&
+          age !== null &&
+          age + DRAWN_WITHIN_MS >= state.waitedCut &&
+          (pause === null || pause <= MAX_PAUSE_MS),
+        "cut-is-told",
+        `every request was refused for ${state.waitedCut / 1000} s, and the page says "${view}"`,
       );
     }
     if (state.lost !== null && givenUp(state)) {
