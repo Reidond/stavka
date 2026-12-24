@@ -150,7 +150,8 @@ const BUILDS = but(`GET ${O}/host/builds`, {
 
 const CASES: Readonly<Record<string, Case>> = {
   "who is in control: the model": room({}, [], {
-    says: ["In controlAI"],
+    // Which mission it is stands in words, not only in what hovering over it says.
+    says: ["In controlAI", "balanced doctrine · epoch 3"],
     // The strip has that cell only while the view is not current.
     never: ["ViewSTALE", "ViewDISCONNECTED"],
     offers: ["Switch to rules", "End mission", "Revoke AI"],
