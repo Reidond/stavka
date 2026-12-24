@@ -26,6 +26,7 @@ import {
   probesTodayText,
   probeTone,
   providerStates,
+  saveChanges,
   saveStep,
   saveStepText,
   saveSummary,
@@ -200,7 +201,9 @@ function TierEditor(props: {
         })}
       </ul>
       <div className="flex items-center justify-between gap-4 p-3">
-        <span className="text-xs text-fg-muted">{saveSummary(props.mapping, drafts)}</span>
+        <span className="text-xs text-fg-muted">
+          {saveChanges(props.mapping, drafts) ? saveSummary(props.mapping, drafts) : null}
+        </span>
         <Button
           variant="primary"
           disabled={settings === undefined}

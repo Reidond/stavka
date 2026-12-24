@@ -430,9 +430,13 @@ export class Tab {
       .markers;
   }
 
-  /** Presses the control with this name, in the open dialog when there is one; `false` when it is not to be had. */
-  async press(name: string): Promise<boolean> {
-    return (await this.#send<{ readonly pressed: boolean }>({ op: "press", name })).pressed;
+  /**
+   * Presses the control with this name, in the open dialog when there is one,
+   * or with `like` the first whose name the pattern finds; `false` when it
+   * is not to be had.
+   */
+  async press(name: string, like = false): Promise<boolean> {
+    return (await this.#send<{ readonly pressed: boolean }>({ op: "press", name, like })).pressed;
   }
 
   /** Types over the `nth` field with this name; `false` when it is not to be had. */

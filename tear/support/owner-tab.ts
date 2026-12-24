@@ -71,8 +71,11 @@ export type Call =
   | { readonly as: "shows"; readonly text: string }
   /** The game ends the mission and leaves. */
   | { readonly as: "mission-ends" }
-  /** Presses the control with this name, in the open dialog when there is one. */
-  | { readonly as: "press"; readonly name: string }
+  /**
+   * Presses the control with this name, in the open dialog when there is one;
+   * with `like`, the first control whose name the pattern finds.
+   */
+  | { readonly as: "press"; readonly name: string; readonly like?: true }
   /** Tab until the keyboard is on one of these, once round the page at most, and then these keys. */
   | {
       readonly as: "keys";
@@ -474,7 +477,7 @@ export const ownerTabHost = (
           await until(trial, "the end", (look) => look.text.includes("Mission ended"));
           return true;
         case "press": {
-          const pressed = await trial.tab.press(call.name);
+          const pressed = await trial.tab.press(call.name, call.like);
           await settled(trial);
           await read(trial);
           return pressed;

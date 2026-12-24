@@ -20,8 +20,10 @@ import {
   installRunning,
   type LogFilter,
   parseWaitSeconds,
+  restartEffects,
   scriptErrorsView,
   serverTone,
+  stopEffects,
   unreachableAdvice,
   unreachableTitle,
 } from "../host-view";
@@ -154,11 +156,7 @@ function ServerPanel(props: {
           <ConfirmAction
             label="Restart"
             title="Restart the game server?"
-            description={`The server stops and starts again. ${
-              server.player_count === null || server.player_count === 0
-                ? "Anyone connected is dropped"
-                : `${server.player_count} connected player${server.player_count === 1 ? " is" : "s are"} dropped`
-            } and the running mission ends.`}
+            description={restartEffects(server.player_count)}
             confirmLabel="Restart server"
             disabled={missing || lifecycle.pending}
             pending={running === "restart"}
@@ -167,7 +165,7 @@ function ServerPanel(props: {
           <ConfirmAction
             label="Stop"
             title="Stop the game server?"
-            description="The server stops and stays stopped until it is started again. Anyone connected is dropped and the running mission ends."
+            description={stopEffects(server.player_count)}
             confirmLabel="Stop server"
             disabled={missing || down || lifecycle.pending}
             pending={running === "stop"}

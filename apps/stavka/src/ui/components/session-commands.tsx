@@ -3,7 +3,6 @@ import { Effect } from "effect";
 
 import { clock } from "../format";
 import { useCaughtUp, useLatest, usePolled } from "../hooks";
-import { cn } from "../kit/cn";
 import { Badge, Empty, LoadingPane } from "../kit/feedback";
 import { SectionLabel } from "../kit/layout";
 import { RowButton, Rows } from "../kit/rows";
@@ -180,27 +179,18 @@ export function SessionCommands(props: {
           />
         )}
       </section>
-      <section
-        aria-label={UNMATCHED_TITLE}
-        className={cn(
-          "flex min-h-0 flex-col border-t border-line bg-raised",
-          some ? "flex-2" : "shrink-0",
-        )}
-      >
-        <header className="flex shrink-0 flex-col gap-1 px-3 py-2">
-          <SectionLabel>
-            {UNMATCHED_TITLE}
-            {some ? ` (${unmatched.length})` : ""}
-          </SectionLabel>
-          <p className="m-0 text-xs text-fg-muted">
-            {unmatched === undefined
-              ? "This Commander version does not report them."
-              : some
-                ? UNMATCHED_EXPLANATION
-                : "None. Every receipt so far answers a command this Commander sent."}
-          </p>
-        </header>
-        {some ? (
+      {/* Without one there is nothing to say: the tab's label counts them when there are. */}
+      {some ? (
+        <section
+          aria-label={UNMATCHED_TITLE}
+          className="flex min-h-0 flex-2 flex-col border-t border-line bg-raised"
+        >
+          <header className="flex shrink-0 flex-col gap-1 px-3 py-2">
+            <SectionLabel>
+              {UNMATCHED_TITLE} ({unmatched.length})
+            </SectionLabel>
+            <p className="m-0 text-xs text-fg-muted">{UNMATCHED_EXPLANATION}</p>
+          </header>
           <ol className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain border-t border-line bg-panel p-0">
             {unmatched.map((receipt) => (
               <UnmatchedRow
@@ -210,8 +200,8 @@ export function SessionCommands(props: {
               />
             ))}
           </ol>
-        ) : null}
-      </section>
+        </section>
+      ) : null}
     </div>
   );
 }

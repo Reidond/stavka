@@ -14,9 +14,11 @@ import {
   isActive,
   logNote,
   logQuery,
+  restartEffects,
   runSummary,
   runTiming,
   scriptErrorsView,
+  stopEffects,
   unreachableAdvice,
   unreachableTitle,
 } from "@stavka/app/view/host";
@@ -152,16 +154,9 @@ export const hostRestart = define({
     Effect.gen(function* () {
       const operator = yield* Operator;
       const before = yield* readServer;
-      const players = before?.player_count ?? null;
       yield* confirm({
         title: "Restart the game server?",
-        description: [
-          `The server stops and starts again. ${
-            players === null || players === 0
-              ? "Anyone connected is dropped"
-              : `${players} connected player${players === 1 ? " is" : "s are"} dropped`
-          } and the running mission ends.`,
-        ],
+        description: [restartEffects(before?.player_count ?? null)],
         action: "Restart server",
       });
       const server = yield* operator.call((api) => api.host.restart());
@@ -174,17 +169,19 @@ export const hostStop = define({
   page: "Host",
   control: "the Stop button and its dialog",
   summary: "Stop the game server",
-  details: ["Prints the dialog's text and asks for confirmation unless --yes.", TIMEOUT_NOTE],
+  details: [
+    "Prints the dialog's text, with the number of connected players, and asks for confirmation unless --yes.",
+    TIMEOUT_NOTE,
+  ],
   confirms: true,
   config: {},
   run: () =>
     Effect.gen(function* () {
       const operator = yield* Operator;
+      const before = yield* readServer;
       yield* confirm({
         title: "Stop the game server?",
-        description: [
-          "The server stops and stays stopped until it is started again. Anyone connected is dropped and the running mission ends.",
-        ],
+        description: [stopEffects(before?.player_count ?? null)],
         action: "Stop server",
       });
       const server = yield* operator.call((api) => api.host.stop());
