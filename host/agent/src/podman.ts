@@ -19,6 +19,11 @@ export interface ContainerInfo {
   readonly exitCode: number | null;
   /** Whether the kernel ended it because its memory ran out; `null` in a list, which does not say. */
   readonly oomKilled: boolean | null;
+  /**
+   * Whether somebody stopped it, through this agent or on the host, since it
+   * was last started (podman 6.2.1); `null` in a list, which does not say.
+   */
+  readonly stoppedByUser: boolean | null;
   readonly startedAtMs: number | null;
   /**
    * How often Podman itself has started it again since someone last started or

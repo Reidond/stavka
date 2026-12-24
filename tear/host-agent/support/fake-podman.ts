@@ -35,7 +35,11 @@ export type Outcome = "passed" | "failed" | "blocked" | "timeout" | "no-result" 
  * load), crash on the way up until Podman gives up on it, or crash once a
  * moment later, whereupon Podman starts it again (`--restart=on-failure`) and
  * the next process says nothing, or connects; or do the last of these before
- * Podman has answered the call that started it.
+ * Podman has answered the call that started it. `ends` is a build whose
+ * scripts do not compile: the game says so and ends by itself with code 0
+ * (`host/README.md`, "Findings"), and Podman, which starts only a process that
+ * failed again, leaves it. `no-profile` is the image that refuses to start the
+ * game and ends as well.
  */
 export type Game =
   | "connects"
@@ -45,7 +49,9 @@ export type Game =
   | "crashes"
   | "crashes-once"
   | "crashes-then-connects"
-  | "crashes-first";
+  | "crashes-first"
+  | "ends"
+  | "no-profile";
 
 /**
  * How the game server's unit starts the game: with the addon from the
@@ -102,6 +108,8 @@ export interface Container {
   startedAtMs: number | null;
   /** How often Podman started it again by itself since someone last did (podman 6.2.1). */
   restarts?: number;
+  /** Somebody stopped it; Podman says so (`State.StoppedByUser`) until it is started again. */
+  stoppedByUser?: boolean;
   readonly createdAtMs: number;
   readonly labels: Readonly<Record<string, string>>;
   readonly create: CreateBody | null;
@@ -179,13 +187,19 @@ const logStream = (lines: ReadonlyArray<{ atMs: number; text: string }>): Buffer
   );
 
 /** The game's `-logStats` line. */
-const STATISTICS = (players: number): string =>
+export const STATISTICS = (players: number): string =>
   `DEFAULT      : FPS: 60.0, frame time (avg: 16.7 ms), Mem: 207974 kB, Player: ${players}, AI: 0`;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-/** How long after its start a server that crashes once does so. */
+/** How long after its start a server that crashes once does so, or one that ends by itself. */
 const CRASH_AFTER_MS = 300;
+
+/** What a game process writes before it ends by itself, and its code. */
+const LAST_WORDS: Partial<Record<Game, string>> = {
+  ends: 'SCRIPT    (E): Can\'t compile "Game" script module!',
+  "no-profile": "reforger: /profile/stavka.json does not exist; not starting the server",
+};
 
 /** How long a lifecycle call of the server takes, so that two of them could overlap. */
 const LIFECYCLE_MS = 80;
@@ -235,8 +249,17 @@ export class FakePodman {
   installed: () => string | null = () => null;
   /** The game process that runs now is slow to stop (a full server that saves its state). */
   slowToStop = false;
+  /** What the time is where Podman and the game run; a test moves it with the agent's. */
+  now: () => number = () => Date.now();
+  /** Whether the unit starts the game with `-logStats`. */
+  statistics = true;
+  /** How many looks at the game server get no answer once Podman has restarted it the next time. */
+  looksLostAfterRestart = 0;
+  #looksToLose = 0;
   /** When the game process that runs now crashes, and what it does then. */
   #crash: { readonly atMs: number; readonly run: () => void } | null = null;
+  /** The server's container while its unit is stopped. */
+  #unit: Container | null = null;
 
   constructor(
     socket: string,
@@ -340,6 +363,45 @@ export class FakePodman {
     entry.startedAtMs = again;
     entry.restarts = (entry.restarts ?? 0) + 1;
     this.#sayBridge(entry, again, "connects");
+  }
+
+  /**
+   * The owner stops the server on the host, past the agent: with `podman stop`,
+   * or with its unit, which removes the container too.
+   */
+  stopServer(unit = false): void {
+    const entry = this.#containers.get(SERVER);
+    if (entry === undefined) return;
+    this.#endServer(entry, 0);
+    entry.stoppedByUser = true;
+    if (!unit) return;
+    this.#containers.delete(SERVER);
+    this.#unit = entry;
+  }
+
+  /** The unit is started again: its container is there and runs. */
+  startUnit(): void {
+    if (this.#unit === null) return;
+    this.#containers.set(SERVER, this.#unit);
+    this.#startServer(this.#unit);
+    this.#unit = null;
+  }
+
+  /** How many looks at the game server get no answer from now on. */
+  get looksToLose(): number {
+    return this.#looksToLose;
+  }
+
+  /** Podman answers looks at the game server again. */
+  answerLooks(): void {
+    this.looksLostAfterRestart = 0;
+    this.#looksToLose = 0;
+  }
+
+  /** The game writes a line now, if it runs. */
+  serverSays(text: string): void {
+    const entry = this.#containers.get(SERVER);
+    if (entry?.state === "running") entry.log.push({ atMs: this.now(), text });
   }
 
   /** The game server's process ends by itself; Podman has given up restarting it. */
@@ -507,7 +569,7 @@ export class FakePodman {
     this.#crash = null;
     this.slowToStop = false;
     if (entry.state !== "running") return;
-    const now = Date.now();
+    const now = this.now();
     const connected = entry.log.some(
       (line) =>
         line.atMs >= (entry.startedAtMs ?? now) && line.text.endsWith("Commander connected."),
@@ -526,13 +588,24 @@ export class FakePodman {
     const game = this.games.get(this.installed() ?? "") ?? this.game;
     this.#endServer(entry, 0);
     // The new process starts a moment after the old one ended, in the same second or not.
-    const now = Date.now() + 5;
+    const now = this.now() + 5;
     this.#epoch += 1;
     entry.state = "running";
     entry.exitCode = null;
     entry.oomKilled = false;
+    entry.stoppedByUser = false;
     entry.startedAtMs = now;
     entry.restarts = game === "crashes" ? 5 : game === "crashes-first" ? 1 : 0;
+    const lastWords = LAST_WORDS[game];
+    if (lastWords !== undefined) {
+      const run = () => {
+        entry.log.push({ atMs: this.now(), text: lastWords });
+        this.#endServer(entry, 0);
+      };
+      this.#crash = { atMs: Date.now() + CRASH_AFTER_MS, run };
+    }
+    // The image says this once it has nothing left to refuse the start for.
+    if (game === "no-profile") return;
     entry.log.push({
       atMs: now,
       text: `reforger: mission epoch ${this.#epoch} for this game process`,
@@ -545,18 +618,18 @@ export class FakePodman {
     }
     if (game === "crashes-first") entry.log.push({ atMs: now, text: "ENGINE    (F): Crashed" });
     if (game === "crashes-once" || game === "crashes-then-connects") {
-      const atMs = now + CRASH_AFTER_MS;
       const run = () => {
-        const again = atMs + 5;
-        entry.log.push({ atMs, text: "ENGINE    (F): Crashed" });
+        const again = now + CRASH_AFTER_MS + 5;
+        entry.log.push({ atMs: again - 5, text: "ENGINE    (F): Crashed" });
         entry.startedAtMs = again;
         entry.restarts = 1;
         if (game === "crashes-then-connects") this.#sayBridge(entry, again, "connects");
       };
-      this.#crash = { atMs, run };
+      this.#crash = { atMs: Date.now() + CRASH_AFTER_MS, run };
     }
+    if (game === "ends") return;
     this.#sayBridge(entry, now, game === "crashes-first" ? "connects" : game);
-    entry.log.push({ atMs: now, text: STATISTICS(0) });
+    if (this.statistics) entry.log.push({ atMs: now, text: STATISTICS(0) });
   }
 
   #sayBridge(entry: Container, atMs: number, game: Game): void {
@@ -676,6 +749,11 @@ export class FakePodman {
     const patience =
       1000 * Number(url.searchParams.get(verb === "/stop" ? "timeout" : "t") ?? "10");
 
+    if (name === SERVER && method === "GET" && this.#looksToLose > 0) {
+      this.#looksToLose -= 1;
+      request.socket.destroy();
+      return;
+    }
     if (verb === "/json" && method === "GET") {
       this.#record("inspect", request, path, name);
       if (entry === undefined) return json(response, 404, { message: "no such container" });
@@ -687,6 +765,8 @@ export class FakePodman {
           Status: entry.state,
           ExitCode: entry.exitCode ?? 0,
           OOMKilled: entry.oomKilled ?? false,
+          // Podman leaves it out when it is not so.
+          ...(entry.stoppedByUser === true ? { StoppedByUser: true } : {}),
           StartedAt:
             entry.startedAtMs === null
               ? "0001-01-01T00:00:00Z"
@@ -761,6 +841,7 @@ export class FakePodman {
             entry.state = "exited";
             entry.exitCode = exitCode;
           }
+          entry.stoppedByUser = true;
           this.#wake(entry.name, exitCode);
         },
         patience,
@@ -778,8 +859,11 @@ export class FakePodman {
         path,
         entry.name,
         () => {
-          if (entry.name === SERVER) this.#startServer(entry);
-          else {
+          if (entry.name === SERVER) {
+            this.#startServer(entry);
+            this.#looksToLose = this.looksLostAfterRestart;
+            this.looksLostAfterRestart = 0;
+          } else {
             entry.state = "running";
             entry.startedAtMs = Date.now();
           }

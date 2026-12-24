@@ -999,8 +999,8 @@ restarted on the build and its bridge then stopped (`server.bridge.state` is
 document and exits non-zero with the reason: the HTTP status the bridge
 stopped after and its usual cause (401/403: the profile's credentials or the
 Access policy; 409: a replayed epoch; 400: a body the Commander refused). When
-the build crashed the server, or did not connect where the one before was
-connected, the agent goes back to that one (`agent/README.md`, "The way back
+the build crashed the server, ended it because it does not compile, or did not
+connect where the one before was connected, the agent goes back to that one (`agent/README.md`, "The way back
 from a build that does not work"): `status` is `failed`, `server` shows the
 older build, and the task exits non-zero with the reason. `--wait 0` keeps the
 new build whatever happens.

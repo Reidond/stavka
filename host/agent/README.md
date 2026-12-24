@@ -153,6 +153,12 @@ before it when
   reports it as crashed, or its `RestartCount` is above 0, even if the process
   it started again has connected by then. A restart by hand or by the agent
   sets that count to 0 (seen on podman 6.2.1); or
+- the game ended by itself with code 0 on the new build, as it does when the
+  addon does not compile (`../README.md`, "Findings"). Podman leaves such a
+  server stopped. One that somebody stopped on the host during the wait
+  (`State.StoppedByUser`, or no container after a stop of the unit) says
+  nothing about the build: it stays, the server stays stopped, and the
+  `message` says so; or
 - the bridge of the new build stopped, or did not connect, and the bridge of the
   build before it was connected when the install began. That it was connected
   shows that the profile, the credentials and the Commander were in order.
@@ -249,9 +255,11 @@ longer for the container, and then records `timeout` and removes it. The
 of every scenario, with the command's limit 30 s inside it.
 
 `install` copies the build, restarts the container and waits for the bridge
-only while the server is up and the bridge has not stopped: a server that
-refuses to start without its profile, or that crashes, returns `installed` at
-once, and so does one whose bridge stopped, with the reason in `message`.
+only while the server is up and the bridge has not stopped. A server that
+refuses to start without its profile, that crashes or ends, or whose bridge
+stopped, ends the wait at once: the host goes back to the build before, or,
+where there is none, the install ends as `installed` with the reason in
+`message`.
 
 ## The bridge's state
 

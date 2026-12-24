@@ -247,8 +247,9 @@ export class Agent {
       }
       try {
         const reply = await this.request("GET", "/v1/server");
-        // With Podman away the agent is up when it says so.
-        if (reply.status === 200 || (this.podman.down && reply.status === 503)) return true;
+        // With Podman away the agent is up when it says so, and so it is with a record it cannot read.
+        if (reply.status === 200 || reply.status === 500) return true;
+        if (this.podman.down && reply.status === 503) return true;
       } catch {
         // Not listening yet.
       }
