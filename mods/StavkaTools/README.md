@@ -836,9 +836,11 @@ output says so. The head of the file has the details.
 | `beside` | A player's HQ layout stands 60 m from the HQ point before the truck is there | Stavka places none, and the task stays until that layout is gone |
 | `task` | Somebody is on the task and the truck becomes a player's | The task stays; with nobody there it ends 600 s later |
 | `removed` | A player takes the paid layout down | The Commander hears nothing of lost supplies; they lie in a crate there |
+| `lost` | Somebody is on the task and the truck is destroyed | The task stays |
 
-Without the case all four run in one match, about 45 minutes. A player who sits
-in the truck is not covered: that needs a client.
+Without the case the first four run in one match, about 20 minutes; `lost` costs
+the side its only truck and runs alone, two minutes. A player who sits in the
+truck is not covered: that needs a client.
 
 **What a native run must show** (`-stavkaSmokeHqLogistics 1`, with
 `StavkaHqConstructionChecks`): options only after a negotiated connect and

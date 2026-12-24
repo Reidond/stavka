@@ -2,7 +2,8 @@
 // authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqTogether 1
 //   [-stavkaSmokeHqFaction US|USSR]            (default US)
-//   [-stavkaSmokeHqTogetherCase layout|beside|task|removed]  (default: all four)
+//   [-stavkaSmokeHqTogetherCase layout|beside|task|removed|lost]
+//                                              (default: all but lost, in this order)
 //   [-stavkaSmokeMinutes N]                    (default 80; the wall on world time)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
@@ -33,6 +34,9 @@
 //   removed  a player takes the paid layout down. The reason the Commander gets
 //            must say nothing of lost supplies, and the refund must lie at the
 //            place, as for a layout a player placed.
+//   lost     as task, but the truck is destroyed before the crew is in it: the
+//            task must stay all the same. The side has no other truck after
+//            that, so this case runs alone.
 //
 // The headquarters and the truck are filled up between the cases (FORCED). The
 // result is $profile:stavka-hq-together-smoke-result.json.
@@ -90,6 +94,7 @@ class StavkaHqTogetherSmoke
   // removed: where the layout stood, and the supplies in crates there.
   vector place;
   float crate;
+  float cratesBefore;
 
   static bool Requested()
   {
@@ -105,7 +110,7 @@ class StavkaHqTogetherSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqTogetherCase", named) && cases.Contains(named)) cases = {named};
+    if (System.GetCLIParam("stavkaSmokeHqTogetherCase", named) && (cases.Contains(named) || named == "lost")) cases = {named};
     StavkaConfig shared = new StavkaConfig();
     shared.enabled = true;
     shared.hqMode = true;
@@ -181,7 +186,26 @@ class StavkaHqTogetherSmoke
       Finish("every case came up");
       return;
     }
+    Clear();
     Enter("option", now);
+  }
+
+  // A case that failed leaves an unbuilt layout, and there may be no site but
+  // that one: the next case starts without it.
+  void Clear()
+  {
+    SCR_CampaignBuildingManagerComponent manager = StavkaHqConstruction.Manager();
+    if (!manager) return;
+    array<IEntity> left = {};
+    foreach (SCR_CampaignBuildingCompositionComponent hq : manager.GetHQBuildingCompositions())
+    {
+      if (hq && !hq.IsCompositionSpawned()) left.Insert(hq.GetOwner());
+    }
+    foreach (IEntity unbuilt : left)
+    {
+      Log("FORCED: the unbuilt HQ layout at " + unbuilt.GetOrigin().ToString() + ", left by the last case, is taken away.");
+      SCR_EntityHelper.DeleteEntityAndChildren(unbuilt);
+    }
   }
 
   // ---------------------------------------------------------------- the world
@@ -475,7 +499,7 @@ class StavkaHqTogetherSmoke
       Enter("beside", now);
       return;
     }
-    if (Case() == "task" && underWay)
+    if ((Case() == "task" && underWay) || (Case() == "lost" && vehicle && group && !crewed && !build.truck))
     {
       truck = vehicle;
       SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
@@ -483,8 +507,15 @@ class StavkaHqTogetherSmoke
       if (!task || !soldier) return;
       assignee = SCR_TaskExecutor.FromEntity(soldier);
       task.AddTaskAssignee(assignee, false);
-      SCR_VehicleSpawnProtectionComponent.s_StavkaTaken = truck;
-      Log("SIMULATED: a soldier stands in for a player's group on " + taskId + " (" + Assignees().ToString() + " assignee), and its truck is player #" + FAKE_PLAYER_ID.ToString() + "'s.");
+      string fate = "is player #" + FAKE_PLAYER_ID.ToString() + "'s";
+      if (Case() == "task") SCR_VehicleSpawnProtectionComponent.s_StavkaTaken = truck;
+      else
+      {
+        SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(truck.FindComponent(SCR_DamageManagerComponent));
+        if (damage) damage.Kill(Instigator.CreateInstigator(null));
+        fate = "is destroyed";
+      }
+      Log("SIMULATED: a soldier stands in for a player's group on " + taskId + " (" + Assignees().ToString() + " assignee), and its truck " + fate + ".");
       endedAt = -1;
       Enter("kept", now);
       return;
@@ -628,8 +659,8 @@ class StavkaHqTogetherSmoke
     if (!build.done)
     {
       if (now - phaseAt < 240) return;
-      Log("task: " + taskId + " was not ended without the truck; another one may be on its way. The task is cancelled.");
-      Unproven("task: the task stays under a group that is on it", "another truck was free");
+      Log(Case() + ": " + taskId + " was not ended without the truck; another one may be on its way. The task is cancelled.");
+      Unproven(Case() + ": the task stays under a group that is on it", "another truck was free");
       CommanderCancels();
       PlayerLeaves();
       NextCase(now);
@@ -637,8 +668,11 @@ class StavkaHqTogetherSmoke
     }
     if (endedAt < 0) endedAt = now;
     if (TaskLive() && now - endedAt < STAYS_SECONDS) return;
-    string how = "Stavka stopped " + Math.Round(endedAt - phaseAt).ToString() + " s after the player took the truck: " + build.doneWhy + " (" + build.doneDetail + "); the game's task " + StavkaHqConstructionChecks.TaskOutcome(engine, taskId) + ", " + Assignees().ToString() + " assignee";
-    if (Check(TaskLive(), "task: with the truck taken by a player and no other to be had, the task stays under the group that is on it", how)) { Enter("bound", now); return; }
+    string how = "Stavka stopped " + Math.Round(endedAt - phaseAt).ToString() + " s after it lost the truck: " + build.doneWhy + " (" + build.doneDetail + "); the game's task " + StavkaHqConstructionChecks.TaskOutcome(engine, taskId) + ", " + Assignees().ToString() + " assignee";
+    string label = "task: with the truck taken by a player and no other to be had, the task stays under the group that is on it";
+    if (Case() == "lost") label = "lost: with Stavka's truck destroyed the task stays under the group that is on it";
+    if (Check(TaskLive(), label, how) && Case() == "task") { Enter("bound", now); return; }
+    if (TaskLive()) CommanderCancels();
     PlayerLeaves();
     NextCase(now);
   }
@@ -663,7 +697,9 @@ class StavkaHqTogetherSmoke
     place = build.composition.GetOrigin();
     SCR_EditableEntityComponent editable = SCR_EditableEntityComponent.Cast(build.composition.FindComponent(SCR_EditableEntityComponent));
     if (!editable) return;
-    Log("SIMULATED: a player takes the paid layout of " + taskId + " down; " + Math.Round(Crates(place)).ToString() + " supplies in crates there.");
+    // An earlier case may have left one there.
+    cratesBefore = Crates(place);
+    Log("SIMULATED: a player takes the paid layout of " + taskId + " down.");
     editable.Delete(true, true);
     Enter("removed", now);
   }
@@ -674,9 +710,9 @@ class StavkaHqTogetherSmoke
     if (TaskLive()) { Late(now, TASK_SECONDS, "removed: the task ends"); return; }
     if (now - phaseAt < 10 && !wire.Saw("/api/tick", "Stavka cancelled it: " + build.doneDetail)) return;
     float crates = Crates(place);
-    string where = Box() + ", " + Math.Round(crates).ToString() + " in crates at the place";
+    string where = Box() + ", in crates at the place " + Math.Round(cratesBefore).ToString() + " -> " + Math.Round(crates).ToString();
     Check(wire.Saw("/api/tick", "Stavka cancelled it: " + build.doneDetail) && !build.doneDetail.Contains("lost"), "removed: the Commander is told why, and nothing of lost supplies", build.doneDetail + "; " + where);
-    Check(BoxSame() && Math.AbsFloat(crates - CATALOG) < 0.5, "removed: the refund lies at the place, as for a layout a player placed", where);
+    Check(BoxSame() && Math.AbsFloat(crates - cratesBefore - CATALOG) < 0.5, "removed: the refund lies at the place, as for a layout a player placed", where);
     NextCase(now);
   }
 
