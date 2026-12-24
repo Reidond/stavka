@@ -1,13 +1,25 @@
 import type { SessionSummary } from "@stavka/commander-api";
-import { bridgeStopMessage, bridgeStops } from "@stavka/host-api";
+import {
+  bridgeStopMessage,
+  bridgeStops,
+  scriptErrorsTitle,
+  scriptErrorText,
+  type ServerStatus,
+} from "@stavka/host-api";
 import { Clock, Duration, Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { type Alarm, AppApi, type Trouble } from "../api";
+import { pauseCause } from "../ui/pause-view";
 import { HostAgent } from "./host-agent";
 import { Commander, describeFailure } from "./upstream";
 
 const SESSIONS_TIMEOUT = Duration.seconds(15);
+/**
+ * How long an error in the addon's scripts is news: half the time the owner's
+ * monitor waits for a good run, so an error that does not come back mails nobody.
+ */
+const SCRIPT_ERROR_NEWS_MS = 5 * 60_000;
 
 const about = (name: string, message: string): Trouble => ({
   name,
@@ -64,7 +76,7 @@ const sessionTroubles = (summary: SessionSummary, now: number): ReadonlyArray<Tr
     troubles.push({
       name: "model",
       session,
-      message: `${name}: no model commands: ${summary.degraded.reason}`,
+      message: `${name}: no model commands: ${pauseCause(summary.degraded, "commander")}`,
       since_ms: summary.degraded.since_ms,
     });
   }
@@ -72,11 +84,21 @@ const sessionTroubles = (summary: SessionSummary, now: number): ReadonlyArray<Tr
     troubles.push({
       name: "sergeants",
       session,
-      message: `${name}: the squads' fast model is off: ${summary.sergeants_suspended.reason}`,
+      message: `${name}: the squads' fast model is off: ${pauseCause(summary.sergeants_suspended, "sergeant")}`,
       since_ms: summary.sergeants_suspended.since_ms,
     });
   }
   return troubles;
+};
+
+/** By the host's clock, which also wrote the time of the error. */
+const scriptTroubles = (server: ServerStatus): ReadonlyArray<Trouble> => {
+  const errors = server.script_errors;
+  const last = errors?.last;
+  if (errors == null || last?.at_ms == null) return [];
+  return server.checked_at_ms - last.at_ms > SCRIPT_ERROR_NEWS_MS
+    ? []
+    : [about("scripts", `${scriptErrorsTitle(errors)}. The last one: ${scriptErrorText(last)}`)];
 };
 
 const hostTroubles = Effect.gen(function* () {
@@ -84,7 +106,10 @@ const hostTroubles = Effect.gen(function* () {
   const server = yield* host.call((agent) => agent.server.status());
   const troubles =
     server.state === "running"
-      ? bridgeStops(server).map((stop) => about("bridge", bridgeStopMessage(stop)))
+      ? [
+          ...bridgeStops(server).map((stop) => about("bridge", bridgeStopMessage(stop))),
+          ...scriptTroubles(server),
+        ]
       : [about("server", `The game server is not running: ${server.state}.`)];
   const report = yield* host.call((agent) => agent.observe.doctor());
   const disk = report.findings.find((finding) => finding.name === "disk");

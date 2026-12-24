@@ -518,9 +518,10 @@ objective that does not say is treated as before the field existed.
 one as `superseded`, so an order is sent only when it changes something. The
 rule commander leaves a group on its order while that order still has a point.
 It orders only groups without one: idle, finished, failed, or stale (the group
-idle two minutes after the order, or a move, attack or sweep older than sixteen
-minutes, one more than the addon's own deadline). It gives up a kept order in
-four cases only: a garrison above the doctrine's share returns its newest
+idle two minutes after the order, a move, attack or sweep older than sixteen
+minutes, one more than the addon's own deadline, or an order that names no
+objective, such as a sergeant's, older than five minutes). It gives up a kept
+order in four cases only: a garrison above the doctrine's share returns its newest
 defenders to the attack, a held objective threatened with nobody on it and
 nobody free calls the nearest attacker home, an assault that is lost or a
 squad too weak for it withdraws, and a spent squad is retired (below). A squad
@@ -546,9 +547,11 @@ that pulls back would find every defended base empty. The rule commander:
 - attacks an objective only with squads ordered in together that count at least
   twice its known defenders (`ASSAULT_RATIO`), and takes one with fewer than
   four known to have four (`UNSEEN_DEFENDERS`): two sound squads go together,
-  and one alone waits for another. A free squad joins an assault that is still
-  short of soldiers before it starts another. Until there are enough they gather
-  at the held objective nearest the target. Only the known defenders count for a squad
+  and one alone waits for another. An assault that is under way takes more
+  squads as long as all of them together at least match the known defenders
+  (`HOLD_RATIO`). A free squad joins an assault that is still short of soldiers
+  before it starts another. Until there are enough they gather at the held
+  objective nearest the target. Only the known defenders count for a squad
   that can reach no such objective, and for one that gets no company soon: no
   squad can be raised now or is on its way, no spent one can make room, no sound
   one is attacking, and the free ones count fewer than eight soldiers together;
@@ -576,16 +579,16 @@ time: the next goes once a new squad has appeared, or after five minutes
 (`RETIRE_AGAIN_MS`). A squad the game would not remove keeps its post for as
 long, and another is tried.
 
-No squad vanishes before a player's eyes. A squad a player holds is never
-ordered at all, a despawn included, and the addon refuses to remove one with a
-living player of either side near it (section 8). An addon from before
-2026-12-23 does not refuse, and the wire does not say where the players are, so
-the rules also retire none while the snapshot counts a player of the faction in
-the game. A full cap of worn squads then stays as it is for as long as one is.
-That check can go once the live server runs the newer addon. *Away decision,
-2026-12-23.* Before it, on the live Arland server, worn squads filled the cap
-after 0.5 to 2.6 hours of a match and no order was given again, for up to 62
-hours. To undo it, let `spentSquad` in `brain/rules.ts` return nothing.
+No squad vanishes before the eyes of a player near it. A squad a player holds is
+never ordered at all, a despawn included. The wire does not say where players
+are, so the game decides: the addon refuses to remove a squad with a living
+player of either side within 300 m of one of its soldiers (section 8). While
+players stand near every worn squad of a full cap, none goes. This Commander
+needs an addon with that refusal (#332, 2026-12-23): an older one removes the
+squad before their eyes. *Away decision, 2026-12-23.* Before it, on the live
+Arland server, worn squads filled the cap after 0.5 to 2.6 hours of a match and
+no order was given again, for up to 62 hours. To undo it, let `spentSquad` in
+`brain/rules.ts` return nothing.
 
 **An attack that is held up ends.** An accepted attack or sweep whose squad has
 stood within 300 m of the objective for five minutes while no capture ran is
@@ -678,10 +681,14 @@ decision, 2026-12-23.* What was decided:
   its grant as the list of sessions last had it, and the owner presses again.
   When that does not help, or the Commander does not answer at all, daily spend
   caps of 0 on the Models page close the tiers without it.
-- **An answer already paid for.** A call the session has charged is not taken
-  back: one on its way to a model, or the last ones of a large round of
-  sergeants, which goes out two at a time. It stays charged, its orders are not
-  given, and a debrief a model is writing is finished, as after a revoke.
+- **An answer already paid for.** A call on its way to a model is not taken
+  back. It stays charged, its orders are not given, and a debrief a model is
+  writing is finished, as after a revoke.
+- **No new call.** A large round of sergeants goes out two requests at a time.
+  The ones that had not left when the stop came are not sent, and the same
+  holds after a revoke and after the owner's switch to rules. After the switch
+  the grant stands and gets those requests back; a grant that was stopped or
+  revoked is gone and keeps them in what it had used.
 - **What the owner sees.** The sessions that stopped, each with what its grant
   had used of its budget, the calls still on their way included, and since when;
   apart from them, the sessions that did not stop and why.
@@ -836,7 +843,7 @@ covering the same endpoints.
 | Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session, stop all AI |
 | Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log; every match that is over, with its result, timeline, log and debrief; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
-| Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
+| Host | Game server status, version, addon build, players, bridge state, script errors, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
 
 The shell shows the deployed commit and warns when the three services differ, and while the
 alarm has something to say. The app makes the alarm's check every two minutes on its own; a
@@ -1564,7 +1571,7 @@ the HQ seat on Everon, which has no sergeants.
 | S5 | How long does a general's decision take? | **Answered for one session.** On the deployment Sonnet 5.5 took 2.7 to 9.1 s, median 5.4 s, over 49 calls (median 3,529 tokens in, 704 out), and 5.5 s in the live match. Opus 5.6 took 9.1 to 10.7 s from a workstation and has not been measured in a live match. A general that decides every 45 to 60 s fits; nothing supports one faster than about 10 s. Open: several simultaneous sessions | – |
 | S6 | Container sleep and restore with credential snapshots, including a refresh that happens just before sleep | **Open** | After release |
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner | **Open.** No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
-| S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. With one client and up to 89 AI characters the live server held 59–60 FPS. The 128 is the AI world's limit on active AI, and a script call raises it (`SetLimitOfActiveAIs`): offline on a Boat machine with 4 vCPU and no players, 128 in combat ran at 45–60 FPS and 200 at 23–45 (`docs/design/far-groups.md`). Open: a full load with combat and several players | M4 |
+| S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. Beside 128 AI, Stavka on both seats took under 0.1 ms of a frame on average (offline, 25 minutes, 2026-12-23). With one client and up to 89 AI characters the live server held 59–60 FPS. The 128 is the AI world's limit on active AI, and a script call raises it (`SetLimitOfActiveAIs`): offline on a Boat machine with 4 vCPU and no players, 128 in combat ran at 45–60 FPS and 200 at 23–45 (`docs/design/far-groups.md`). Open: a full load with combat and several players | M4 |
 | S9 | Should the commander act through Conflict's native HQ seat and spend real supplies? | **Mostly answered: it can.** The seat, real supplies, squads, building and truck delivery work under a scripted commander, and a live model has chosen tasks (section 8). Open: a full live match, and whether this path or direct squads is release 0.1 | Release path |
 | S10 | Where does release 0.1 visibly differ from the other AI commanders? | **Answered from public pages on 2026-12-23**, without playing them. It differs in two things: no setup, key or cost for anyone but the operator; and, on the HQ path, a model in the stock commander seat with the mode's rules unchanged. A debrief of the commander's reasoning would be a third, but players cannot read it yet. It does not differ visibly in model sergeants or in the operator's war room, and rivals explain themselves to players in the game, which Stavka does only with a one-line intent on the HQ seat. **Open:** play AI Conflict and General Staff on the host, and Clausewitz if it runs on 1.9 | Positioning and release path |
 | S11 | The sergeant model in practice | **Partly answered.** Jev is served when the call starts from the service's timer; from the operator's request it was refused with HTTP 451. In a live match its 41 rounds took a median of 313 ms, at most 1,232 ms, and cost $0.0037 at the listed price. Open: accuracy on recorded squad situations, whether its probabilities can be trusted as thresholds, how many options a `choice` can carry, rate limits, and whether the calls use a TypeSafe key or bill through Cloudflare | – |

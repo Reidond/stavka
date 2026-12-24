@@ -7,7 +7,10 @@
 //   node war-room-page.mjs <page URL> <index.html> [speed] [ahead]
 //
 // With a `speed` above 1 the page's clock and timers run that many times
-// faster than the wall, so that its own time limits come within a test.
+// faster than the wall, so that its own time limits come within a test. But it
+// runs no faster than the wall while the edge works on an answer, and stands
+// still while the page does not get to run: a slow machine would otherwise use
+// up the limits of the page's reads that many times sooner.
 // `ahead`: the milliseconds the page's clock starts ahead of the wall.
 //
 // It prints `{"ready":true}` once the page is loading, then answers each JSON
@@ -16,11 +19,14 @@
 //   {"op":"read"}                      -> {"view":"LIVE","text":"…","tick":3,"held":["g-bravo"]}
 //   {"op":"visibility","hidden":true}  -> {} (the tab goes to the background)
 //   {"op":"look"}                      -> what `Look` of `war-room.ts` says
+//   {"op":"markers"}                   -> {"markers":[{"name":"Objective Ridge, contested","x":480,"y":320}]}
 //   {"op":"press","name":"End mission"} -> {"pressed":true}
 //   {"op":"fill","name":"Request budget","nth":0,"value":"5"} -> {"filled":true}
 //   {"op":"key","key":"Tab"}         -> {"focus":"End mission"} (goes to the control the keyboard is on)
 //   {"op":"rest"}                      -> {} once the page had some turns of its own
 //   {"op":"later","ms":86400000}       -> {} (the page's clock goes on by that much)
+//   {"op":"answering","on":true}       -> {} (the edge works on an answer, or no longer)
+//   {"op":"clock"}                     -> {"now":1766505600000}, by the page's clock
 //   {"op":"close"}                     -> {} and the process ends
 import { readFileSync } from "node:fs";
 import { Console } from "node:console";
@@ -53,15 +59,49 @@ const window = new Window({
 // browser.
 window.ArrayBuffer = ArrayBuffer;
 
-const started = Date.now();
+let answering = false;
 const wall = Date.now.bind(Date);
-window.Date.now = () => started + (wall() - started) * speed + ahead;
+let clock = wall;
 if (speed !== 1) {
-  for (const timer of ["setTimeout", "setInterval"]) {
-    const real = window[timer].bind(window);
-    window[timer] = (run, ms = 0, ...rest) => real(run, ms / speed, ...rest);
+  // The most one beat adds: a longer pause is the machine's, not the page's.
+  const beatMs = 20;
+  // Shorter timers only give the page its next turn; its answers need those.
+  const turnMs = 50;
+  let own = wall();
+  let last = performance.now();
+  const timers = new Map();
+  clock = () => Math.floor(own);
+  setInterval(() => {
+    const at = performance.now();
+    own += Math.min(at - last, beatMs) * (answering ? 1 : speed);
+    last = at;
+    const due = [...timers].filter(([, timer]) => timer.at <= own);
+    for (const [id, timer] of due.sort(([, a], [, b]) => a.at - b.at)) {
+      if (!timers.has(id)) continue;
+      if (timer.every === null) timers.delete(id);
+      else timer.at = own + timer.every;
+      timer.run();
+    }
+  }, 4);
+  for (const [set, clear] of [
+    ["setTimeout", "clearTimeout"],
+    ["setInterval", "clearInterval"],
+  ]) {
+    const realSet = window[set].bind(window);
+    const realClear = window[clear].bind(window);
+    window[set] = (run, ms = 0, ...rest) => {
+      if (ms < turnMs) return realSet(run, ms / speed, ...rest);
+      const id = {};
+      const every = set === "setInterval" ? ms : null;
+      timers.set(id, { at: own + ms, every, run: () => run(...rest) });
+      return id;
+    };
+    window[clear] = (id) => {
+      if (!timers.delete(id)) realClear(id);
+    };
   }
 }
+window.Date.now = () => clock() + ahead;
 
 let hidden = false;
 Object.defineProperty(window.document, "visibilityState", {
@@ -92,9 +132,20 @@ const playerHeld = () => {
   return held;
 };
 
+/** What hovering over that cell's value says, or `null`: of the mission, which epoch it is. */
+const cellHint = (label) => {
+  for (const term of window.document.querySelectorAll("dt")) {
+    if (term.textContent.trim() !== label) continue;
+    return term.nextElementSibling?.querySelector("[title]")?.getAttribute("title") ?? null;
+  }
+  return null;
+};
+
 const read = () => {
-  const view = cell("View");
-  const tick = /\(tick (\d+)\)/.exec(cell("Last tick") ?? "");
+  // The strip has a View cell only while the view is stale or disconnected: a
+  // strip without one is the page's claim to be current, which reads LIVE here.
+  const view = cell("View") ?? (cell("In control") === null ? null : "LIVE");
+  const tick = /\(tick (\d+)\)/.exec(cell("Mission") ?? "");
   return {
     view: /^(CONNECTING|LIVE|STALE|DISCONNECTED)/.exec(view ?? "")?.[1] ?? null,
     text: view,
@@ -186,6 +237,7 @@ const look = () => {
     text: visibleText(window.document.body),
     control: cell("In control"),
     view: cell("View"),
+    mission: cellHint("Mission"),
     dialog:
       dialog === null
         ? null
@@ -227,11 +279,22 @@ const key = (name) => {
   }
 };
 
+/** Where the map draws each thing: a marker is an option moved to its place. */
+const markers = () =>
+  [...window.document.querySelectorAll('svg [role="option"][transform]')].map((element) => {
+    const [, x, y] = /translate\(([-\d.e]+)[ ,]+([-\d.e]+)\)/.exec(
+      element.getAttribute("transform"),
+    );
+    return { name: nameOf(element), x: Number(x), y: Number(y) };
+  });
+
 const press = (name) => {
   const control = controls().find((element) => usable(element) && nameOf(element) === name);
   if (control === undefined) return false;
   control.focus();
-  control.click();
+  // A marker of the map is SVG, which has no `click()` of its own.
+  if (control.click !== undefined) control.click();
+  else control.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   return true;
 };
 
@@ -273,6 +336,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     answer(read());
   } else if (command.op === "look") {
     answer(look());
+  } else if (command.op === "markers") {
+    answer({ markers: markers() });
   } else if (command.op === "press") {
     answer({ pressed: press(command.name) });
   } else if (command.op === "fill") {
@@ -287,6 +352,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (command.op === "later") {
     ahead += command.ms;
     answer({});
+  } else if (command.op === "answering") {
+    answering = command.on;
+    answer({});
+  } else if (command.op === "clock") {
+    answer({ now: window.Date.now() });
   } else if (command.op === "visibility") {
     hidden = command.hidden === true;
     window.document.dispatchEvent(new window.Event("visibilitychange"));

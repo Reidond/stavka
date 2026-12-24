@@ -18,6 +18,7 @@ import {
 import type { Command, GroupState, HqState, ObjectiveState, Vector3 } from "@stavka/protocol";
 
 import { clock, dateTime, duration, span } from "./format";
+import { KEY_REJECTED_REASON, pauseCause, SPEND_CAP_REASON } from "./pause-view";
 
 /** A disconnected mission may resume. Only an explicit mission end is final. */
 export const sessionGroups = (rows: ReadonlyArray<SessionSummary>) => ({
@@ -322,10 +323,70 @@ export const grantActionLabel = (
         : "Grant";
 
 /**
- * The grant dialog: what a grant authorizes, for this mission only or for the
- * `later` ones too, when it ends, and what a renewal does to the grant before
- * it. The squads and construction sections
- * (`hqSquadsGrant`, `hqConstructionGrant`) follow it.
+ * The grant dialog's first line, and `stavka session grant`'s: what the grant
+ * lets the model do, in which missions, and that its requests are paid for.
+ * Whatever costs money or gives the model a power is said here; the contract
+ * under it says how.
+ */
+const grantLead = (
+  summary: Pick<SessionSummary, "hq_mode"> &
+    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
+  later: boolean,
+): string => {
+  if (hqEnded(summary) && !later) {
+    return "The mission has ended: this grant only pays for the model that writes the debrief.";
+  }
+  const missions = !later
+    ? "in this mission"
+    : hqEnded(summary)
+      ? "in every later mission, without asking again"
+      : "in this mission and every later one, without asking again";
+  const squads = hqSquadsGrant(summary, later) !== null;
+  const builds = hqConstructionGrant(summary, later) !== null;
+  const does =
+    summary.hq_mode === true
+      ? `takes the commander seat ${missions}: it creates HQ tasks${
+          squads && builds
+            ? ", recruits AI squads and builds bases, both from your bases' supplies"
+            : squads
+              ? " and recruits AI squads from your bases' supplies"
+              : builds
+                ? " and builds bases from your bases' supplies"
+                : ""
+        }`
+      : `commands this faction's squads ${missions}`;
+  return `The model ${does}. Each request is a paid model call${
+    later ? "; one budget covers every mission, debriefs included" : ""
+  }.`;
+};
+
+/**
+ * Under the grant dialog's fields: what a request is, how fast the current
+ * grant went, and the other limit on spending.
+ */
+export const grantHint = (summary: Pick<SessionSummary, "grant">, now: number): string => {
+  const { grant } = summary;
+  return [
+    "One request is one model call.",
+    ...(grant === null || grant.requests_used === 0
+      ? []
+      : [
+          `The current grant used ${grant.requests_used} of ${grant.request_budget} in ${duration(
+            Math.min(now, grant.expires_at_ms) - grant.granted_at_ms,
+          )}.`,
+        ]),
+    "Spending also stops at the tier's daily cap on Models.",
+  ].join(" ");
+};
+
+/**
+ * The grant dialog. `lead` says at once what the grant lets the model do and
+ * that it costs money. `description` is the contract: what a grant authorizes,
+ * for this mission only or for the `later` ones too, when it ends, and what a
+ * renewal does to the grant before it. The page shows that last sentence
+ * (`renewal`) beside the fields and the rest (`contract`) under "What this
+ * grant authorizes". The squads and construction sections (`hqSquadsGrant`,
+ * `hqConstructionGrant`) follow the contract.
  */
 export const grantDialog = (
   session: string,
@@ -335,22 +396,27 @@ export const grantDialog = (
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
   later: boolean,
   now: number,
-) => ({
-  title: summary.grant === null ? "Grant AI" : "Renew the AI grant",
-  description: [
-    later
-      ? `Authorizes model use for ${session}, faction ${faction}, in mission epoch ${epoch} and in every mission that starts after it, without asking again. One budget counts for all of them, debriefs included; a new mission does not refill it. The grant ends when the budget is spent, at the expiry, or when you revoke it. If you switch to rules, later missions start with rules.`
-      : `Authorizes model use for ${session}, faction ${faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the next mission starts: a new match or a server restart.`,
+) => {
+  const authorizes = later
+    ? `Authorizes model use for ${session}, faction ${faction}, in mission epoch ${epoch} and in every mission that starts after it, without asking again. One budget counts for all of them, debriefs included; a new mission does not refill it. The grant ends when the budget is spent, at the expiry, or when you revoke it. If you switch to rules, later missions start with rules.`
+    : `Authorizes model use for ${session}, faction ${faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the next mission starts: a new match or a server restart.`;
+  const renewal =
     summary.grant === null
       ? null
       : `It replaces the current grant${
           grantGoesOn(summary.grant, now) && !later ? ", which covers later missions too" : ""
-        }, and its count of requests starts at 0.`,
-    hqGrantNote(summary, later),
-  ]
-    .filter((line) => line !== null)
-    .join(" "),
-});
+        }, and its count of requests starts at 0.`;
+  const seat = hqGrantNote(summary, later);
+  const told = (lines: ReadonlyArray<string | null>): string =>
+    lines.filter((line) => line !== null).join(" ");
+  return {
+    title: summary.grant === null ? `Grant AI for ${faction}` : `Renew the AI grant for ${faction}`,
+    lead: grantLead(summary, later),
+    renewal,
+    contract: told([authorizes, seat]),
+    description: told([authorizes, renewal, seat]),
+  };
+};
 
 /** Whether a grant on this session must acknowledge squads (`GrantRequest.hq_squads`). */
 export const grantAcknowledgesSquads = (
@@ -603,6 +669,12 @@ export const squadControl = (
  */
 export const playersText = (count: { readonly friendly: number; readonly enemy: number }): string =>
   `${count.friendly} friendly${count.enemy === 0 ? "" : `, ${count.enemy} enemy`}`;
+
+/** The same where no label says what is counted: "3 friendly players", and nobody as words. */
+export const playersLine = (count: { readonly friendly: number; readonly enemy: number }): string =>
+  count.friendly === 0 && count.enemy === 0
+    ? "no friendly players"
+    : `${playersText(count)} ${count.friendly + count.enemy === 1 ? "player" : "players"}`;
 
 /** The owner's mode in words, shown beside who holds a native seat. */
 export const modeWord = { llm: "LLM", rule: "Rules", degraded: "Degraded" } as const;
@@ -1060,25 +1132,17 @@ export interface PauseNotice {
 const KEY_REJECTED =
   "Inference rejected the key for this tier. Retries will keep failing until the credential is fixed: check the tier on the Models page.";
 
-/** The Commander's reason for a tier whose daily spend cap is reached. */
-const SPEND_CAP = "limited (spend_cap)";
 const CAP_REACHED =
   "Calls to this tier are refused until 00:00 UTC or until a higher cap is saved on the Models page. After saving one, renew the grant to go on at once.";
 
-const causeOf = (pause: ModelPause): string =>
-  pause.reason === SPEND_CAP ? "daily spend cap reached" : pause.reason;
-
 /** What the operator can do about it; `null` when only time helps. */
 const adviceOf = (pause: ModelPause): string | null =>
-  pause.flagged ? KEY_REJECTED : pause.reason === SPEND_CAP ? CAP_REACHED : null;
+  pause.flagged ? KEY_REJECTED : pause.reason === SPEND_CAP_REASON ? CAP_REACHED : null;
 
 const retry = (pause: ModelPause, now: number, what: string): string =>
   pause.until_ms > now
     ? `${what} is tried again in ${duration(pause.until_ms - now)}.`
     : `${what} is being retried: its next call decides.`;
-
-/** The Commander's reason for a key the provider rejects. */
-const UNAUTHENTICATED = "unauthenticated";
 
 /**
  * Why no model plays a running mission although a grant was given, for the
@@ -1184,27 +1248,24 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
   });
   const mends = (pause: ModelPause) =>
     ({
-      label: pause.reason === SPEND_CAP ? "Raise the cap" : "Open Models",
+      label: pause.reason === SPEND_CAP_REASON ? "Raise the cap" : "Open Models",
       opens: "models",
     }) as const;
   if (degraded != null) {
     const waiting = summary.mode === "degraded";
-    // In words while the session waits; the retry that follows names the Commander's reason.
+    const cause = pauseCause(degraded, "commander");
+    // A sentence of its own while the session waits for the owner.
     const plain = !waiting
       ? null
-      : degraded.reason === SPEND_CAP
-        ? `The model is out of money for today: ${causeOf(degraded)}`
-        : degraded.reason === UNAUTHENTICATED
-          ? "The provider rejects the key for the commander tier"
+      : degraded.reason === SPEND_CAP_REASON
+        ? `The model is out of money for today: ${cause}`
+        : degraded.reason === KEY_REJECTED_REASON
+          ? `${cause.charAt(0).toUpperCase()}${cause.slice(1)}`
           : null;
     notices.push({
       kind: "degraded",
       tone: degraded.flagged ? "error" : "alert",
-      title:
-        plain ??
-        (waiting
-          ? `Degraded: ${causeOf(degraded)}`
-          : `Retrying after degraded: ${causeOf(degraded)}`),
+      title: plain ?? (waiting ? `Degraded: ${cause}` : `Retrying after degraded: ${cause}`),
       reason: plain === null ? null : degraded.reason,
       ...words(
         waiting
@@ -1220,14 +1281,11 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
     });
   }
   if (sergeants != null) {
-    const rejected = sergeants.reason === UNAUTHENTICATED;
     notices.push({
       kind: "sergeants",
       tone: sergeants.flagged ? "error" : "alert",
-      title: `Sergeants suspended: ${
-        rejected ? "the provider rejects the key for the sergeant tier" : causeOf(sergeants)
-      }`,
-      reason: rejected ? sergeants.reason : null,
+      title: `Sergeants suspended: ${pauseCause(sergeants, "sergeant")}`,
+      reason: sergeants.reason === KEY_REJECTED_REASON ? sergeants.reason : null,
       ...words(
         "The general keeps deciding and urgent events go to it directly.",
         retry(sergeants, now, "The sergeant tier"),

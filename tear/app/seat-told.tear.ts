@@ -117,7 +117,7 @@ export default test<Act, State, { page: typeof page }>({
       tab.send({ as: "clock", ms: 60_000 });
       tab.send({ as: "accept", commands: [] });
     } else {
-      tab.send({ as: "shows", text: "Players" });
+      tab.send({ as: "shows", text: "last tick" });
     }
   },
   check(w) {

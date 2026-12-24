@@ -55,6 +55,8 @@ interface RequestCall {
    * reply is read when it has come.
    */
   readonly lateAlarmMs?: number;
+  /** With `lateAlarmMs`: only the alarm that sends its repair is late. */
+  readonly lateRepair?: true;
   /** The service restarts once the provider has this request's call, if it makes one. */
   readonly restart?: boolean;
 }
@@ -158,7 +160,21 @@ export interface Trial {
 const NANO = 1_000_000_000;
 /** How long the end of a cancelled call may take to reach the provider. */
 const CANCELLED_WITHIN_MS = 200;
+/** How long a call may take to be sent by its alarm, or to end, on a slow machine too. */
+const CALL_WITHIN_MS = 2000;
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+/** Waits until the calls that the provider has received are as `done` wants them. */
+const seenCalls = async (
+  trial: Trial,
+  marker: string | null,
+  after: number,
+  done: (calls: ReadonlyArray<ModelCall>) => boolean,
+): Promise<void> => {
+  const until = Date.now() + CALL_WITHIN_MS;
+  while (!done((await trial.stack.modelCallsWith(marker, after)).calls) && Date.now() < until) {
+    await sleep(5);
+  }
+};
 const DAY_MS = 86_400_000;
 const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const today = (): string => utcDay(Date.now());
@@ -275,7 +291,14 @@ const unfill = (value: unknown, prefix: string): unknown =>
 const request = (trial: Trial, call: { readonly as: "inference" | "operator" } & RequestCall) => {
   const body = fill(call.body, trial.prefix);
   return call.as === "inference"
-    ? trial.stack.inference(call.method, call.path, body, call.giveUpAfterMs, call.lateAlarmMs)
+    ? trial.stack.inference(
+        call.method,
+        call.path,
+        body,
+        call.giveUpAfterMs,
+        call.lateAlarmMs,
+        call.lateRepair === true ? 1 : 0,
+      )
     : trial.stack.operator(call.method, call.path, body);
 };
 
@@ -373,7 +396,13 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   const reply = await asked;
   const elapsed = Date.now() - started;
   const lost = machine === null ? 0 : await machine.stop();
-  if (call.lateAlarmMs !== undefined) await sleep(call.lateAlarmMs - elapsed);
+  if (call.lateAlarmMs !== undefined) {
+    await sleep(call.lateAlarmMs - elapsed);
+    // The alarm sends the call of a caller that has gone: its script is needed until then.
+    if (call.giveUpAfterMs !== undefined) {
+      await seenCalls(trial, marker, before, (calls) => calls.length > 0);
+    }
+  }
   let seen = await trial.stack.modelCallsWith(marker, before);
   // The end of a call that was cancelled takes a moment to reach the provider.
   if (
@@ -496,6 +525,8 @@ export const inferenceHost = (
     observe: (trial) => observe(trial, options.caps === true),
     async close(trial) {
       await trial.stack.clearScript();
+      // A call whose caller has gone is counted when it ends: not in the next trial.
+      await seenCalls(trial, null, 0, (calls) => calls.every(({ closed }) => closed !== null));
     },
   });
 

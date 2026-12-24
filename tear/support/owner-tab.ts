@@ -45,8 +45,11 @@ export type Call =
   | { readonly as: "model"; readonly refuses: boolean }
   /** The model writes this as the debrief when the mission ends under a grant. */
   | { readonly as: "debrief"; readonly markdown: string }
-  /** A whole company of new squads joins the mission, and the game collects an order for each. */
-  | { readonly as: "company" }
+  /**
+   * So many companies of new squads join the mission, one after another, and
+   * the game collects an order for each squad; the page has shown the last.
+   */
+  | { readonly as: "companies"; readonly count: number }
   /** All squads of the companies but the first are lost. */
   | { readonly as: "losses" }
   /** The game answers these commands in one tick: accepted. With none it only ticks. */
@@ -112,7 +115,6 @@ export interface Trial {
   readonly stack: Stack;
   readonly session: string;
   readonly edge: Edge;
-  readonly speed: number;
   readonly tab: Tab;
   epoch: number;
   seat: Seat;
@@ -130,15 +132,19 @@ export interface Trial {
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-/** The tab reads the session every 3 s of its own time; a page opens within the same. */
-const SHOWN_WITHIN_MS = 9_000;
+/**
+ * The tab reads the session every 3 s; a page opens within the same. By the
+ * tab's own clock, which a slow machine does not use up (`Tab.readsThrough`).
+ */
+const SHOWN_WITHIN_MS = 27_000;
 
 const until = async (trial: Trial, what: string, met: (look: Look) => boolean): Promise<Look> => {
-  const deadline = Date.now() + SHOWN_WITHIN_MS;
+  const deadline = (await trial.tab.now()) + SHOWN_WITHIN_MS;
   for (;;) {
+    const late = (await trial.tab.now()) > deadline;
     const look = await trial.tab.look();
     if (met(look)) return look;
-    if (Date.now() > deadline) throw new Error(`the tab never showed ${what}: ${look.text}`);
+    if (late) throw new Error(`the tab never showed ${what}: ${look.text}`);
     await sleep(50);
   }
 };
@@ -148,9 +154,9 @@ const until = async (trial: Trial, what: string, met: (look: Look) => boolean): 
  * over it. One that never says so is left to the model's own check.
  */
 const read = async (trial: Trial): Promise<void> => {
-  const deadline = Date.now() + SHOWN_WITHIN_MS;
+  const deadline = (await trial.tab.now()) + SHOWN_WITHIN_MS;
   while (/Loading|Reading (older|the) /.test((await trial.tab.look()).text)) {
-    if (Date.now() > deadline) return;
+    if ((await trial.tab.now()) > deadline) return;
     await sleep(50);
   }
 };
@@ -289,13 +295,15 @@ const inWarRoom = (look: Look): boolean => look.path.startsWith("/sessions/");
 
 /** The tab has read what its page shows, the session or the list of them, once more than it had. */
 const readOn = async (trial: Trial, before: number): Promise<void> => {
-  const deadline = Date.now() + SHOWN_WITHIN_MS;
+  const deadline = (await trial.tab.now()) + SHOWN_WITHIN_MS;
   // The war room's frame reads the list as well.
   const read = inWarRoom(await trial.tab.look())
     ? isSession
     : (path: string): boolean => path === "/api/operator/sessions";
   while (!trial.edge.asked.slice(before).some((asked) => read(asked.path) && !asked.open)) {
-    if (Date.now() > deadline) throw new Error("the tab never read the session again");
+    if ((await trial.tab.now()) > deadline) {
+      throw new Error("the tab never read the session again");
+    }
     await sleep(50);
   }
   await trial.tab.rest();
@@ -319,11 +327,11 @@ export const ownerTabHost = (
       const path = page.replace("{session}", `/sessions/${session}/${FACTION}`);
       const edge = await Edge.open(stack, session);
       const tab = await Tab.open(`${edge.origin}${path}`, speed);
+      tab.readsThrough(edge);
       const trial: Trial = {
         stack,
         session,
         edge,
-        speed,
         tab,
         epoch: 0,
         seat: "squads",
@@ -347,7 +355,7 @@ export const ownerTabHost = (
           await until(
             trial,
             `mission epoch ${trial.epoch}`,
-            (look) => !inWarRoom(look) || look.text.includes(`epoch ${trial.epoch},`),
+            (look) => !inWarRoom(look) || look.mission?.includes(`epoch ${trial.epoch},`) === true,
           );
           return true;
         case "grant":
@@ -413,12 +421,12 @@ export const ownerTabHost = (
             },
           ]);
           return true;
-        case "company":
+        case "companies":
         case "losses":
         case "accept":
         case "holders":
-          if (call.as === "company") {
-            await company(trial);
+          if (call.as === "companies") {
+            for (let at = 0; at < call.count; at += 1) await company(trial);
           } else if (call.as === "losses") {
             trial.squads.splice(1);
             await tick(trial, trial.squads);
@@ -498,7 +506,7 @@ export const ownerTabHost = (
           return true;
         }
         case "wait":
-          await sleep(call.ms / trial.speed);
+          await trial.tab.passes(call.ms);
           return true;
         case "later":
         case "clock": {

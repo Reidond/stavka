@@ -11,17 +11,27 @@ so.
 ## Before you deploy
 
 - **Deploy between matches, or accept one lost model call.** A Worker answers
-  with its new code at once. A Durable Object that a game keeps awake goes on
-  with the code it has for up to five minutes and then restarts once (Cloudflare
-  defers code updates by default; from its documentation, not tried).
-  - Until then the decisions, commands and matches pages and Forget answer 500
-    for that session.
+  with its new code at once. The production task uploads the Commander with
+  `--durable-objects-code-update-mode immediate`: each of its objects that is
+  awake restarts once, with the new code, at the deployment (from Cloudflare's
+  documentation and the pinned `cf`, not tried on the account).
   - The restart ends a model call that is open. It is charged at the most it can
     cost and made again at once.
   - A debrief being written is replaced by the one from the rules three minutes
     later. The owner can have it written again.
   - Ticks go on. The addon sends a tick that got no answer again after 2 s and
     gets the stored answer.
+- **Do not deploy while a debrief is being written**, also with nobody playing.
+  The restart above ends it; Cloudflare's default would have let it finish.
+- **An upload without that option is a deferred one**: by hand, or by a
+  production task from before it had the option. A Durable Object that a game or
+  an open page keeps awake then goes on with the code it has for up to five
+  minutes before it restarts. Until then the decisions, commands and matches
+  pages and Forget answer 500 for that session.
+- **Inference is always uploaded deferred.** Its Worker only passes requests on
+  to its object, so in a running match inference as a whole is the older one for
+  up to five minutes. The newer Commander and the newer app each work with it
+  (run as pairs).
 - **The addon and the host agent need no order with the Workers.** Those of the
   release before work with the new Workers, and the new ones with the old
   Workers. The exceptions are the next two points and an app rolled back under a
@@ -30,12 +40,13 @@ so.
   alarm reads the bridges from the agent, and an agent older than 0.6.0 reports
   none for a server with both HQ seats on.
 - **A Commander from #378 on: deploy the addon first, or both while nobody
-  plays.** Its rules retire a worn squad when the game reports no living player
-  of the faction. They rely on the addon to refuse beside a player
+  plays.** Its rules retire worn squads, also with players in the game (the
+  Commander of #378 itself only when the game reports no living player of the
+  faction). They rely on the addon to refuse beside a player
   (`cannot_despawn_now`, #332). An addon from before #332 removes the squad at
-  once, and it counts neither players of the other side nor those who are dead
-  or on the deploy screen. So a squad can vanish in front of a player (read, not
-  run). For the same reason do not roll such an addon back alone.
+  once, so squads vanish in front of players (read, not run). For the same
+  reason roll the addon back past #332 behind this Commander only on a server
+  without players.
 
 ## Before you roll back
 
@@ -58,9 +69,13 @@ so.
 - **Restart the game servers after the Commander went back past a protocol
   addition.** A running game keeps sending the reports the newer Commander asked
   it for, and the older one refuses every tick that carries one (400).
-- **A rollback reaches a running match in the same two steps as a deployment.**
-  The Worker is the older one at once, the object up to five minutes later, with
-  the same restart.
+- **Roll the Commander back with `--durable-objects-code-update-mode
+  immediate`.** Cloudflare keeps that setting with no Worker, so every
+  `cf workers deployments create` has to name it; the commands the production
+  task prints after a failed upload do. With it the rollback reaches a running
+  match in one step, like the deployment. Without it the Worker is the older
+  one at once and an object that is awake up to five minutes later, with the
+  same restart.
 
 ## What each part loses
 

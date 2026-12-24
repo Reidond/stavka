@@ -9,9 +9,11 @@
 // - sent-as-filled: a form sends one request with what the owner typed, and
 //   none while a field is not a valid number.
 // - refusal-shown: a refusal's message and code are on the page, and nothing
-//   of the kind when the form was taken.
+//   of the kind when the form was taken. A refused save names the model.
 // - ready-again: once there is an answer, good or bad, the form can be used
 //   again.
+// - a-button-says-which-build: each build has its own install button, and its
+//   name is the build that the dialog then asks about.
 import { type Choice, choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import {
@@ -70,6 +72,8 @@ interface State {
   before: { readonly sent: number; readonly epoch: number; readonly tiers: Mapping } | null;
   /** The last button pressed: whether it could be, and in which dialog. */
   last: Pressed | null;
+  /** The name of the button that asked for the install. */
+  asked: string | null;
 }
 
 const number = (text: string): number => (text.trim() === "" ? Number.NaN : Number(text));
@@ -111,15 +115,18 @@ const steps = (act: Act): ReadonlyArray<Call> => {
       ];
     default: {
       const buttons = {
-        restart: ["Restart", "Restart server"],
-        stop: ["Stop", "Stop server"],
-        install: ["Install", "Install and restart"],
+        restart: [press("Restart"), press("Restart server")],
+        stop: [press("Stop"), press("Stop server")],
+        install: [
+          { as: "press", name: "Install", begins: true } as const,
+          press("Install and restart"),
+        ],
       }[act.op];
       return [
         { as: "open", page: "host" },
         ...(act.op === "install" ? [fill("Wait for the bridge, seconds", act.wait)] : []),
         ...(act.taken ? [{ as: "server-taken", taken: true } as const] : []),
-        ...buttons.map(press),
+        ...buttons,
         ...(act.taken ? [{ as: "server-taken", taken: false } as const] : []),
       ];
     }
@@ -184,7 +191,7 @@ const due = (act: Act, { before, last }: State, session: string): Due => {
             }
           : null,
         refusal: act.taken ? "BUSY" : null,
-        again: act.taken ? "Install" : null,
+        again: act.taken ? `Install build ${build}` : null,
       };
     }
     default:
@@ -203,7 +210,7 @@ export default test<Act, State, { page: typeof page }>({
   id: "app-owner-forms",
   maxSteps: 7,
   hosts: { page },
-  state: () => ({ act: null, before: null, last: null }),
+  state: () => ({ act: null, before: null, last: null, asked: null }),
   choices: (): Choice<Act>[] => [
     generated<Act>(
       "save",
@@ -250,7 +257,9 @@ export default test<Act, State, { page: typeof page }>({
     for (const call of steps(action)) w.hosts.page.send(call);
   },
   reply(w, sent, raw) {
-    if (sent.action.as === "press") w.state.last = raw as Pressed;
+    if (sent.action.as !== "press") return;
+    w.state.last = raw as Pressed;
+    if (sent.action.begins) w.state.asked = w.state.last.name;
   },
   check(w) {
     const { act, before, last } = w.state;
@@ -258,6 +267,9 @@ export default test<Act, State, { page: typeof page }>({
     const { look, sent, session } = w.snapshots.page;
     const { sent: request, refusal, again } = due(act, w.state, session);
     const made = sent.slice(before.sent);
+    if (act.op === "install" && last?.dialog) {
+      expect(`${w.state.asked}?`, "a-button-says-which-build").toEqual(last.dialog);
+    }
     expect(
       {
         pressed: last?.pressed,
@@ -273,7 +285,10 @@ export default test<Act, State, { page: typeof page }>({
     expect(
       {
         refusal: said?.code ?? null,
-        shown: said === null || look.text.includes(`${said.message} (${said.code})`),
+        shown:
+          said === null ||
+          (look.text.includes(`${said.message} (${said.code})`) &&
+            (act.op !== "save" || said.message.includes(OTHER_MODEL[act.tier]))),
         failures: look.alerts.length > 0,
       },
       "refusal-shown",

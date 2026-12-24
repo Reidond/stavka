@@ -102,13 +102,14 @@ command names the one that reads it later.
 
 ## Confirmation
 
-Stop, restart, install, end mission, forget, revoke, stop all AI and rewrite ask for confirmation,
-and so does a switch to rules on a native seat, which gives the seat to the game's own AI commander,
-and a grant on a native seat with squads, which act on the model's choices. `stavka --help` lists them
-all. Without `--yes`, the CLI refuses the action unless stdin and stdout are both a terminal: it asks
-on stdout, and a question must not end up in a file. The web UI and the CLI share the dialogs of a
-grant, a revoke, a switch to rules and stop all AI. The CLI also asks before rewriting a debrief
-because that authorizes a model call outside any grant.
+Stop, restart, install, end mission, forget, revoke, stop all AI and rewrite ask for confirmation. So
+do a switch to rules on a native seat, which gives the seat to the game's own AI commander, and a
+grant on a native seat with squads, which act on the model's choices and spend the bases' supplies.
+`stavka --help` lists them all. Without `--yes`, the CLI refuses the action unless stdin and stdout
+are both a terminal: it asks on stdout, and a question must not end up in a file. Only a `y`
+confirms: Enter alone means no. With `--yes` the CLI still prints what the action does. The web UI
+and the CLI share the dialogs of a grant, a revoke, a forget, a switch to rules and stop all AI. The
+CLI also asks before rewriting a debrief because that authorizes a model call outside any grant.
 
 `sessions stop-ai` prints each session it stopped with what its grant had used. When one did not
 answer, the others have stopped all the same: it is named first and the command exits 1
@@ -159,8 +160,9 @@ never part of `pnpm verify` or CI.
   token and exits 0, the token is never printed, an unconfirmed destructive command changes
   nothing, and without a login nothing is sent. A new command needs an entry in its table. Beside
   it, `output.tear.ts` holds what a failed command prints, `states.tear.ts` what the text says of a
-  grant, a cap, a decision and an earlier mission, and `follow-decisions.tear.ts` and
-  `follow-check.tear.ts` run the commands that follow against the built stack.
+  grant, a cap, a decision and an earlier mission, `asks-first.tear.ts` what is typed at a question
+  on a terminal, and `follow-decisions.tear.ts` and `follow-check.tear.ts` run the commands that
+  follow against the built stack.
 
 To add an operator feature: add the endpoint to `@stavka/operator-api`, implement it in the Worker,
 add the control to the web UI and the command to `src/table.ts`, in one change.

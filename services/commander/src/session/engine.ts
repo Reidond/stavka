@@ -276,6 +276,8 @@ const UNANSWERED: ReadonlySet<string | null> = new Set([RECEIPT_TIMEOUT, MISSION
  * once: the first decisions of a grant, and a burst of fighting.
  */
 const PACE_BURST = 6;
+/** A round of the sergeants has this many requests open at a time; the rest wait their turn. */
+const SERGEANTS_AT_ONCE = 2;
 type Actor = DecisionRecord["actor"];
 const ACTORS: ReadonlyArray<Actor> = ["general", "rule", "sergeant"];
 /**
@@ -1468,18 +1470,20 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /**
    * The budget counts calls that reached a provider (`PRODUCT.md` section
-   * 5.3). A request inference refused before calling one gets its charge
-   * back, on the grant it was charged to and no other, and for the mission
-   * that made it: its answer may come when the next one has begun.
+   * 5.3). A request inference refused before calling one, or one that was
+   * never sent (`null`), gets its charge back, on the grant it was charged to
+   * and no other, and for the mission that made it: its answer may come when
+   * the next one has begun.
    */
   const settle = (
     state: State,
     charge: Charge,
     epoch: number,
-    result: ClassifyResult | DecideResult,
+    result: ClassifyResult | DecideResult | null,
   ): void => {
     const grant = state.meta.grant;
-    if (charge === null || grant === null || !refusedBeforeProvider(result)) return;
+    if (charge === null || grant === null) return;
+    if (result !== null && !refusedBeforeProvider(result)) return;
     if (grant.granted_at_ms !== charge || grant.requests_used === 0) return;
     state.meta = { ...state.meta, grant: charged(grant, epoch, -1) };
   };
@@ -2429,14 +2433,18 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   const finishSergeants = (
     job: SergeantJob,
-    results: ReadonlyArray<{ readonly result: ClassifyResult; readonly startedAt: number }>,
+    /** `null`: the request was not sent (`callSergeants`). */
+    results: ReadonlyArray<{
+      readonly result: ClassifyResult;
+      readonly startedAt: number;
+    } | null>,
   ) =>
     Effect.gen(function* () {
       const state = yield* load;
       if (state === null || job.generation !== forgets) return;
       for (const [index, batch] of job.batches.entries()) {
         const answer = results[index];
-        if (answer !== undefined) settle(state, batch.charge, job.epoch, answer.result);
+        if (answer !== undefined) settle(state, batch.charge, job.epoch, answer?.result ?? null);
       }
       if (state.meta.mission_epoch !== job.epoch) {
         yield* repo.saveMeta(state.meta);
@@ -2446,7 +2454,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const heldBefore = state.meta.sergeants_suspended ?? null;
       for (const [index, batch] of job.batches.entries()) {
         const outcome = results[index];
-        if (outcome === undefined) continue;
+        if (outcome == null) continue;
         const { result } = outcome;
         const shared = {
           mission_epoch: job.epoch,
@@ -3155,6 +3163,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       const forgotten = stored === null ? yield* repo.loadForgotten : null;
       const asConnected =
         forgotten?.connect.mission_epoch === body.mission_epoch ? forgotten.connect : null;
+      // That game uploaded its map once and does not send it again.
+      if (asConnected !== null && forgotten?.map !== undefined) {
+        yield* repo.saveMap(forgotten.map);
+        mapCache = undefined;
+      }
       const state: State =
         stored === null
           ? {
@@ -4218,6 +4231,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           "the game of this session is connected; a session is forgotten once its game has stopped or has sent no tick for a minute",
       });
     }
+    const terrain = yield* repo.loadMap;
     yield* repo.forget({
       next_command: state.meta.next_command,
       next_request: state.meta.next_request,
@@ -4228,6 +4242,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         hq_squads: hqSquads(state.meta),
         hq_construction: hqConstruction(state.meta),
       },
+      ...(terrain === null ? {} : { map: terrain }),
     });
     // A model call still out is dropped when it answers.
     forgets += 1;
@@ -4309,16 +4324,38 @@ export const makeSessionEngine = Effect.gen(function* () {
     return { sergeants, debrief: debriefJob };
   });
 
+  /**
+   * Whether a request that waited for its turn in a round still leaves: only
+   * while its answer would be acted on (`finishSergeants`), under the grant it
+   * was charged to. The owner may have ended that since the round began (a
+   * revoke, "Stop all AI", rule mode, a forget). A call that is open ends; no
+   * new one starts.
+   */
+  const stillAsked = (job: SergeantJob, charge: Charge) =>
+    Effect.gen(function* () {
+      const meta = job.generation === forgets ? yield* repo.loadMeta : null;
+      if (meta === null || meta.mission_epoch !== job.epoch) return false;
+      if (meta.mode !== "llm" || meta.mission_ended) return false;
+      const grant = meta.grant;
+      return (
+        grant !== null && grant.granted_at_ms === charge && grant.expires_at_ms > (yield* time.now)
+      );
+    });
+
   const callSergeants = (job: SergeantJob) =>
     Effect.forEach(
       job.batches,
-      (batch) =>
+      (batch, index) =>
         Effect.gen(function* () {
+          // The first ones leave with the round's own transaction just behind them.
+          if (index >= SERGEANTS_AT_ONCE && !(yield* locked(stillAsked(job, batch.charge)))) {
+            return null;
+          }
           const startedAt = yield* time.now;
           const result = yield* inference.classify(batch.request);
           return { result, startedAt };
         }),
-      { concurrency: 2 },
+      { concurrency: SERGEANTS_AT_ONCE },
     );
 
   const generalStep = Effect.gen(function* () {
