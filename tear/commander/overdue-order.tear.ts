@@ -4,10 +4,10 @@
 // about with an order nobody carries out. The only squad has one base to
 // attack: it is sent there again a minute after that deadline, or once it has
 // sat idle for two minutes, and not before. It is seen somewhere else at every
-// report, so it never counts as stuck. Now and then the game
-// reports, with the news that the squad carried its order out, that the order
-// before it had run out of time: that says nothing of the newer one, which is
-// not given again for two minutes.
+// report, so it never counts as stuck. Now and then the game reports, with the
+// news that the squad carried its order out, that the order before it had run
+// out of time: that says nothing of the newer one, which is not given again for
+// two minutes.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";

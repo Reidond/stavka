@@ -1,9 +1,10 @@
 // Pass 1. The Commander's picture is the game's (`PRODUCT.md` section 5.2):
 // a delta is merged only when it follows the last acknowledged tick, any
 // other one is answered with `request_full_snapshot` until a full snapshot
-// comes, as after a connect, and what the war room shows is what the game has reported, also when
-// the Commander stopped and started again from its storage between two ticks.
-// While it knows of an enemy it asks the game to report more often than at rest.
+// comes, as after a connect, and what the war room shows is what the game has
+// reported, also when the Commander stopped and started again from its storage
+// between two ticks. While it knows of an enemy it asks the game to report more
+// often than at rest.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";

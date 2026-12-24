@@ -152,15 +152,20 @@ export default test<Act, State, { agent: typeof agent }>({
   maxSteps: 8,
   hosts: { agent },
   state: () => ({ before: null, asked: null }),
-  choices: (): Choice<Act>[] => [
+  choices: (w): Choice<Act>[] => [
     generated<Act>("upload", g.object({ op: "upload" as const, minute: g.int(0, 9) }) as never, 3),
     generated<Act>(
       "install",
       g.object({ op: "install" as const, place: g.int(0, 4), crashes: g.bool() }) as never,
       3,
     ),
-    generated<Act>("check", g.object({ op: "check" as const, place: g.int(0, 4) }) as never, 2),
-    choice<Act>({ op: "prune" }),
+    // A check that runs is mostly left to run, so that the rule is applied beside it.
+    generated<Act>(
+      "check",
+      g.object({ op: "check" as const, place: g.int(0, 4) }) as never,
+      w.snapshots.agent.checked === null ? 4 : 1,
+    ),
+    choice<Act>({ op: "prune" }, 2),
   ],
   act(w, action) {
     const applies = action.op === "install" || action.op === "prune";

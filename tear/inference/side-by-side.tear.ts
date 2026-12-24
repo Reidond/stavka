@@ -1,7 +1,8 @@
 // Pass 1. Calls side by side under a spend cap (`PRODUCT.md` 4.5,
 // `services/inference/README.md` "Spend cap"): the owner leaves a tier a
 // little to spend, and several sessions ask it at the same moment, beside
-// others that ask a tier with room for all of them.
+// others that ask a tier with room for all of them. Once the cap is reached the
+// owner raises it, mostly.
 //
 // - cap-holds-side-by-side: however many calls are made together, the day's
 //   spend ends above the cap by less than one call, a call that needs its one
@@ -14,7 +15,7 @@
 //   reached its cap, whatever the first tier spends or has open.
 import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
-import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
+import { type Call, inferenceHost, type Reply, type Spent } from "../support/inference.ts";
 
 const HEAVY = "stavka/heavy";
 /** Keeps the cap of the stack's own mapping, far above what these trials spend. */
@@ -36,25 +37,30 @@ const ROOMY = 3;
 type Act =
   /** The owner sets the tier's cap to today's spend plus this many dollars. */
   | { readonly op: "cap"; readonly above: number }
-  /** Sessions ask the tier together. */
+  /** Sessions ask the capped tier together. */
   | {
       readonly op: "ask";
-      readonly tier: typeof HEAVY | typeof COMMANDER;
       readonly sessions: number;
+      /** Sessions that ask the tier with room at the same moment, just before them. */
+      readonly beside: number;
       /** The tokens of each reply; `max_tokens` is 8192. */
       readonly output: number;
       /** The first reply does not match the schema, so the call is two replies. */
       readonly repaired: boolean;
-      /** The request holds `LONG`. */
+      /** The requests to the capped tier hold `LONG`. */
       readonly long: boolean;
     };
 
 interface State {
   step: number;
   sent: number;
-  /** The spend since the trial opened at which the cap is reached; `null` before one is set. */
-  limit: number | null;
-  /** What the dearest call so far cost. */
+  /** The dollars the cap left when it was set last; `null` before that. */
+  above: number | null;
+  /** The cap was set in this step. */
+  capped: boolean;
+  /** The spend since the trial opened at which that cap is reached. */
+  limit: number;
+  /** What the dearest call since then cost. */
   dearest: number;
   /** Refusals of this step that named the next midnight. */
   untilMidnight: number;
@@ -65,6 +71,12 @@ interface State {
 
 const inference = inferenceHost();
 
+/** The capped tier's spend since the trial opened. */
+const spentOn = (usage: Readonly<Record<string, Spent>>): number =>
+  Object.entries(usage)
+    .filter(([key]) => key.includes(` ${HEAVY} `))
+    .reduce((sum, [, row]) => sum + row.spend_nano_usd, 0);
+
 export default test<Act, State, { inference: typeof inference }>({
   id: "inference-side-by-side",
   maxSteps: 6,
@@ -73,34 +85,33 @@ export default test<Act, State, { inference: typeof inference }>({
   state: () => ({
     step: -1,
     sent: 0,
-    limit: null,
+    above: null,
+    capped: false,
+    limit: 0,
     dearest: 0,
     untilMidnight: 0,
     heavy: 0,
     closed: false,
   }),
   choices(w): Choice<Act>[] {
-    if (w.state.limit === null) {
-      return [
-        generated<Act>(
-          "cap",
-          g.object({
-            op: "cap" as const,
-            above: g.element([0.001, 0.2, 0.2, 0.2, ROOMY, ROOMY]),
-          }) as never,
-        ),
-      ];
-    }
-    const ask = {
-      op: "ask" as const,
-      tier: g.element([HEAVY, HEAVY, COMMANDER] as const),
-      repaired: g.element([false, true, true]),
+    const { above } = w.state;
+    const cap = generated<Act>(
+      "cap",
+      g.object({ op: "cap" as const, above: g.element([0.001, 0.2, 0.2, ROOMY]) }) as never,
+      3,
+    );
+    if (above === null) return [cap];
+    const ask = { op: "ask" as const, repaired: g.element([false, true, true]) };
+    const short = {
+      sessions: g.element([0, 0, 1, 1, 2, 4]),
+      beside: g.element([0, 2, 4]),
+      output: g.element([50, 1500, 8000, 8000, 8000]),
     };
-    const short = { sessions: g.int(1, 4), output: g.element([50, 1500, 8000, 8000, 8000]) };
-    const long = { sessions: g.int(3, 4), output: g.constant(8000) };
+    const long = { sessions: g.int(3, 4), beside: g.constant(0), output: g.constant(8000) };
     return [
       generated<Act>("ask", g.object({ ...ask, ...short, long: g.constant(false) }) as never),
-      ...(w.state.limit === ROOMY * 1_000_000_000
+      ...(w.snapshots.inference.headroom[HEAVY] === 0 ? [cap] : []),
+      ...(above === ROOMY
         ? [
             generated<Act>(
               "ask-long",
@@ -118,24 +129,27 @@ export default test<Act, State, { inference: typeof inference }>({
       state.untilMidnight = 0;
       state.heavy = 0;
       state.closed = w.snapshots.inference.headroom[HEAVY] === 0;
-    }
+      state.capped = action.op === "cap";
+      // It is saved once and alone: a call beside it could be under either cap.
+    } else if (state.capped || action.op === "cap") return;
     if (action.op === "cap") {
-      // One save: a second one in the same round would race it.
-      if (state.limit !== null) return;
-      state.limit = Math.round(action.above * 1_000_000_000);
+      state.above = action.above;
+      state.limit = spentOn(w.snapshots.inference.usage) + Math.round(action.above * 1_000_000_000);
+      state.dearest = 0;
       w.hosts.inference.send({ as: "cap", tier: HEAVY, aboveUsd: action.above });
       return;
     }
     const texts = action.repaired ? ['{"ok": 1}', '{"ok": true}'] : ['{"ok": true}'];
-    const input = action.long ? LONG_INPUT : INPUT;
-    if (action.tier === HEAVY) {
-      const costs = texts.length * (input * NANO.input + action.output * NANO.output);
-      state.heavy += action.sessions;
-      state.dearest = Math.max(state.dearest, costs);
-    }
-    for (let session = 0; session < action.sessions; session += 1) {
+    const heavyInput = action.long ? LONG_INPUT : INPUT;
+    const costs = texts.length * (heavyInput * NANO.input + action.output * NANO.output);
+    state.heavy += action.sessions;
+    if (action.sessions > 0) state.dearest = Math.max(state.dearest, costs);
+    for (let session = 0; session < action.beside + action.sessions; session += 1) {
+      const tier = session < action.beside ? COMMANDER : HEAVY;
+      const long = action.long && tier === HEAVY;
       state.sent += 1;
-      const id = `{trial}-side-${state.sent}`;
+      // Of one length: a call is found by its id, which no other may hold.
+      const id = `{trial}-side-${String(state.sent).padStart(3, "0")}`;
       w.hosts.inference.send({
         as: "inference",
         method: "POST",
@@ -150,15 +164,15 @@ export default test<Act, State, { inference: typeof inference }>({
             json: {
               content: [{ type: "text", text }],
               stop_reason: "end_turn",
-              usage: { input_tokens: input, output_tokens: action.output },
+              usage: { input_tokens: long ? LONG_INPUT : INPUT, output_tokens: action.output },
             },
           },
         })),
         body: {
           request_id: id,
-          tier: action.tier,
+          tier,
           instructions: "Answer with an object whose `ok` is true.",
-          input: { marker: id, ...(action.long ? { situation: LONG } : {}) },
+          input: { marker: id, ...(long ? { situation: LONG } : {}) },
           output_schema: {
             type: "object",
             properties: { ok: { type: "boolean" } },
@@ -187,12 +201,10 @@ export default test<Act, State, { inference: typeof inference }>({
     if (refused && reply.opens === "next midnight") w.state.untilMidnight += 1;
   },
   check(w) {
-    const { limit, dearest, untilMidnight, step } = w.state;
-    if (limit === null || step !== w.step) return;
+    const { above, limit, dearest, untilMidnight } = w.state;
+    if (above === null) return;
     const { usage, headroom } = w.snapshots.inference;
-    const spent = Object.entries(usage)
-      .filter(([key]) => key.includes(` ${HEAVY} `))
-      .reduce((sum, [, row]) => sum + row.spend_nano_usd, 0);
+    const spent = spentOn(usage);
     assert(
       spent - limit < Math.max(1, dearest),
       "cap-holds-side-by-side",
