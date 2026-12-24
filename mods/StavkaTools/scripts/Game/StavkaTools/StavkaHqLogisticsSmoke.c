@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|reboard]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|reboard|loop]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -108,6 +108,11 @@
 //            failed drive (StavkaHqReboard.c), once on the leg to the load and
 //            once more on the leg to the site. Each time it must board again
 //            and the truck drive on. The run ends there.
+//   loop     FORCED: 150 m into the leg to the site the game's STUCK is
+//            recorded and the crew put out (StavkaHqLoop.c), then again and
+//            again at two places 80 m apart in turn, the truck moved between
+//            them once it has backed off. The delivery must end within seven
+//            such put-outs. The run ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -258,7 +263,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "reboard")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "reboard" || named == "loop")) caseName = named;
     if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
@@ -374,6 +379,7 @@ class StavkaHqLogisticsSmoke
       else if (caseName == "broken") BrokenStep(now);
       else if (caseName == "dead") DeadStep(now);
       else if (caseName == "reboard") ReboardStep(now);
+      else if (caseName == "loop") LoopStep(now);
       else ReleaseStep(now);
       return;
     }
@@ -512,6 +518,7 @@ class StavkaHqLogisticsSmoke
       if (caseName == "broken" && BrokenTrigger(now)) return;
       if (caseName == "dead" && DeadTrigger(now)) return;
       if (caseName == "reboard" && ReboardTrigger(now)) return;
+      if (caseName == "loop" && LoopTrigger(build, now)) return;
       if (!build.truck)
       {
         Late(now, MOVING_SECONDS, engine + ": the truck reaches the site and construction takes it");
@@ -1240,6 +1247,117 @@ class StavkaHqLogisticsSmoke
     caseClosed = true;
     CaseCheck(drives, "put out once more on the leg to the site, it boards again and the truck drives on", detail);
     Finish("case reboard");
+  }
+
+  // loop: the two places, how often the crew was put out, when first, and
+  // whether the truck is to be moved (0) or its crew put out (1) next.
+  static const float LOOP_APART = 80;
+  static const float LOOP_INTO = 150;
+  static const float LOOP_WAIT = 40;
+  vector loopSeen;
+  vector loopHome;
+  vector loopAway;
+  int loopOuts;
+  int loopNext;
+  float loopFirst;
+
+  void LoopOut(IEntity vehicle, SCR_AIGroup group, float now)
+  {
+    loopOuts++;
+    loopNext = 0;
+    caseAt = now;
+    StavkaHqLogistics.StavkaStuck(engine, taskId);
+    StavkaHqReboard.PutOut(group, vehicle);
+    Print(string.Format("[StavkaHqLogisticsSmoke] case loop: FORCED: the game's STUCK is recorded and the crew put out at %1, number %2, %3 s after the first.", vehicle.GetOrigin(), loopOuts, Math.Round(now - loopFirst)), LogLevel.WARNING);
+  }
+
+  bool LoopTrigger(StavkaHqBuild build, float now)
+  {
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    if (!StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held) || !vehicle || !group) return false;
+    if (loopSeen == vector.Zero) loopSeen = vehicle.GetOrigin();
+    if (!crewed || stage != "to_site" || vector.DistanceXZ(vehicle.GetOrigin(), loopSeen) < LOOP_INTO) return false;
+    caseTriggered = true;
+    caseTruck = vehicle;
+    loopHome = vehicle.GetOrigin();
+    loopFirst = now;
+    // The other place: farther from the goal, as a road behind the truck is.
+    vector back = loopHome - build.placePos;
+    back[1] = 0;
+    back.Normalize();
+    vector free = vector.Zero;
+    bool found = SCR_WorldTools.FindEmptyTerrainPosition(free, loopHome + back * LOOP_APART, 15, 6);
+    loopAway = free;
+    float apart = vector.DistanceXZ(loopAway, loopHome);
+    if (!found || apart <= StavkaHqTruckJam.FREE_METRES || vector.DistanceXZ(loopAway, build.placePos) <= vector.DistanceXZ(loopHome, build.placePos))
+    {
+      caseClosed = true;
+      CaseCheck(false, "a free place over " + StavkaHqTruckJam.FREE_METRES.ToString() + " m behind the truck at " + loopHome.ToString(), apart.ToString() + " m");
+      Finish("case loop: no place");
+      return true;
+    }
+    Print(string.Format("[StavkaHqLogisticsSmoke] case loop: the two places are %1 and %2, %3 m apart, %4 and %5 m from the HQ point.", loopHome, loopAway, apart, vector.DistanceXZ(loopHome, build.placePos), vector.DistanceXZ(loopAway, build.placePos)), LogLevel.NORMAL);
+    LoopOut(vehicle, group, now);
+    return true;
+  }
+
+  void LoopStep(float now)
+  {
+    StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    bool live = StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held);
+    int tries, outs;
+    StavkaHqLogistics.StavkaJam(engine, taskId, tries, outs);
+    int most = StavkaHqTruckJam.TRIES + 1;
+    string label = "put out by the game's STUCK at two places in turn, the delivery ends within " + most.ToString() + " such put-outs";
+    string detail = string.Format("%1 put-outs in %2 s (the product counted %3), stage %4", loopOuts, Math.Round(now - loopFirst), outs, stage);
+    if (!build || build.done || !live || !vehicle || !group)
+    {
+      caseClosed = true;
+      if (build) detail += ", " + build.doneWhy + " (" + build.doneDetail + ")";
+      CaseCheck(build && build.done && loopOuts <= most, label, detail);
+      Finish("case loop");
+      return;
+    }
+    if (loopOuts > most + 1)
+    {
+      caseClosed = true;
+      CaseCheck(false, label, detail + ", and it goes on");
+      Finish("case loop");
+      return;
+    }
+    if (!crewed || (stage != "to_site" && stage != "to_load")) return;
+    if (loopNext == 0)
+    {
+      // The product has answered the STUCK with a back-off: now the truck is
+      // somewhere else, as after the road.
+      if (tries < 1 && now - caseAt <= LOOP_WAIT * 3) return;
+      vector to = loopAway;
+      if (loopOuts % 2 == 0) to = loopHome;
+      vector put[4];
+      vehicle.GetWorldTransform(put);
+      put[3] = to + vector.Up * 0.5;
+      BaseGameEntity.Cast(vehicle).Teleport(put);
+      vehicle.GetPhysics().SetVelocity("0 -0.1 0");
+      loopNext = 1;
+      caseAt = now;
+      Print(string.Format("[StavkaHqLogisticsSmoke] case loop: FORCED: the truck is moved to %1 with its crew in it (jam tries %2).", to, tries), LogLevel.WARNING);
+      return;
+    }
+    // There the tries of the first place are forgotten; then the game gives up
+    // on it again.
+    if (tries > 0 && now - caseAt <= LOOP_WAIT) return;
+    LoopOut(vehicle, group, now);
   }
 
   // One charge of the catalog price, the one it had when the case began.

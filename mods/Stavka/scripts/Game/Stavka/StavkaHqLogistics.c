@@ -88,8 +88,10 @@ class StavkaHqMoveFailedWatch
     if (delivery.stage != "to_site" && delivery.stage != "to_load") return;
     float now = StavkaHqSquads.Now();
     if (delivery.issuedAt < 0 || now <= delivery.issuedAt) return;
-    // Of a back-off's own move too.
-    if (moveResult == EMoveError.STUCK) delivery.putOut = delivery.orders;
+    // Of a back-off's own move too, and that one's UNREACHABLE as well: the
+    // game orders the crew out for either, and the boarding after it is none
+    // of the crew's own leaving.
+    if (moveResult == EMoveError.STUCK || (delivery.group && delivery.group.GetCurrentWaypoint() != delivery.current && delivery.mine.Contains(delivery.group.GetCurrentWaypoint()))) delivery.putOut = delivery.orders;
     if (!delivery.group || !delivery.current || delivery.group.GetCurrentWaypoint() != delivery.current) return;
     if (vector.DistanceXZ(moveLocation, delivery.issuedPoint) > 1) return;
     if (moveResult == EMoveError.UNREACHABLE)
@@ -1382,6 +1384,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     delivery.idle += TICK_SECONDS;
+    // Nor is a pause any of the time the truck has to get free.
+    delivery.jam.Waited(TICK_SECONDS);
     if (delivery.idle >= PAUSE_SECONDS && !StavkaHqSquads.Lent(delivery.faction)) ReturnLease(delivery);
     Capacity(delivery);
   }
@@ -2665,6 +2669,13 @@ class StavkaHqLogistics : StavkaHqTruckSource
       if (delivery.putOut == delivery.orders && delivery.jam.Spent(delivery.truck.GetOrigin(), now))
       {
         Jammed(delivery, distance);
+        return;
+      }
+      if (delivery.putOut == delivery.orders && delivery.jam.PutOut(delivery.truck.GetOrigin(), distance, now, delivery.orders))
+      {
+        string given = string.Format("navigation: the game gave up on the truck and put its crew out %1 times in %2 s, the first time at %3 and now at %4, %5 m from the goal, and it never got on from there", delivery.jam.outs, Math.Round(now - delivery.jam.outsAt), delivery.jam.outsPlace, delivery.truck.GetOrigin(), Math.Round(distance));
+        Halt(delivery, given);
+        Unavailable(delivery, "stuck", given);
         return;
       }
       if (delivery.putOut != delivery.orders && ++delivery.reboards > 1)

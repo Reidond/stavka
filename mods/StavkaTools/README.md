@@ -833,7 +833,9 @@ stuck deliveries nothing may be offered until it stands repaired somewhere else
 killed at the wheel, and the next delivery must drive on with the same truck
 (about ten minutes). With `reboard` the crew is put out of the truck before the
 load at the headquarters and again after it: each time it must board again and
-the truck drive on (about five minutes).
+the truck drive on (about five minutes). With `loop` the game's STUCK is recorded
+and the crew put out again and again, at two places 80 m apart in turn: the
+delivery must end within seven such put-outs (about ten minutes).
 
 ## Seize tasks a player commander leaves
 

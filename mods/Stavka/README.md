@@ -1726,7 +1726,15 @@ goal, where a truck may turn on the spot for half a minute and is not backed off
 for that), it counts as a jam: the crew boards again, and the truck backs off
 before anything else. Such a boarding is not the one new boarding of a crew that left the truck (below);
 the six tries and the 10 minutes bound it, and once they are spent the crew is
-not sent back in. Each is logged: `the truck is jammed at <pos>, ...; backing off
+not sent back in. Those count afresh 60 m from the first jam, and a back-off by
+the road may lead that far and then back into the same place. So the boardings
+after the game's `STUCK` are counted by themselves as well: six of them, and
+10 minutes from the first, and afresh only when the game gives up on the truck
+more than 60 m from that first place and nearer to the goal. Then the delivery
+ends `stuck` (`the game gave up on the truck and put its crew out <n> times in
+<s> s, ...`). A failed move of the back-off itself, for which the game finds no
+way, puts the crew out the same way and is counted the same. A gate wait and a
+pause of control are none of either 10 minutes. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
 
 **A closed gate.** Where a gate closes the road, the game itself stops the

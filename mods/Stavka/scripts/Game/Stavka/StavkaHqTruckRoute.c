@@ -433,6 +433,14 @@ class StavkaHqTruckJam
   vector first;
   float firstAt;
   int tries;
+  // How often the game gave up on the truck and put its crew out (PutOut), the
+  // drive order of the last time, and where, when and how far from the goal
+  // the first of them was.
+  int outs;
+  int outsOrder = -1;
+  vector outsPlace;
+  float outsAt;
+  float outsGoal;
 
   // A new drive order: the clock starts again, the tries stay spent. It runs
   // from the order on: a truck that never moves off is jammed as soon as its
@@ -449,6 +457,7 @@ class StavkaHqTruckJam
   void Forget()
   {
     tries = 0;
+    outs = 0;
   }
 
   // Seconds in which the truck was not to move (it waits at a gate) are none
@@ -456,6 +465,31 @@ class StavkaHqTruckJam
   void Waited(float seconds)
   {
     if (tries > 0) firstAt += seconds;
+    if (outs > 0) outsAt += seconds;
+  }
+
+  // The game gave up on the truck (its STUCK) and put the crew out: true once
+  // that is too often. Boarding again after it is free of the leg's one new
+  // boarding, and the tries above start afresh FREE_METRES from where the
+  // truck first jammed. A back-off by a road beyond that, with the way on
+  // leading back into the same place, therefore went round without an end:
+  // each boarding also starts the stall clock again. So these are counted by
+  // themselves, TRIES of them and HELD_SECONDS from the first, and afresh only
+  // when it happens FREE_METRES from that first place and nearer to the goal:
+  // a truck that really got on.
+  bool PutOut(vector position, float goal, float now, int order)
+  {
+    if (order == outsOrder) return false;
+    outsOrder = order;
+    if (outs == 0 || (vector.DistanceXZ(position, outsPlace) > FREE_METRES && goal < outsGoal))
+    {
+      outs = 0;
+      outsPlace = position;
+      outsAt = now;
+      outsGoal = goal;
+    }
+    outs++;
+    return outs > TRIES || now - outsAt >= HELD_SECONDS;
   }
 
   // Once a second on a crewed drive: 0 fine, 1 jammed, 2 jammed again with
