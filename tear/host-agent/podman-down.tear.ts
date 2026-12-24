@@ -11,8 +11,6 @@
 //   commit the agent was built.
 // - podman-unavailable: the server's endpoints answer 503 `PODMAN_UNAVAILABLE`
 //   while Podman is down or silent, and 200 again once it is up.
-import { connect } from "node:net";
-
 import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { movableClock } from "../support/clock.ts";
@@ -27,37 +25,39 @@ type Act =
 
 const clock = movableClock(true);
 
-/** Time passes in the agent; its timers go off when something wakes it, such as this caller. */
-const pass = async (trial: Agent, seconds: number): Promise<void> => {
-  clock.forward(seconds);
-  const caller = connect(Number(new URL(trial.url).port), "127.0.0.1", () => caller.destroy());
-  await new Promise((done) => caller.once("close", done));
-};
+/** What Podman has to answer a request (`host/agent/README.md`). */
+const LIMIT_SECONDS = 20;
 
 /**
- * The agent's answer. Whenever it waits for a silent Podman, 18 s pass, after which it must still
- * be waiting, and then more than the rest of the 20.
+ * The agent's answer. Once a silent Podman was asked, time passes in the agent until it has
+ * answered: 18 s, then 5 at a time, enough for the doctor, who asks Podman twice. How often Podman
+ * was asked does not tell how far the agent is, as it also reads the server's state every 30 s
+ * by itself. An answer is early when the time that was moved and the time that really passed
+ * together are less than the limit, however slow the machine is.
  */
 const answered = async (trial: Agent, asked: Promise<Reply>): Promise<Reply> => {
+  const began = Date.now();
+  const before = trial.podman.unanswered;
+  let passed = 0;
   let reply: Reply | null = null;
-  const answer = asked.then((said) => (reply = said));
-  let waits = trial.podman.unanswered;
-  const giveUp = Date.now() + 5_000;
-  while (trial.podman.silent && reply === null && Date.now() < giveUp) {
-    if (trial.podman.unanswered > waits) {
-      waits = trial.podman.unanswered;
-      await pass(trial, 18);
-      // Refused without Podman: by then an agent that has given up has said so.
-      for (let turn = 0; turn < 3; turn += 1) {
-        await trial.request("GET", "/v1/server", { bearer: "none" });
-      }
-      if (reply !== null) return { status: 0, body: { code: "GAVE_UP_EARLY" } };
-      await pass(trial, 3);
-    }
+  const answer = asked.then((said) => {
+    const early = trial.podman.silent && passed + (Date.now() - began) / 1000 < LIMIT_SECONDS;
+    return (reply = early ? { status: 0, body: { code: "GAVE_UP_EARLY" } } : said);
+  });
+  while (trial.podman.unanswered === before && reply === null && Date.now() < began + 5_000) {
     await new Promise((done) => setTimeout(done, 5));
   }
-  if (trial.podman.silent && reply === null) return { status: 0, body: {} };
-  return answer;
+  while (trial.podman.silent && reply === null && passed < 63) {
+    const seconds = passed === 0 ? 18 : 5;
+    clock.forward(seconds);
+    passed += seconds;
+    // Refused without Podman. It wakes the agent, whose timers go off, and by the last one an
+    // agent that has given up has said so.
+    for (let turn = 0; turn < 3; turn += 1) {
+      await trial.request("GET", "/v1/server", { bearer: "none" });
+    }
+  }
+  return trial.podman.silent && reply === null ? { status: 0, body: {} } : answer;
 };
 
 const agent = host<Agent, Act, Reply, null>({

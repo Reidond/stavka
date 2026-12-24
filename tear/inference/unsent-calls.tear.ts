@@ -109,8 +109,13 @@ export default test<Act, State, { inference: typeof inference }>({
     expect(status, "answered").toEqual(200);
     const { status: ended, message = "" } = body as { status: string; message?: string };
     const last = upstream.at(-1);
-    if (w.state.end?.startsWith("repair") === true && last?.closed !== "answered") {
-      // On a machine that stood still the deadline ended the call itself, and no repair waited.
+    if (
+      w.state.end?.startsWith("repair") === true &&
+      last !== undefined &&
+      last.closed !== "answered"
+    ) {
+      // On a machine that stood still the deadline ended the call itself, which the provider
+      // had, and no repair waited. When not even the call was sent, that is what is counted.
       w.state.notStarted -= 1;
     } else if (ended === "timeout") {
       const what = upstream.length === 0 ? "it" : "its repair";

@@ -7,7 +7,8 @@
 // covered it. "The log is kept for 60 days: older entries and matches are dropped
 // when a mission starts"; the model moves the clock. An entry is a decision, a
 // command or an event. No list has the events: that an old one is dropped shows
-// when the game tells of it once more, and it is news.
+// when the game tells of it once more, and it is news
+// (`services/commander/README.md`, "once the row is dropped").
 import { choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
