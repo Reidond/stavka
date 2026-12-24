@@ -8,13 +8,10 @@
 //   before the place it names, of the same session and the same decider.
 import { execFileSync } from "node:child_process";
 
-import { type Choice, choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { FACTION, SESSION } from "../support/operator-origin.ts";
 import { type Outcome, stavkaCli } from "../support/stavka-cli.ts";
-
-/** No issue could be filed: GitHub's sign-in was down on 2026-12-24. The fix follows on this branch. */
-const ISSUE = "not filed (branch cli/older-decisions-dashed)";
 
 const LISTS = ["decisions", "commands", "matches"] as const;
 type List = (typeof LISTS)[number];
@@ -132,9 +129,6 @@ export default test<Act, State, { cli: typeof cli }>({
       const command = /^Older \w+: (stavka .*)$/m.exec(run.stdout)?.[1] ?? "";
       w.state.read = { of, command };
       return;
-    }
-    if (run.exit !== 0 && /^-|[ ']/m.test(`${of.session}\n${of.faction}`)) {
-      knownBug("the-printed-command-loses-the-session", { issue: ISSUE });
     }
     expect(
       {

@@ -367,7 +367,15 @@ const readPages = <
     }
   });
 
-/** The last lines of a list that goes on: that it is cut, and the command that reads on. */
+/** An id as a shell reads it back: the game's settings choose it, with a space or a quote in it or not. */
+const shellWord = (id: string): string =>
+  /^[\w.:/-]+$/.test(id) ? id : `'${id.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * The last lines of a list that goes on: that it is cut, and the command that
+ * reads on. Its ids stand after `--`, since one that starts with a dash would
+ * be read as a flag.
+ */
 const goesOn = (
   what: "decisions" | "commands" | "matches",
   input: { readonly session: string; readonly faction: string },
@@ -379,7 +387,7 @@ const goesOn = (
     ? null
     : [
         ...(cut === null ? [] : [cut]),
-        `Older ${what}: stavka session ${what} ${input.session} ${input.faction}${filter} --before ${next}`,
+        `Older ${what}: stavka session ${what}${filter} --before ${next} -- ${shellWord(input.session)} ${shellWord(input.faction)}`,
       ].join("\n");
 
 // --- decisions -----------------------------------------------------------------------
