@@ -22,7 +22,7 @@ const ACTIONS = [
   "Revoke AI",
   "End mission",
   "Switch to rules",
-  "Switch to LLM",
+  "Switch to AI",
   "Grant AI",
   "Renew grant",
 ];

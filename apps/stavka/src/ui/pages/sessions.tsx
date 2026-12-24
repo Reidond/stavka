@@ -97,7 +97,7 @@ function OverviewStrip(props: {
             "—"
           ) : (
             <>
-              {llm} LLM · {groups.live.length - llm - degraded} rules
+              {llm} AI · {groups.live.length - llm - degraded} rules
               {degraded > 0 ? <span className="text-warn"> · {degraded} degraded</span> : null}
             </>
           )

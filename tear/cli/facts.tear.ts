@@ -127,7 +127,7 @@ const CASES: Readonly<Record<string, Case>> = {
       },
     }),
     says: ["Inference rejected the key for this tier"],
-    never: ["back in LLM mode"],
+    never: ["back in AI mode"],
   },
   "the end of a mission without a grant": {
     on: "stderr",

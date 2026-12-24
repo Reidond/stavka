@@ -92,10 +92,10 @@ const tick = async (trial: Trial): Promise<void> => {
 const wordsOf = ({ summary, hq }: Detail): ReadonlyArray<string> => {
   if (summary.mission_ended) return ["ENDED"];
   if (summary.hq_mode !== true) {
-    return [{ llm: "LLM", rule: "RULES", degraded: "DEGRADED" }[summary.mode]];
+    return [{ llm: "AI", rule: "RULES", degraded: "DEGRADED" }[summary.mode]];
   }
   if (hq?.seat === "player") return ["PLAYER"];
-  return summary.mode === "llm" ? ["LLM"] : ["GAME AI", "WAITING"];
+  return summary.mode === "llm" ? ["AI"] : ["GAME AI", "WAITING"];
 };
 
 /** The notices among the lines of stderr that say who commands; others are about the network. */

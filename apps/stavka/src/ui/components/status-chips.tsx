@@ -173,11 +173,11 @@ export function StatusChips({ host }: { readonly host: boolean }) {
         label="Sessions"
         tone={sessionsFailed ? "neutral" : degraded > 0 ? "orange" : llm > 0 ? "accent" : "neutral"}
         frame={degraded > 0 && !sessionsFailed ? "warn" : "quiet"}
-        title="Connected sessions whose mission has not ended, and how many the LLM commands"
+        title="Connected sessions whose mission has not ended, and how many the AI commands"
       >
         {sessionsFailed
           ? "—"
-          : `${live.length} live · ${llm} LLM${degraded > 0 ? ` · ${degraded} degraded` : ""}`}
+          : `${live.length} live · ${llm} AI${degraded > 0 ? ` · ${degraded} degraded` : ""}`}
       </Chip>
       {host ? <HostChip /> : null}
       <Chip
