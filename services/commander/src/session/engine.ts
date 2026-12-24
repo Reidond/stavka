@@ -3466,7 +3466,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         request_full_snapshot: requestFull,
         config_updates: isHq(state.meta)
           ? { report_outcome: true, report_ended_tasks: true, report_hq_facts: true }
-          : { report_capturable: true, report_player_control: true },
+          : { report_capturable: true, report_player_control: true, report_hq_facts: true },
         commander_status: {
           mode: shownMode(state.meta),
           connected: true,

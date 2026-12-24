@@ -322,7 +322,7 @@ addon says them when asked.
 
 | Where                                   | Key                                | Meaning                                                                                                                                                    |
 | --------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tick reply, `config_updates`            | `report_hq_facts: true` (optional) | The Commander reads the keys below; it asks in a native-seat (`hq_mode`) epoch. An addon that does not know the update ignores it                          |
+| Tick reply, `config_updates`            | `report_hq_facts: true` (optional) | The Commander reads the keys below and asks in every epoch; a direct-squad bridge says the first two. An addon that does not know the update ignores it    |
 | An objective that is a base of the game | `control_point` (optional)         | Whether the game counts the base for the win                                                                                                               |
 | The same                                | `radio_range_meters` (optional)    | How far the base's own radio passes the faction's signal on. The game's 1 is a base that passes none on. Absent for a base the faction's map does not show |
 | `hq`, in `snapshot` and `changes`       | `victory` (optional)               | `{ needed, total, hold_seconds, held, seconds_left? }`, below                                                                                              |

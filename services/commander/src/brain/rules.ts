@@ -80,6 +80,13 @@ export const RECALL_RANGE_METERS = 1000;
 const CROWDING_PENALTY_METERS = 400;
 /** Each known defender makes a target this much less attractive. */
 const DEFENDER_PENALTY_METERS = 100;
+/**
+ * A base the game counts for the win (`control_point`) is as attractive as one
+ * this much nearer: between two targets about equally far and defended it is
+ * the one attacked, and a nearer base still goes first when the difference is
+ * larger. As much as one squad already heading for a target takes off.
+ */
+export const CONTROL_POINT_PREFERENCE_METERS = 400;
 
 type Task =
   | {
@@ -106,7 +113,8 @@ const pickNearest = (
   from: Vector3,
   candidates: ReadonlyArray<ObjectiveState>,
   load: ReadonlyMap<string, number>,
-  defenders: (objective: ObjectiveState) => number = () => 0,
+  /** Given for a target to attack: how many defend it. A post to hold has none. */
+  defenders?: (objective: ObjectiveState) => number,
 ): ObjectiveState | undefined => {
   let best: ObjectiveState | undefined;
   let bestCost = Number.POSITIVE_INFINITY;
@@ -114,7 +122,10 @@ const pickNearest = (
     const cost =
       distance(from, candidate.position) +
       (load.get(candidate.id) ?? 0) * CROWDING_PENALTY_METERS +
-      defenders(candidate) * DEFENDER_PENALTY_METERS;
+      (defenders === undefined
+        ? 0
+        : defenders(candidate) * DEFENDER_PENALTY_METERS -
+          (candidate.control_point === true ? CONTROL_POINT_PREFERENCE_METERS : 0));
     if (cost < bestCost) {
       best = candidate;
       bestCost = cost;
@@ -235,6 +246,8 @@ const spentSquad = (
  * The deterministic baseline: garrison what is held, defend what is
  * threatened, attack the nearest objective that is not held and can be taken
  * now, and reinforce inside the caps. The same input always yields the same orders.
+ * Of two targets about equally far and defended, the one the game counts for
+ * the win goes first (`CONTROL_POINT_PREFERENCE_METERS`).
  *
  * Under fire it counts (`PRODUCT.md` section 5.3). A squad at or below half
  * strength is never sent into an assault and is withdrawn from one. An

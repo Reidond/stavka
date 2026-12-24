@@ -562,6 +562,16 @@ that pulls back would find every defended base empty. The rule commander:
   than 1,000 m;
 - raises no squad where a known enemy is within 300 m of where it would appear.
 
+**Which bases win the match.** Conflict is won by holding enough control
+points for some minutes (on Arland both of its two, for 450 s). The squad
+path asks the addon for the game's flag (`report_hq_facts`), and a base that
+has it reads `"control_point": true` in the general's document, with one
+sentence in its instructions. The rule commander counts such a target as
+400 m nearer than it is (`CONTROL_POINT_PREFERENCE_METERS`): of two targets
+about equally far and defended it attacks the control point, and a clearly
+nearer base still goes first. The win rule's numbers are told to the native
+seat only. *2026-12-24.* Before it, neither knew which bases count.
+
 *Away decision, 2026-12-11.* Before it, the rule commander sent squads of one
 soldier out of six against a defended base, and called a squad in contact back
 across the map for an enemy 600 m from a headquarters. *Away decision,
@@ -895,7 +905,8 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
   `outcome` on the `mission_ended` disconnect (`packages/protocol/README.md`,
   "How the game ended"). In a native-seat epoch it also asks how each task
   ended, with `report_ended_tasks: true`, and for what the seat is told, with
-  `report_hq_facts: true`. Bodies are decoded closed, so the
+  `report_hq_facts: true`; a direct-squad epoch asks with the same key, for
+  `control_point` and `radio_range_meters` on its bases. Bodies are decoded closed, so the
   addon sends a key added after release only to a Commander that asked for it.
 - A group row carries `controllable: false` while a player has the squad
   (section 8); the key is absent otherwise.

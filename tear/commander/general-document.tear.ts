@@ -6,7 +6,9 @@
 // out here from that report alone, and the general answers without an order.
 // Of a base not held the document has the most defenders ever seen at once,
 // remembered for longer than a trial; of a held one, the enemies near it now.
-import { choice, type Choice, expect, test } from "@anomaly/tear/mbt";
+// A base the game counts for the win is marked, and the instructions say what
+// the mark means (`PRODUCT.md` section 5.3, "Which bases win the match").
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, OBJECTIVES, sequence, type Vector3 } from "../support/wire.ts";
@@ -39,6 +41,9 @@ const SUPPLIES = {
 } as const;
 type Supply = keyof typeof SUPPLIES;
 
+const COUNTS = [AIRPORT.id, HQ.id, "unsaid"] as const;
+type Counts = (typeof COUNTS)[number];
+
 type Act =
   | {
       readonly op: "tick";
@@ -46,13 +51,20 @@ type Act =
       readonly supply: Supply;
       /** g-alpha has lost two of its six. */
       readonly hurt: boolean;
+      /** The base that says `control_point: true`; `unsaid`: the addon says the key of none. */
+      readonly counts: Counts;
     }
   | { readonly op: "grant" }
   | { readonly op: "answer"; readonly call: string };
 
 interface State {
   game: Game;
-  now: { readonly seen: Seen; readonly supply: Supply; readonly hurt: boolean };
+  now: {
+    readonly seen: Seen;
+    readonly supply: Supply;
+    readonly hurt: boolean;
+    readonly counts: Counts;
+  };
   /** The most defenders seen at once at the airport. */
   defenders: number;
   /** The newest call of the general before this step. */
@@ -113,6 +125,7 @@ const expected = ({ now, defenders }: State, spawning: number) => {
       status: base.status,
       capture_progress: base.id === AIRPORT.id ? 0.35 : base.capture_progress,
       ...("capturable" in base ? { can_take_now: base.capturable } : {}),
+      ...(base.id === now.counts ? { control_point: true } : {}),
       position: flat(base.position),
       own_groups_within_300m: within(
         rows.map((row) => row.position),
@@ -172,7 +185,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   services: ["llm"],
   state: () => ({
     game: newGame(),
-    now: { seen: "nobody", supply: "plenty", hurt: false },
+    now: { seen: "nobody", supply: "plenty", hurt: false, counts: "unsaid" },
     defenders: 0,
     top: 0,
   }),
@@ -182,8 +195,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     const next: Seen = now.seen === "airport" ? "nobody" : "airport";
     const ticks = (Object.keys(SEEN) as Seen[]).flatMap((seen) =>
       (Object.keys(SUPPLIES) as Supply[]).flatMap((supply) =>
-        [false, true].map((hurt) =>
-          choice<Act>({ op: "tick", seen, supply, hurt }, seen === next ? 3 : 1),
+        [false, true].flatMap((hurt) =>
+          COUNTS.map((counts) =>
+            choice<Act>({ op: "tick", seen, supply, hurt, counts }, seen === next ? 3 : 1),
+          ),
         ),
       ),
     );
@@ -215,9 +230,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       contacts: SEEN[now.seen],
       resources: SUPPLIES[now.supply],
     }) as Extract<Call, { as: "game" }>;
-    const objectives = OBJECTIVES.map((base) =>
-      base.id === AIRPORT.id ? { ...base, capture_progress: 0.35 } : base,
-    );
+    const objectives = OBJECTIVES.map((base) => ({
+      ...base,
+      ...(base.id === AIRPORT.id ? { capture_progress: 0.35 } : {}),
+      ...(now.counts === "unsaid" ? {} : { control_point: base.id === now.counts }),
+    }));
     const snapshot = { ...(call.body["snapshot"] as Record<string, unknown>), objectives };
     w.hosts.stavka.send({ ...call, body: { ...call.body, snapshot } });
   },
@@ -247,5 +264,10 @@ export default test<Act, State, { stavka: typeof stack }>({
       },
       "the-general-is-given-what-the-game-reported",
     ).toEqual(expected(state, spawning));
+    const instructions = String((asked.body as { inputs?: { system?: unknown } }).inputs?.system);
+    assert(
+      /"control_point": true marks a base that counts for the win/.test(instructions),
+      "the-instructions-say-what-a-control-point-is",
+    );
   },
 });

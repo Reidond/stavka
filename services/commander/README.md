@@ -152,6 +152,10 @@ Models read that as a lost fight, so neither document says it:
   the seat's squads and supplies, and on a seize option and a live seize task
   how far that base relays the radio and which control points out of reach its
   capture opens. Nothing is worked out for an addon that does not say them.
+- A direct-squad epoch asks with the same key. The squad general's document
+  then marks a base the game counts for the win with `"control_point": true`,
+  and the rule commander counts such a target as 400 m nearer
+  (`CONTROL_POINT_PREFERENCE_METERS`, `brain/rules.ts`).
 - The seat's instructions are one text for every call (`HQ_INSTRUCTIONS`),
   whatever the document holds: a prompt-cache hit needs the same bytes, and a
   fact can be in one snapshot and missing in the next. The text says how to

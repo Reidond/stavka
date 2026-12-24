@@ -47,6 +47,7 @@ Reading an objective:
 - "contested": an enemy of the base's owner is within the base's area, wider than its 50 m capture area; your squads approaching make it "contested" long before they can take it. It is not a capture.
 - A capture is running only while "capture_progress" is above 0: while your soldiers in the 50 m capture area outnumber its defenders there, roughly 30 to 100 s in all. When they do not, it reads 0 and later resumes where it stopped. On a base you hold, progress below 1 means an enemy is taking it.
 - "can_take_now": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack or sweep on it is rejected and no order will flip it. Attack only bases with "can_take_now": true; when none is, hold what you have.
+- "control_point": true marks a base that counts for the win: a side wins the match by holding enough of these, inside its radio network, for several minutes without a break; between two bases you can take that are about equally far and equally defended, take the one that has it.
 - "known_defenders": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Once an attack there ended "attack_stalled" it is at least as many as you had within 300 m then, also if nobody was seen. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack or sweep it ("group_too_weak"). When a squad within 300 m of such a base falls to half strength, order it back to a base you hold, also when its sergeant gave it the order it has: it is lost there otherwise.
   A base with none known needs one or two squads: send the others to another base you can take.
 - "enemies_within_300m": enemy soldiers known now near a base you hold; each contact is one soldier. When it is above 0 and no squad of yours guards that base, send the nearest squad that is not fighting.
@@ -312,6 +313,7 @@ export const buildSituation = (input: SituationInput) => {
       status: shownStatus(objective),
       capture_progress: round(objective.capture_progress, 2),
       ...(objective.capturable === undefined ? {} : { can_take_now: objective.capturable }),
+      ...(objective.control_point === true ? { control_point: true } : {}),
       position: flat(objective.position),
       own_groups_within_300m: world.groups.filter(
         (group) => distance(group.position, objective.position) <= 300,
