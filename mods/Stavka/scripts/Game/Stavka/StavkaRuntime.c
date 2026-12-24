@@ -199,9 +199,17 @@ class StavkaRuntime
 
   void Update(float timeSlice)
   {
-    // A bridge that stopped leaves the game's own rules behind.
-    if (!active) Leave("bridge stopped");
-    if (!active || !Replication.IsServer()) return;
+    // A bridge that stopped leaves the game's own rules behind. Only soldiers
+    // whom no squad has are still removed once no player is near them.
+    if (!active)
+    {
+      Leave("bridge stopped");
+      if (!registry || registry.strays.IsEmpty() || registry.Now() < refreshAt) return;
+      registry.Strays();
+      refreshAt = registry.Now() + 1;
+      return;
+    }
+    if (!Replication.IsServer()) return;
     float now = registry.Now();
     if (now >= refreshAt)
     {

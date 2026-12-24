@@ -107,7 +107,7 @@ antenna is deleted. No client is connected, so an enemy player's absence from
 
 ## A worn squad joins another
 
-`-stavkaSmoke 1 -stavkaSmokeJoin 1` runs `StavkaJoinSmoke.c`, about four minutes
+`-stavkaSmoke 1 -stavkaSmokeJoin 1` runs `StavkaJoinSmoke.c`, about six minutes
 on either world: what `despawn_group` does where a player would see the squad
 vanish (`mods/Stavka/README.md`, "Nobody sees a squad vanish"). A soldier of
 another squad stands in for the player. Five pairs of a worn squad and one of
@@ -126,6 +126,12 @@ four stand 90 m apart, on open dry ground. The run checks:
   shore.
 - One joiner is held where he is: after three minutes he leaves the squad, with
   no loss reported, stands there while the player is near and goes afterwards.
+- One is unconscious for that long and one is held where he is under fire: both
+  stay in their squads. The first wakes and walks there. The other leaves the
+  squad a minute after the fire ends. Then the bridge stops: he too stands there
+  while the player is near, and goes afterwards.
+- A whole squad of four takes nobody in. With two of them lost two others join
+  it, and its full strength is still four.
 - `StavkaFootWay` alone: a way over open ground and up a bank, none through deep
   water or up a cliff. The cliff is a step the run adds to the ground it reads.
 
