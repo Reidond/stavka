@@ -8,6 +8,8 @@
 //   on the list, whatever else connected since.
 // - granted-is-listed: so is one whose game has stopped, with its grant, while a
 //   grant for the evening lasts, whatever else connected and stopped since.
+// - the-last-to-stop-is-listed: of the rest it is the newest that stay, so one
+//   that has just stopped is on the list.
 // - connected-first: no session that reads as not connected stands before one
 //   that reads as connected.
 import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
@@ -36,6 +38,8 @@ interface Answer {
   readonly listed: boolean;
   /** The stopped sessions with a grant that are not on the list with it. */
   readonly lost: ReadonlyArray<string>;
+  /** Whether the session that stopped in this step is on the list; `null` when none did. */
+  readonly last: boolean | null;
   /** How many rows that read as not connected stand before one that reads as connected. */
   readonly misplaced: number;
 }
@@ -99,6 +103,7 @@ const game = host<Trial, Send, Answer, Record<string, never>>({
   async act(trial, sent) {
     const { stack, own, epoch } = trial;
     let accepted: boolean;
+    let last: string | null = null;
     if (sent.op === "tick") {
       accepted = (await stack.game("tick", on(own, tickOf(trial.next)))).status === 200;
       trial.next += 1;
@@ -106,6 +111,7 @@ const game = host<Trial, Send, Answer, Record<string, never>>({
     } else if (sent.op === "stopped") {
       trial.made += 1;
       const session = `${own}-stopped-${trial.made}`;
+      last = session;
       const replies = [
         await stack.game("connect", on(session, connect(1))),
         await stack.game("tick", on(session, tickOf(0))),
@@ -153,6 +159,7 @@ const game = host<Trial, Send, Answer, Record<string, never>>({
       lost: trial.granted.filter(
         (session) => rows?.find((row) => row.session_id === session)?.grant == null,
       ),
+      last: last === null ? null : (rows?.some((row) => row.session_id === last) ?? false),
       misplaced: rows?.slice(0, lastConnected + 1).filter((row) => !row.connected).length ?? 0,
     };
   },
@@ -206,6 +213,7 @@ export default test<
     expect(answer.accepted, "accepted").toEqual(true);
     if (answer.playing) expect(answer.listed, "playing-is-listed").toEqual(true);
     expect(answer.lost, "granted-is-listed").toEqual([]);
+    if (answer.last !== null) expect(answer.last, "the-last-to-stop-is-listed").toEqual(true);
     expect(answer.misplaced, "connected-first").toEqual(0);
   },
   check() {},

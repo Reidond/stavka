@@ -5,8 +5,8 @@
 // A game that has sent nothing for a minute counts as gone in both. A session
 // leaves the list 60 days after its last change, and one that never ticked
 // after a day, but neither while its grant lasts: "Stop all AI" asks the
-// sessions of the list (`packages/commander-api/README.md`). The model moves the
-// clock.
+// sessions of the list (`packages/commander-api/README.md`). A grant that is
+// over keeps none. The model moves the clock.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -20,8 +20,8 @@ import { grant } from "./provider.ts";
 const HOURS = [3, 48, 1_464] as const;
 type Hours = (typeof HOURS)[number];
 const DAY = 24;
-/** A grant that outlasts the time a session stays listed. */
-const LONG = { hours: 100 * DAY, budget: 21 } as const;
+/** A grant that outlasts the time a session stays listed, by two days. */
+const LONG = { hours: 62 * DAY, budget: 21 } as const;
 
 type Act =
   | { readonly op: "tick" }
@@ -44,7 +44,7 @@ interface State {
   heard: boolean;
   /** The hours since anything of the session changed. */
   hours: number;
-  /** The hours a long grant still lasts. */
+  /** The hours a long grant still lasts; none or fewer once it is over. */
   lasts: number;
 }
 
@@ -77,13 +77,12 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { grant: shown, mission_ended: over } = (w.snapshots.stavka.detail as Detail).summary;
     // With a grant the Commander itself looks again when that is over.
     const long = shown?.request_budget === LONG.budget && w.calls.length === 0;
-    const rest = HOURS.filter((hours) => shown === null || (long && hours < state.lasts)).map(
-      (hours) =>
-        // A game that never ticked has a day, not a minute; with a long grant, more.
-        choice<Act>(
-          { op: "later", hours },
-          state.game.next > 0 ? 1 : long ? (hours > DAY ? 24 : 1) : hours < DAY ? 6 : 1,
-        ),
+    const rest = HOURS.filter(() => shown === null || long).map((hours) =>
+      // A game that never ticked has a day, not a minute; with a long grant, more.
+      choice<Act>(
+        { op: "later", hours },
+        state.game.next > 0 ? 1 : long ? (hours > DAY ? 24 : 1) : hours < DAY ? 6 : 1,
+      ),
     );
     if (over) return [choice<Act>({ op: "restart" }, 3), choice<Act>({ op: "leave" }), ...rest];
     return [
@@ -160,7 +159,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { sessions } = got.body as { sessions: ReadonlyArray<Summary> };
     const kept =
       w.state.hours < (own.last_tick_id === null ? DAY : 60 * DAY) ||
-      own.grant?.request_budget === LONG.budget;
+      (own.grant?.request_budget === LONG.budget && w.state.lasts > 0);
     expect(sessions.length, "a-session-stays-listed-for-its-time").toEqual(kept ? 1 : 0);
     if (kept)
       expect(sessions.map(said), "the-list-says-what-the-session-says").toEqual([said(own)]);
