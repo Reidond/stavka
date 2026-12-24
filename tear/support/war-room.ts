@@ -27,7 +27,9 @@ export type Link =
   /** Never answers it, even once the link is up again: a connection that died. */
   | "hold"
   /** Drops the connection at once, as a reset does. */
-  | "refuse";
+  | "refuse"
+  /** Answers 502 with a page, as Cloudflare does while the deployment does not answer. */
+  | "down";
 
 export type Call =
   /** The game sends the session's next tick. */
@@ -242,6 +244,12 @@ export class Edge {
       }
       if (link === "refuse") {
         request.socket.destroy();
+        return;
+      }
+      if (link === "down") {
+        response.setHeader("date", new Date(Date.now() + this.aheadMs).toUTCString());
+        response.writeHead(502, { "content-type": "text/html" });
+        response.end("<html><body>error code: 502</body></html>");
         return;
       }
       const detail = method === "GET" && url.pathname === this.#detailPath;

@@ -1,4 +1,5 @@
 import { unreachableAdvice } from "@stavka/app/view/host";
+import { DEPLOYMENT_DOWN, OUTAGE_NEXT, outageText } from "@stavka/app/view/outage";
 import { operatorErrorStatus } from "@stavka/operator-api";
 import { Data, Runtime, Schema } from "effect";
 import { HttpClientError } from "effect/http";
@@ -86,7 +87,7 @@ export const isTransient = (error: CliFailure): boolean =>
 /**
  * One failed operator API call as a `CliFailure`. A declared error keeps its
  * code and message, and its kind follows the HTTP status the contract gives
- * that error. Anything else is the network, Cloudflare Access answering
+ * that error. Anything else is the network, Cloudflare or its Access answering
  * instead of the app, or a reply outside the contract.
  */
 export const fromCallError =
@@ -125,6 +126,14 @@ export const fromCallError =
           `Cloudflare Access did not accept the token for ${origin} (HTTP ${status}).`,
           loginHint(origin),
         );
+      }
+      const outage = outageText(status);
+      if (outage !== null) {
+        const next =
+          error.request.method === "GET"
+            ? "Try again in a minute."
+            : "What you asked may still have been done: look before you repeat it.";
+        return failure("failure", DEPLOYMENT_DOWN, outage, `${next} ${OUTAGE_NEXT}`);
       }
       return failure(
         kindOfStatus(status),
