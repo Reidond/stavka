@@ -1,4 +1,8 @@
-/** How often Podman started the game server again: "Podman had to start the game server again twice …". */
+/**
+ * How often Podman started the game server again: "Podman had to start the game server again twice …".
+ * "By itself" holds while the server's unit says `--restart=on-failure`: with `always` Podman would
+ * count a normal exit too.
+ */
 export const restartsTitle = (restarts: number): string =>
   `Podman had to start the game server again ${restarts === 1 ? "once" : `${restarts} times`}, because it went down by itself`;
 

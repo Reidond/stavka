@@ -43,7 +43,7 @@ Support for other operators is planned for after 0.1 (PRODUCT.md, section 11).
 | Test code and development files are out of the playable addon                                                                                       | [workshop.md](workshop.md), "What ships"                           |
 | `pnpm mod:pack` packs the addon with Workbench in a container on the game host, and the pack loads. The newest pack is `f48a2eb`, without test code | [host/README.md](../../host/README.md), "Packing for the Workshop" |
 | A stock `-config` server with BattlEye registers, and one real client joins it                                                                      | [server.md](server.md), "What is proven"                           |
-| The next match in the same server process gets a commander (#173). Shown offline only                                                               | [server.md](server.md), "After a match"                            |
+| The next match in the same server process gets a commander (#173). Shown on a test server, not with a player or the deployed services               | [server.md](server.md), "After a match"                            |
 | The Host page reaches the game host with no public hostname (question S13)                                                                          | [server.md](server.md), "Question S13"                             |
 | Workshop rules, terms and publishing steps, with sources                                                                                            | [workshop.md](workshop.md)                                         |
 
@@ -122,7 +122,12 @@ In this order. 1 to 4 need no preparation.
   and a new mission begins, which a grant for one mission does not cover. The server
   then runs, so only the Host page, `pnpm stavka host status` and, for 15 minutes,
   the alarm say that it happened. The sixth crash since the last start by hand leaves
-  it down ([host/README.md](../../host/README.md), "The game server").
+  it down ([host/README.md](../../host/README.md), "The game server"). The public unit
+  keeps this rule, `--restart=on-failure:5`, and the end of a match is no restart
+  ([server.md](server.md), "After a match").
+- **The server's memory grows with every match**, by about 0.5 GB a day on Everon if
+  it plays all day. Restart it from the Host page every few days, when nobody is playing
+  ([server.md](server.md), "Restart the server every few days").
 - **A restart can resume a saved match.** The stock `-config` server saved its
   world when it stopped, and by default the next start loads that save. The bridge
   has never met a resumed world. The proposed configuration turns saving off. Not

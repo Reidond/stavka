@@ -87,7 +87,9 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   `host/agent/README.md`, "Script errors".
 - **`ServerStatus.restarts` (agent 0.8.0) is how often Podman started the server
   again by itself**, after a crash, since somebody last started it: a start,
-  restart or install through the agent and a boot set it to 0. The state is
+  restart or install through the agent and a boot set it to 0. It counts crashes
+  only because the server's unit says `--restart=on-failure:5`: with `always`
+  Podman would count a normal exit too. The state is
   `running` after such a start, so this number is the only sign that every
   player was dropped and a new mission began. It stays when Podman has given
   up and the server is `failed`. It is `null` when there is no container or
