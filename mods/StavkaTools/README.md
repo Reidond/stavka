@@ -18,6 +18,7 @@ playable one needs no hook:
 | `StavkaSmoke.c`, `StavkaOppositionSmoke.c` | The base smoke |
 | `StavkaTrials.c` | The first-order trials |
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
+| `StavkaJoinSmoke.c` | The run of a worn squad that joins another |
 | `StavkaOffSmoke.c` | What a bridge does when the service refuses it or does not answer |
 | `StavkaCaptureTime.c` | What the placed antenna costs a capture |
 | `StavkaMatchesSmoke.c` | Two matches in one server process |
@@ -53,6 +54,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeChain 1`, same world | Base smoke, then two more bases | `stavka-smoke-result.json` |
 | `-stavkaSmokeFirstOrder <trials>`, same world | First-order trials | `stavka-smoke-result.json` |
 | `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
+| `-stavkaSmokeJoin 1`, either world | A worn squad joins another near a player | `stavka-join-smoke-result.json` |
 | `-stavkaSmokeOff 1`, same world | A service that refuses or does not answer | `stavka-off-smoke-result.json` |
 | `-stavkaSmokeCaptureTime 1`, same world | What an antenna costs a capture | `stavka-capture-time-result.json` |
 | `-stavkaSmokeNotice 1`, same world | What the players of both sides are told on Arland | `stavka-notice-smoke-result.json` |
@@ -104,6 +106,32 @@ not taken in the next 45 s. Then a registry of its own places antennas: at a
 base where the engine finds no clear ground for ten seconds, and at one whose
 antenna is deleted. No client is connected, so an enemy player's absence from
 `player_count` is not shown.
+
+## A worn squad joins another
+
+`-stavkaSmoke 1 -stavkaSmokeJoin 1` runs `StavkaJoinSmoke.c`, about four minutes
+on either world: what `despawn_group` does where a player would see the squad
+vanish (`mods/Stavka/README.md`, "Nobody sees a squad vanish"). A soldier of
+another squad stands in for the player. Five pairs of a worn squad and one of
+four stand 90 m apart, on open dry ground. The run checks:
+
+- Two soldiers, one of them at a tripod machine gun, join. The other squad has
+  six at once and keeps its post and its order; the two keep their weapons and
+  get there; the empty group goes, no loss is reported, the order is answered
+  `completed` and the wire has the one squad gone and the other with six.
+- With as many squads as the commander may have, a spawn is refused; a worn
+  squad joins and the same spawn forms up.
+- No join, and the order fails, while a player leads either squad or has
+  recruited a soldier of it, while the other has a waypoint of somebody else's,
+  with a soldier in a car, and of three soldiers with four. Each time the same
+  squad joins once that is over. Nor does a squad in deep water join one on the
+  shore.
+- One joiner is held where he is: after three minutes he leaves the squad, with
+  no loss reported, stands there while the player is near and goes afterwards.
+- `StavkaFootWay` alone: a way over open ground and up a bank, none through deep
+  water or up a cliff. The cliff is a step the run adds to the ground it reads.
+
+No client is connected: what a player sees of it is not shown.
 
 ## A service that refuses or does not answer
 

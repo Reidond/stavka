@@ -126,7 +126,8 @@ export type CommandReceipt = typeof CommandReceipt.Type;
  * ended the same way. The squad could not walk there.
  * `ai_limit`: the engine's limit of active AI has no room for another squad;
  * `max_active_units` then says how many squads there can be.
- * `cannot_despawn_now`: a living player is near the squad to remove.
+ * `cannot_despawn_now`: a living player is near the squad to remove, and it can
+ * join no other squad.
  * `script_error`: an error in the addon's own script ended a squad command.
  *
  * `hq_*` reasons answer commands of an `hq_mode` epoch: the selection named

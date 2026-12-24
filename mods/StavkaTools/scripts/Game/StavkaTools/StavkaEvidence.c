@@ -64,6 +64,15 @@ modded class StavkaGroups
     return error;
   }
 
+  // The losses told to the Commander, in order: the kind and the group.
+  ref array<string> lossesTold = {};
+
+  override void Event(string kind, string groupId, vector position, string significance = "notable")
+  {
+    super.Event(kind, groupId, position, significance);
+    if (kind == "casualty" || kind == "group_destroyed") lossesTold.Insert(kind + " " + groupId);
+  }
+
   // A character a run without a client pretends a player controls.
   static IEntity s_StavkaPretendBody;
 

@@ -587,9 +587,10 @@ long, and another is tried.
 
 No squad vanishes before the eyes of a player near it. A squad a player holds is
 never ordered at all, a despawn included. The wire does not say where players
-are, so the game decides: the addon refuses to remove a squad with a living
-player of either side within 300 m of one of its soldiers (section 8). While
-players stand near every worn squad of a full cap, none goes. This Commander
+are, so the game decides: the addon does not remove a squad with a living player
+of either side within 300 m of one of its soldiers (section 8). Its soldiers
+join another squad that stands near and has room for them, and the reinforcement
+follows as well. Where there is none the squad stays. This Commander
 needs an addon with that refusal (#332, 2026-12-23): an older one removes the
 squad before their eyes. *Away decision, 2026-12-23.* Before it, on the live
 Arland server, worn squads filled the cap after 0.5 to 2.6 hours of a match and
@@ -1109,7 +1110,12 @@ owner, 2026-12-22: the published addon holds only the product.*
   and sweep use their native waypoints.
 - **Mission groups** already in the world are adopted only when configured and
   can never be despawned. A squad of the commander's own is not despawned while a
-  living player is within 300 m of one of its soldiers: `cannot_despawn_now`.
+  living player is within 300 m of one of its soldiers. Its soldiers join another
+  of the commander's squads that stands within 150 m and has room for them, and
+  walk there; the order is answered as done. Without such a squad it fails with
+  `cannot_despawn_now`. *Away decision, 2026-12-24*, so that a side whose players
+  stand at its bases still replaces its worn squads. To undo it, let
+  `StavkaGroups.Host` return null.
 - **A player joining a group revokes Commander control of it**, for as long as
   the player has it: a player is in the group or its master or slave group, or
   controls one of its characters. The addon
