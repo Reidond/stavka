@@ -7,8 +7,9 @@
 // helper could not reach the deployment. A command line or a setting that is
 // wrong sends nothing: so the owner's token never goes over plain `http` to
 // another computer. A session id that starts with `-` can be named, and the
-// refusal says how. A reader that stops early (`| head -1`) is no failure of
-// the command, and a question is never asked into a file.
+// refusal says how; one that names no session says nothing of it. A reader that
+// stops early (`| head -1`) is no failure of the command, and a question is
+// never asked into a file.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { FACTION, SESSION } from "../support/operator-origin.ts";
@@ -24,6 +25,7 @@ interface Case {
   readonly next: string;
   /** What it says has happened. */
   readonly says?: string;
+  /** Advice that does not fit. */
   readonly never?: string;
 }
 
@@ -45,6 +47,10 @@ const CASES = {
     "usage",
     "stavka session decisions --help",
   ),
+  "unknown-flag": {
+    ...failing(["sessions", "list", "--nope"], "usage", "stavka sessions list --help"),
+    never: "session id",
+  },
   "part-of-an-id": failing(
     ["session", "show", SESSION.slice(0, 4), FACTION],
     "not_found",
@@ -172,7 +178,7 @@ export default test<Act, undefined, { cli: typeof cli }>({
       );
       assert(
         never === undefined || !outcome.stderr.includes(never),
-        "offline-is-not-signed-out",
+        "no-advice-that-does-not-fit",
         said(outcome),
       );
       if (!outcome.args.includes("--json")) continue;
