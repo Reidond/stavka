@@ -208,6 +208,21 @@ export const TierSettings = Schema.Struct({
 });
 export type TierSettings = typeof TierSettings.Type;
 
+/**
+ * The body of `PUT /v1/tiers`: the settings, and the mapping they were made
+ * from. A save replaces the whole mapping, so one made from an older mapping
+ * puts that mapping's models and caps back, a cap of 0 included.
+ * `expected_updated_at_ms` is the `updated_at_ms` of the mapping the sender
+ * read, `null` when it read none. When another mapping has been saved since,
+ * nothing is saved (409 `MAPPING_CHANGED`). Without it the save replaces
+ * whatever is saved.
+ */
+export const TierSave = Schema.Struct({
+  ...TierSettings.fields,
+  expected_updated_at_ms: Schema.optionalKey(Schema.NullOr(EpochMs)),
+});
+export type TierSave = typeof TierSave.Type;
+
 const TierState = Schema.NullOr(
   Schema.Struct({ ...TierSetting.fields, last_probe: Schema.NullOr(ProbeResult) }),
 );

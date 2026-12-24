@@ -236,7 +236,10 @@ The owner maps each tier to an exact, pinned model on the Models page or with
 `pnpm stavka models`. A model is saved for a tier only after a probe of that
 exact model succeeds. A save probes only the tiers whose model changed, so a
 cap can be changed or a tier unmapped at once, also while a provider is
-failing. Nothing picks "the first available model", and nothing follows a
+failing. A save sends every tier, so it names the mapping it was made from: if
+the mapping was saved from somewhere else meanwhile, nothing is saved and the
+owner is told (`MAPPING_CHANGED`), instead of the older caps coming back.
+Nothing picks "the first available model", and nothing follows a
 moving alias such as `jev-latest`. Cloudflare's Claude ids carry no snapshot
 date, so the id is the finest pin that exists there.
 

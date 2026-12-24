@@ -14,6 +14,7 @@ import {
   type Tier,
   TIER_OPERATION,
   type TierMapping,
+  type TierSave,
   type TierSettings,
   type Usage,
   type UsageReport,
@@ -45,6 +46,15 @@ export class ProbeRejectedError extends Data.TaggedError("ProbeRejectedError")<{
   readonly probes: ReadonlyArray<ProbeResult>;
 }> {}
 
+/**
+ * `PUT /v1/tiers` was refused because the mapping it was made from is no
+ * longer the saved one: HTTP 409.
+ */
+export class MappingChangedError extends Data.TaggedError("MappingChangedError")<{
+  /** When the mapping that is saved now was saved; `null` when none is. */
+  readonly updated_at_ms: number | null;
+}> {}
+
 export type ServiceError = BadRequestError | RepositoryError | ReplayMiss;
 
 export interface InferenceServiceShape {
@@ -53,8 +63,8 @@ export interface InferenceServiceShape {
   readonly probe: (request: ProbeRequest) => Effect.Effect<ProbeResult, ServiceError>;
   readonly getTiers: Effect.Effect<TierMapping, RepositoryError>;
   readonly putTiers: (
-    settings: TierSettings,
-  ) => Effect.Effect<TierMapping, ServiceError | ProbeRejectedError>;
+    settings: TierSave,
+  ) => Effect.Effect<TierMapping, ServiceError | ProbeRejectedError | MappingChangedError>;
   readonly usage: (range: {
     readonly from: string | undefined;
     readonly to: string | undefined;
@@ -955,8 +965,14 @@ export const InferenceServiceLive = Layer.effect(
      * call, and a tier set to `null` is unmapped without one. The owner can
      * therefore lower a cap or close a tier while a provider is failing.
      */
-    const putTiers = Effect.fn("InferenceService.putTiers")(function* (settings: TierSettings) {
+    const putTiers = Effect.fn("InferenceService.putTiers")(function* (settings: TierSave) {
       const current = Option.getOrNull(yield* tiersRepository.read);
+      // The sender built its settings from a mapping it read. If that is no
+      // longer the saved one, its other tiers are the old ones.
+      const expected = settings.expected_updated_at_ms;
+      if (expected !== undefined && expected !== (current?.updated_at_ms ?? null)) {
+        return yield* new MappingChangedError({ updated_at_ms: current?.updated_at_ms ?? null });
+      }
       const tiers: Record<Tier, SavedTier | null> = {
         "stavka/sergeant": null,
         "stavka/commander": null,

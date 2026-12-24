@@ -113,9 +113,13 @@ const pages = (
   shows: answers.flatMap(([ids]) => ids),
   next: answers.at(-1)?.[1] ?? null,
 });
+/** A save names the mapping it read (`packages/inference-api/README.md`), which is the origin's. */
 const save = (flags: ReadonlyArray<string>, holds: object | null): Case => ({
   args: ["models", "save", ...flags],
-  sent: { route: `PUT ${O}/models/tiers`, holds },
+  sent: {
+    route: `PUT ${O}/models/tiers`,
+    holds: holds === null ? null : { ...holds, names_the_saved_mapping: true },
+  },
 });
 
 const CASES: Readonly<Record<string, Case>> = {

@@ -55,11 +55,26 @@ const changed = (fixed: unknown, but: unknown): unknown => {
   return out;
 };
 
-/** A body as it was sent, with an expiry in whole minutes from now, so that two runs compare equal. */
-const received = (body: unknown): unknown => {
-  if (!isRecord(body) || typeof body["expires_at_ms"] !== "number") return body;
-  const { expires_at_ms: at, ...rest } = body;
-  return { ...rest, expires_in_minutes: Math.round(((at as number) - Date.now()) / 60_000) };
+/** How long before the stand-in started its tier mapping was saved. */
+const MAPPING_AGE_MS = 1_000_000;
+
+/**
+ * A body as it was sent, without its times, so that two runs compare equal: an
+ * expiry in whole minutes from now, and of the mapping a save names
+ * (`expected_updated_at_ms`) whether it is the one the stand-in has.
+ */
+const received = (body: unknown, mappingSavedAtMs: number): unknown => {
+  if (!isRecord(body)) return body;
+  const { expires_at_ms: expires, expected_updated_at_ms: named, ...rest } = body;
+  return {
+    ...rest,
+    ...(typeof expires === "number"
+      ? { expires_in_minutes: Math.round((expires - Date.now()) / 60_000) }
+      : expires === undefined
+        ? {}
+        : { expires_at_ms: expires }),
+    ...(named === undefined ? {} : { names_the_saved_mapping: named === mappingSavedAtMs }),
+  };
 };
 
 export interface OperatorOrigin {
@@ -277,7 +292,7 @@ const answers = (
     },
     credentials: { anthropic_key_present: true, providers: [] },
     detached_calls: { not_started: 0, last_not_started_at_ms: null },
-    updated_at_ms: now - 1_000_000,
+    updated_at_ms: now - MAPPING_AGE_MS,
   };
   const server = {
     state: "running",
@@ -505,7 +520,8 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
   new Promise((ready, failed) => {
     const seen: Array<Seen> = [];
     const told = new Map<string, Array<{ route: string; left: Array<Told["answers"][number]> }>>();
-    const routes = answers(Date.now());
+    const started = Date.now();
+    const routes = answers(started);
     const server = createServer((request, response) => {
       const chunks: Array<Buffer> = [];
       request.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -519,7 +535,7 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
           method,
           path,
           query: Object.fromEntries(url.searchParams),
-          body: received(sent),
+          body: received(sent, started - MAPPING_AGE_MS),
           token,
           origin: header(request, "origin"),
           cookie: header(request, "cookie"),

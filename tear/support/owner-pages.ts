@@ -115,8 +115,9 @@ export interface Snap {
   /** The session the trial's missions are played in, and the running mission; 0 before the first. */
   readonly session: string;
   readonly epoch: number;
-  /** The tiers as the operator API has them. */
+  /** The tiers as the operator API has them, and when that mapping was saved. */
   readonly tiers: Mapping;
+  readonly savedAtMs: number | null;
   /** The day the tab's clock shows, UTC, and the usage of the seven that end with it. */
   readonly today: string;
   readonly usage: ReadonlyArray<UsageRow>;
@@ -414,6 +415,7 @@ const observe = async (trial: Trial): Promise<Snap> => {
           : { model: saved.model, daily_spend_cap_usd: saved.daily_spend_cap_usd },
       ]),
     ) as Mapping,
+    savedAtMs: (tiers as { updated_at_ms: number | null }).updated_at_ms,
     today,
     usage: (usage as { rows: ReadonlyArray<UsageRow> }).rows.map(({ day, tier, spend_usd }) => ({
       day,

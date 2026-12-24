@@ -73,6 +73,7 @@ const NEXT_STEP: Readonly<Record<string, string>> = {
   BUILD_NOT_FOUND: "List the build ids with: stavka host builds",
   RUN_NOT_FOUND: "List the run ids with: stavka host checks",
   GRANT_REQUIRED: "Grant AI first: stavka session grant <session> <faction>",
+  MAPPING_CHANGED: "Run the command again: it starts from the mapping as it is saved now.",
   ...unreachableAdvice,
 };
 

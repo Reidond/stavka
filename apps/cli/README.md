@@ -75,14 +75,14 @@ working directory, terminal and exit code.
   probes of a rejected save.
 - A reader that stops early (`stavka … | head -1`) is not an error: the command ends as it would have.
 
-| Exit | Kind           | When                                                                                                                                                               |
-| ---- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0    | done           | The call succeeded.                                                                                                                                                |
-| 1    | `failure`      | The app, a service behind it or the game host did not do it; a check that did not pass; an install whose bridge did not connect; a probe that did not answer `ok`. |
-| 2    | `usage`        | The command line or a setting was wrong. Nothing was sent.                                                                                                         |
-| 3    | `unauthorized` | No Access token, a token Access did not accept, or an identity that is not the owner.                                                                              |
-| 4    | `not_found`    | The session, decision, check run or build does not exist.                                                                                                          |
-| 5    | `refused`      | The contract said no (a stale epoch, no grant, a busy host, a rejected probe, a bad request), or a destructive action was not confirmed.                           |
+| Exit | Kind           | When                                                                                                                                                                          |
+| ---- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | done           | The call succeeded.                                                                                                                                                           |
+| 1    | `failure`      | The app, a service behind it or the game host did not do it; a check that did not pass; an install whose bridge did not connect; a probe that did not answer `ok`.            |
+| 2    | `usage`        | The command line or a setting was wrong. Nothing was sent.                                                                                                                    |
+| 3    | `unauthorized` | No Access token, a token Access did not accept, or an identity that is not the owner.                                                                                         |
+| 4    | `not_found`    | The session, decision, check run or build does not exist.                                                                                                                     |
+| 5    | `refused`      | The contract said no (a stale epoch, no grant, a busy host, a rejected probe, a mapping saved elsewhere meanwhile, a bad request), or a destructive action was not confirmed. |
 
 The kind of a declared error follows the HTTP status the contract gives it (401 and 403, 404, 400
 and 409, anything else), read from the contract itself.

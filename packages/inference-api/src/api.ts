@@ -10,7 +10,7 @@ import {
   ProbeRequest,
   ProbeResult,
   TierMapping,
-  TierSettings,
+  TierSave,
   UsageReport,
 } from "./schemas";
 
@@ -28,6 +28,15 @@ export const ProbeRejected = Schema.Struct({
   code: Schema.Literal("PROBE_REJECTED"),
   message: Schema.String,
   probes: Schema.Array(ProbeResult),
+}).pipe(HttpApiSchema.status(409));
+
+/**
+ * HTTP 409 from `PUT /v1/tiers`: the save names the mapping it was made from,
+ * and another has been saved since. Nothing was saved.
+ */
+export const MappingChanged = Schema.Struct({
+  code: Schema.Literal("MAPPING_CHANGED"),
+  message: Schema.String,
 }).pipe(HttpApiSchema.status(409));
 
 /** HTTP 500: a defect in the service itself, not a model outcome. */
@@ -56,9 +65,9 @@ export const InferenceGroup = HttpApiGroup.make("inference").add(
   }),
   HttpApiEndpoint.get("getTiers", "/v1/tiers", { success: TierMapping, error: errors }),
   HttpApiEndpoint.put("putTiers", "/v1/tiers", {
-    payload: TierSettings,
+    payload: TierSave,
     success: TierMapping,
-    error: [...errors, ProbeRejected],
+    error: [...errors, ProbeRejected, MappingChanged],
   }),
   HttpApiEndpoint.get("usage", "/v1/usage", {
     query: { from: Schema.optionalKey(Day), to: Schema.optionalKey(Day) },

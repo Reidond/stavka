@@ -26,7 +26,7 @@ import {
   ProbeRequest,
   ProbeResult,
   TierMapping,
-  TierSettings,
+  TierSave,
   UsageReport,
 } from "@stavka/inference-api";
 import { Context, Schema } from "effect";
@@ -58,6 +58,11 @@ export const OperatorProbeRejected = Schema.Struct({
     probes: Schema.Array(ProbeResult),
   }),
 }).pipe(HttpApiSchema.status(409));
+/**
+ * `PUT /models/tiers` saved nothing: the mapping was saved again, from
+ * somewhere else, after the one this save was made from.
+ */
+export const OperatorMappingChanged = errorEnvelope(409, ["MAPPING_CHANGED"]);
 export const OperatorInternal = errorEnvelope(500, ["INTERNAL"]);
 /** Commander or inference could not be reached, or answered outside its contract. */
 export const OperatorBadGateway = errorEnvelope(502, ["UPSTREAM_UNAVAILABLE"]);
@@ -66,7 +71,7 @@ const gateErrors = [AccessRequired, OperatorForbidden, AppUnavailable] as const;
 const upstreamErrors = [OperatorBadRequest, OperatorInternal, OperatorBadGateway] as const;
 const sessionErrors = [...upstreamErrors, OperatorNotFound, OperatorConflict] as const;
 const forgetErrors = [...upstreamErrors, OperatorNotFound, OperatorSessionConnected] as const;
-const modelErrors = [...upstreamErrors, OperatorProbeRejected] as const;
+const modelErrors = [...upstreamErrors, OperatorProbeRejected, OperatorMappingChanged] as const;
 
 export type GateError = (typeof gateErrors)[number]["Type"];
 export type SessionError = (typeof sessionErrors)[number]["Type"];
@@ -249,7 +254,7 @@ export const ModelsGroup = HttpApiGroup.make("models")
   .add(
     HttpApiEndpoint.get("tiers", "/models/tiers", { success: TierMapping, error: modelErrors }),
     HttpApiEndpoint.put("putTiers", "/models/tiers", {
-      payload: TierSettings,
+      payload: TierSave,
       success: TierMapping,
       error: modelErrors,
     }),
