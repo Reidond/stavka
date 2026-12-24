@@ -483,7 +483,7 @@ class StavkaHqHandbackSmoke
     if (which == "drive" && ends)
     {
       if (riding && now - phaseAt < hold + LEFT_SECONDS) return;
-      Check(!riding && told == 1, "drive: the crew leaves the truck to whoever commands now, as its last order", told.ToString() + " get-out order(s), riding " + riding.ToString() + ", on foot " + Math.Round(onFootAt - phaseAt).ToString() + " s after the takeover");
+      Check(!riding && told >= 1 && told <= StavkaHqSquads.GET_OUT_TRIES, "drive: the crew leaves the truck to whoever commands now, on its last order", told.ToString() + " get-out order(s), riding " + riding.ToString() + ", on foot " + Math.Round(onFootAt - phaseAt).ToString() + " s after the takeover");
     }
     else if (which == "charge") Log("charge: " + told.ToString() + " get-out order(s) for the crew, riding " + riding.ToString() + ".");
     else Check(told == 0, which + ": the crew is not told to leave the truck", told.ToString() + " get-out order(s)");

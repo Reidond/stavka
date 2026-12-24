@@ -816,7 +816,8 @@ option may lie within the game's base distance of it (about 27 minutes). `-stavk
 fixture answers `degraded`, then `llm` again, after 25 s or
 `-stavkaSmokeHqHandbackLent N`. For less than 300 s the same squad must go on
 with the same task. When the control really ends during the drive (a player, or
-more than 300 s lent), the crew must get one order, to leave the truck, and no
+more than 300 s lent), the crew must get the order to leave the truck (again
+while a soldier still sits, three times at most), leave it, and get no
 other. With `visit` a player also takes the role and leaves it
 while the seat is lent, and the squad's lease must end at once. `-stavkaSmokeHqFaction US|USSR`
 (default US) and `-stavkaSmokeMinutes N` (default 40) are as in the other runs.

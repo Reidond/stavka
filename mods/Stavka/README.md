@@ -1094,9 +1094,13 @@ change, the task's completion and the victory.
     faction, and nothing is refunded.
   - **The last order.** When a player takes the role, the grant ends or the
     seat has been lent for 300 s, a squad that sits in a vehicle, such as the
-    crew of the engineer truck, is told once to get out: the side may have no
-    other truck that can place an HQ. Nothing follows that order. A squad a
-    player has or ordered does not get it, nor one in a vehicle a player is in.
+    crew of the engineer truck, is told to get out: the side may have no
+    other truck that can place an HQ. Now and then one soldier keeps his
+    seat after it (the game has his behaviour for getting out and
+    he never starts), so while a member still sits the same order is given
+    again 15 s after the one before, three times in all (`Dismount`). Nothing
+    else follows. A squad a player has or ordered does not get it, nor one in
+    a vehicle a player is in.
   - **When Stavka has the seat again,** a squad that held a base holds it again
     if it is still its side's, and one on its way goes on if its task still
     lives. The others wait for a task. A squad a player ordered meanwhile stays

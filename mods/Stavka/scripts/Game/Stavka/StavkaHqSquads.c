@@ -1380,12 +1380,27 @@ class StavkaHqSquads
   // The last order of a squad in a vehicle when Stavka stops commanding: the
   // side may have no other truck that can place an HQ. Never out of a vehicle a
   // player is in, and not behind an order of somebody else.
+  // One order is not always enough: now and then a soldier keeps his seat
+  // (4 of 13 runs at one start). The game has given him its behaviour for getting out and he
+  // never starts (seen: the driver and one passenger are out after 8 s, the
+  // third sits on with the truck at rest), and the game's activity waits for
+  // him without an end. The same order given again gets him out. So Suspend
+  // looks once a tick, and while a member still sits the order is given again
+  // DISMOUNT_SECONDS after the one before, GET_OUT_TRIES times in all.
+  static const float DISMOUNT_SECONDS = 15;
   void Dismount(StavkaHqSquad squad)
   {
     if (squad.phase != "suspended" || !PlayerHold(squad).IsEmpty() || OutsideOrder(squad)) return;
     IEntity vehicle = Riding(squad.group);
     if (!vehicle || StavkaHqConstruction.HasPlayer(vehicle)) return;
-    if (Give(squad, WP_GET_OUT, vehicle.GetOrigin(), 10)) Log(squad.id + " gets out of its vehicle and leaves it, as its last order.");
+    float now = Now();
+    if (squad.getOuts >= GET_OUT_TRIES) return;
+    if (squad.ridingAt >= 0 && now - squad.ridingAt < DISMOUNT_SECONDS) return;
+    if (!Give(squad, WP_GET_OUT, vehicle.GetOrigin(), 10)) return;
+    squad.ridingAt = now;
+    squad.getOuts++;
+    if (squad.getOuts == 1) Log(squad.id + " gets out of its vehicle and leaves it, as its last order.");
+    else Log(squad.id + " still has a soldier in its vehicle; its last order is given again (" + squad.getOuts.ToString() + "/" + GET_OUT_TRIES.ToString() + ").");
   }
 
   void Hold(StavkaHqSquad squad, SCR_CampaignMilitaryBaseComponent base, float now)
@@ -2083,8 +2098,17 @@ class StavkaHqSquads
       }
       Log("suspended (" + why + "); " + cleared.ToString() + " Stavka waypoints removed, " + squads.Count().ToString() + " squads stay in the world.");
     }
-    if (lent || dismounted) return;
-    dismounted = true;
+    if (lent) return;
+    // Every tick from here on: Dismount repeats the order while it must.
+    if (!dismounted)
+    {
+      dismounted = true;
+      foreach (StavkaHqSquad first : squads)
+      {
+        first.ridingAt = -1;
+        first.getOuts = 0;
+      }
+    }
     foreach (StavkaHqSquad rider : squads) Dismount(rider);
   }
 
