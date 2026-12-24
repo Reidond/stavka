@@ -432,10 +432,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // Stavka last stopped it, somebody else drove the truck there.
   static const float HOME_METRES = 150;
   static const float LEFT_METRES = 50;
-  // A truck that ended stuck this often within STUCK_METRES of one place (say
-  // in water, without a gearbox) is left alone until it has moved.
+  // A truck that ended jammed this often within STUCK_METRES of one place (say
+  // in water, without a gearbox) is left alone until it has moved, or for
+  // STUCK_SECONDS: what held it may be gone, so it is tried once more then,
+  // and after each further such end it is left alone that much longer, up to
+  // STUCK_LONGEST times. Once it stands elsewhere the count is forgotten.
   static const int STUCK_TIMES = 2;
   static const float STUCK_METRES = 20;
+  static const float STUCK_SECONDS = 600;
+  static const int STUCK_LONGEST = 3;
   // An empty truck this far off its way (the cosine, about 45 degrees) is
   // turned before the crew boards, unless it leans as far: no player this near
   // may see it, and it needs this much room.
@@ -486,9 +491,14 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // Where each truck stood when Stavka last stopped ordering it (Halt), or
   // where a squad still in it took it since (Follow).
   protected ref map<IEntity, vector> m_Left = new map<IEntity, vector>();
-  // Where a truck last ended stuck, and how often in a row it did there.
+  // Where a truck last ended jammed, how often in a row it did there, and when
+  // the last time.
   protected ref map<IEntity, vector> m_StuckAt = new map<IEntity, vector>();
   protected ref map<IEntity, int> m_StuckTimes = new map<IEntity, int>();
+  protected ref map<IEntity, float> m_StuckWhen = new map<IEntity, float>();
+  // The trucks last seen with their seats closed to the game's AI (Closed), for
+  // one log line a change.
+  protected ref set<IEntity> m_Closed = new set<IEntity>();
   // The trucks held back from the game's clean-up (Keep).
   protected ref set<IEntity> m_Kept = new set<IEntity>();
 
@@ -913,7 +923,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.truck = FindTruck(faction);
     if (!delivery.truck)
     {
-      Unavailable(delivery, "no_truck", "no engineer truck the game gave " + faction + " at its headquarters is free (intact, nobody alive in it, where the game or Stavka left it, not stuck there twice, no player beside it, owned by no player, not used by a transport group)");
+      Unavailable(delivery, "no_truck", "no engineer truck the game gave " + faction + " at its headquarters is free (intact, no part of it destroyed, nobody alive in it, where the game or Stavka left it, not jammed there twice, no player beside it, owned by no player, not used by a transport group)");
       return;
     }
 
@@ -1146,6 +1156,20 @@ class StavkaHqLogistics : StavkaHqTruckSource
     {
       Resume(delivery);
       return;
+    }
+    // No crew of the game's gets into a truck with a destroyed part (Closed):
+    // no boarding is tried with one (seen without a gearbox: the squad stood
+    // beside it through three tries of 180 s).
+    if (delivery.stage == "crew" || delivery.stage == "walk" || delivery.stage == "board")
+    {
+      string closed = Closed(delivery.truck);
+      if (closed != "")
+      {
+        closed = "no AI crew can board the truck: its part " + closed + " is destroyed";
+        Halt(delivery, closed);
+        Unavailable(delivery, "stuck", closed);
+        return;
+      }
     }
     // Members spawned late are kept active too, once each.
     if (delivery.stage != "crew") PreventMaxLOD(delivery);
@@ -3137,7 +3161,13 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (m_Refused.Contains(key)) return;
     m_Refused.Set(key, code);
     Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": no delivery (" + code + "): " + why + ".", LogLevel.NORMAL);
-    if (code == "stuck" && delivery.truck) CountStuck(delivery.faction, delivery.truck);
+    // Against the truck counts only an end that shows it cannot get away: it
+    // was jammed with its crew in it and had not got clear of that place (the
+    // tries of StavkaHqTruckJam, spent on a crewed drive only and forgotten
+    // 60 m on). A crew that left it, a boarding that failed, a parking place
+    // refused or a truck that drives about and gets no nearer say nothing
+    // about the truck.
+    if (code == "stuck" && delivery.truck && delivery.jam.tries > 0) CountStuck(delivery.faction, delivery.truck);
     StavkaHqConstruction.TruckUnavailable(delivery.faction, delivery.taskId, code);
   }
 
@@ -3147,7 +3177,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (vector.DistanceXZ(truck.GetOrigin(), m_StuckAt.Get(truck)) <= STUCK_METRES) times += m_StuckTimes.Get(truck);
     m_StuckAt.Set(truck, truck.GetOrigin());
     m_StuckTimes.Set(truck, times);
-    if (times >= STUCK_TIMES) Print(string.Format("[Stavka] Logistics: %1: the truck at %2 ended stuck there %3 times; it is left alone until it has moved %4 m.", faction, truck.GetOrigin(), times, STUCK_METRES), LogLevel.WARNING);
+    m_StuckWhen.Set(truck, StavkaHqSquads.Now());
+    if (times >= STUCK_TIMES) Print(string.Format("[Stavka] Logistics: %1: the truck at %2 ended jammed there %3 times; it is left alone for %4 s, or until it has moved %5 m.", faction, truck.GetOrigin(), times, LeftAlone(times), STUCK_METRES), LogLevel.WARNING);
   }
 
   //------------------------------------------------------------------------------------------------
@@ -3249,10 +3280,77 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return protection && protection.GetVehicleOwner() > 0;
   }
 
-  // It ended stuck too often where it stands (CountStuck).
+  // The destroyed part for which the game keeps its AI out of the truck, or "".
+  // A part of a vehicle that is destroyed (gearbox, engine, a wheel, a tank)
+  // closes every seat of it to AI until a part is repaired
+  // (SCR_DestructibleHitzone.OnDamageStateChanged), though for the game the
+  // vehicle may still move: without a gearbox its movement damage is 0.75.
+  // Its squads then stand beside it (SCR_AIOccupyMovableVehicles finds no free
+  // seat). Such a truck is not chosen, however it ended before, and is chosen
+  // again once it is repaired. The seat is asked too: the game opens the seats
+  // again with the first part repaired, whatever else is destroyed.
+  protected static string Closed(Vehicle truck)
+  {
+    SCR_DamageManagerComponent damage = truck.GetDamageManager();
+    BaseCompartmentManagerComponent compartments = BaseCompartmentManagerComponent.Cast(truck.FindComponent(BaseCompartmentManagerComponent));
+    if (!damage || !compartments) return "";
+    bool open;
+    array<BaseCompartmentSlot> slots = {};
+    compartments.GetCompartments(slots);
+    foreach (BaseCompartmentSlot slot : slots)
+    {
+      if (PilotCompartmentSlot.Cast(slot) && slot.IsCompartmentAccessible()) open = true;
+    }
+    if (open) return "";
+    array<HitZone> zones = {};
+    damage.GetAllHitZones(zones);
+    foreach (HitZone zone : zones)
+    {
+      if (SCR_DestructibleHitzone.Cast(zone) && zone.GetDamageState() == EDamageState.DESTROYED) return zone.GetName();
+    }
+    return "";
+  }
+
+  // It is not to be tried now: no AI crew can board it (Closed), or it ended
+  // jammed too often where it stands (CountStuck), too short a time ago to try
+  // it again. Asked every second for each truck that is not a wreck
+  // (KeepTrucks), so a truck that closes or opens is logged here, once.
   protected bool GivenUp(Vehicle truck)
   {
-    return m_StuckTimes.Get(truck) >= STUCK_TIMES && vector.DistanceXZ(truck.GetOrigin(), m_StuckAt.Get(truck)) <= STUCK_METRES;
+    string closed = Closed(truck);
+    if ((closed == "") == m_Closed.Contains(truck))
+    {
+      if (closed == "")
+      {
+        m_Closed.RemoveItem(truck);
+        Print(string.Format("[Stavka] Logistics: the truck at %1 is repaired; it is used again.", truck.GetOrigin()), LogLevel.NORMAL);
+      }
+      else
+      {
+        m_Closed.Insert(truck);
+        Print(string.Format("[Stavka] Logistics: the truck at %1 has a destroyed part (%2), so no AI crew can board it; it is left alone until that is repaired.", truck.GetOrigin(), closed), LogLevel.WARNING);
+      }
+    }
+    if (closed != "") return true;
+    if (!m_StuckTimes.Contains(truck)) return false;
+    if (vector.DistanceXZ(truck.GetOrigin(), m_StuckAt.Get(truck)) > STUCK_METRES)
+    {
+      // It got away: that place is behind it, also when it comes back there.
+      m_StuckTimes.Remove(truck);
+      m_StuckAt.Remove(truck);
+      m_StuckWhen.Remove(truck);
+      return false;
+    }
+    int times = m_StuckTimes.Get(truck);
+    return times >= STUCK_TIMES && StavkaHqSquads.Now() - m_StuckWhen.Get(truck) < LeftAlone(times);
+  }
+
+  // For how long after that many jammed ends at one place.
+  protected static float LeftAlone(int times)
+  {
+    int longer = times - STUCK_TIMES + 1;
+    if (longer > STUCK_LONGEST) longer = STUCK_LONGEST;
+    return STUCK_SECONDS * longer;
   }
 
   protected static bool Alive(IEntity entity)

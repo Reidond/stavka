@@ -1717,10 +1717,25 @@ These are the game's Move waypoints; but for the turn above nothing else moves
 the truck. Six tries, 12 s apart at least, within 10 minutes from the first,
 counted afresh once it is 60 m clear; then the delivery ends `stuck`. For the
 game a truck that stands in water or has no working gearbox is not a destroyed
-one, and would be sent again and again. So
-one that ended `stuck` twice within 20 m of one place, for any reason, is left
+one, and would be sent again and again. Two rules stop that. While a part of a
+vehicle is destroyed (the gearbox, the engine, a wheel, a tank), the game closes
+all its seats to AI, though it may still hold it able to move (without a gearbox
+its movement damage is 0.75). Such a truck is not chosen, and a delivery that
+still waits for its crew to board one ends `stuck` at once: no squad gets in
+(seen: it stood beside the truck through three boarding tries, 9 minutes). It
+is chosen again once it is repaired, `the truck at <pos> has a destroyed part
+(<name>), so no AI crew can board it; it is left alone until that is repaired`
+and `... is repaired; it is used again`. And
+one that twice ended `stuck` within 20 m of one place while it was jammed there
+(a try to back off spent, and not yet 60 m clear) is left
 alone (`no_truck`: no Establish is offered) until it stands
-more than 20 m from there. Where the game's `STUCK` comes first all the same
+more than 20 m from there, which forgets the count, or for 10 minutes: what
+held it may be gone, so it is tried once more then, and after each further such
+end left alone 20, then 30 minutes each time, `the truck at <pos> ended jammed
+there <n> times; it is left alone for <s> s, or until it has moved 20 m`. Only
+such an end counts against the truck. A crew that left it, a boarding that failed, a parking place
+that construction refused or a truck that drives about and gets no nearer say
+nothing about it, and it is used again at once. Where the game's `STUCK` comes first all the same
 (seen: 5 to 16 s after the order, on a truck that never moved off, and near the
 goal, where a truck may turn on the spot for half a minute and is not backed off
 for that), it counts as a jam: the crew boards again, and the truck backs off

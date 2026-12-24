@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|reboard]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|reboard|left|mended|dry]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -97,9 +97,9 @@
 //            delivery must end and the run be marked as no evidence, and then
 //            another Establish be offered. The run ends there.
 //   broken   FORCED: the truck's gearbox is destroyed before its crew boards
-//            it. At most two deliveries may end stuck with it; then no Establish
-//            may be offered until the truck stands repaired somewhere else, and
-//            one must be offered after that. The run ends there.
+//            it. That delivery must end at once, with no boarding tried, and
+//            no Establish be offered until the truck stands repaired somewhere
+//            else; one must be offered after that. The run ends there.
 //   dead     FORCED: the whole crew is killed at the wheel. The next delivery
 //            must get the same truck, with the dead still in its seats, and a
 //            new crew must drive it. The run ends there.
@@ -108,6 +108,21 @@
 //            failed drive (StavkaHqReboard.c), once on the leg to the load and
 //            once more on the leg to the site. Each time it must board again
 //            and the truck drive on. The run ends there.
+//   left     FORCED: the crew is put out of the truck the same way whenever
+//            it sits in it with a drive order, so two deliveries end with no
+//            driver at the wheel, where the truck stands. That says nothing
+//            about the truck: another Establish must be offered after each,
+//            and the third delivery, left in peace, drive it off. The run
+//            ends there.
+//   mended   FORCED: as broken, but the gearbox is repaired where the truck
+//            stands. An Establish must be offered again then, and that
+//            delivery drive it off. The run ends there.
+//   dry      FORCED: the truck's tanks are emptied before its crew boards it:
+//            for the game it can move, and its crew sits in it and gets
+//            nowhere. Two deliveries must end stuck with it, jammed; it is
+//            refuelled where it stands at the second end. No Establish may be
+//            offered until it was left alone its 10 minutes; then one must
+//            be, and that delivery drive it off. The run ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -258,7 +273,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "reboard")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "reboard" || named == "left" || named == "mended" || named == "dry")) caseName = named;
     if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
@@ -371,7 +386,8 @@ class StavkaHqLogisticsSmoke
       else if (caseName == "killed") KilledStep(now);
       else if (caseName == "tools") ToolsStep(now);
       else if (caseName == "income" || caseName == "gift") LoadStep(now);
-      else if (caseName == "broken") BrokenStep(now);
+      else if (caseName == "broken" || caseName == "mended" || caseName == "dry") BrokenStep(now);
+      else if (caseName == "left") LeftStep(now);
       else if (caseName == "dead") DeadStep(now);
       else if (caseName == "reboard") ReboardStep(now);
       else ReleaseStep(now);
@@ -509,7 +525,8 @@ class StavkaHqLogisticsSmoke
       WireCheck(now);
       if (caseName == "release" && !build.truck && ReleaseTrigger(build, now)) return;
       if (caseName == "far" && FarStep(build, now)) return;
-      if (caseName == "broken" && BrokenTrigger(now)) return;
+      if ((caseName == "broken" || caseName == "mended" || caseName == "dry") && BrokenTrigger(now)) return;
+      if (caseName == "left" && LeftTrigger(now)) return;
       if (caseName == "dead" && DeadTrigger(now)) return;
       if (caseName == "reboard" && ReboardTrigger(now)) return;
       if (!build.truck)
@@ -1000,6 +1017,16 @@ class StavkaHqLogisticsSmoke
   static const float OFFERED_SECONDS = 90;
   int brokenEnds;
   bool brokenRepaired;
+  // When the truck was repaired or refuelled.
+  float brokenAt;
+  // Its gearbox is destroyed now.
+  bool brokenNow;
+
+  // The case destroyed this truck's gearbox, and has not repaired it.
+  bool Broke(IEntity truck)
+  {
+    return brokenNow && truck == caseTruck;
+  }
 
   bool BrokenTrigger(float now)
   {
@@ -1013,7 +1040,8 @@ class StavkaHqLogisticsSmoke
     caseTriggered = true;
     caseAt = now;
     caseTruck = vehicle;
-    Gearbox(0);
+    if (caseName == "dry") Fuel(0);
+    else Gearbox(0);
     return true;
   }
 
@@ -1102,8 +1130,8 @@ class StavkaHqLogisticsSmoke
     Finish("case dead");
   }
 
-  // Destroys the truck's gearbox (0) or repairs it (1): the game then takes the
-  // truck for one that cannot move, not for a destroyed one.
+  // Destroys the truck's gearbox (0) or repairs it (1): the game then keeps its
+  // AI out of the truck, and does not take it for a destroyed one.
   void Gearbox(float health)
   {
     int zones;
@@ -1116,33 +1144,69 @@ class StavkaHqLogisticsSmoke
       zone.SetHealthScaled(health);
       zones++;
     }
-    Print("[StavkaHqLogisticsSmoke] case broken: FORCED: the truck's gearbox health is set to " + health.ToString() + " (" + zones.ToString() + " part(s)), truck destroyed: " + Wrecked(caseTruck).ToString() + ".", LogLevel.WARNING);
+    brokenNow = health <= 0;
+    Print("[StavkaHqLogisticsSmoke] case " + caseName + ": FORCED: the truck's gearbox health is set to " + health.ToString() + " (" + zones.ToString() + " part(s)), truck destroyed: " + Wrecked(caseTruck).ToString() + ", able to move for the game: " + SCR_AIVehicleUsability.VehicleCanMove(caseTruck).ToString() + ", seats open to its AI: " + SCR_AICompartmentHandling.GetAvailableCompartmentCount(caseTruck).ToString() + ".", LogLevel.WARNING);
+  }
+
+  // Empties the truck's tanks (0) or fills them (1). Empty, it gets nowhere,
+  // and for the game it is still a truck that can move.
+  void Fuel(float share)
+  {
+    float litres = -1;
+    SCR_FuelManagerComponent fuel = SCR_FuelManagerComponent.Cast(caseTruck.FindComponent(SCR_FuelManagerComponent));
+    if (fuel)
+    {
+      fuel.SetTotalFuelPercentage(share);
+      litres = fuel.GetTotalFuel();
+    }
+    Print("[StavkaHqLogisticsSmoke] case " + caseName + ": FORCED: the truck's tanks are set to " + share.ToString() + " of what they hold (" + litres.ToString() + " l now), able to move for the game: " + SCR_AIVehicleUsability.VehicleCanMove(caseTruck).ToString() + ", seats open to its AI: " + SCR_AICompartmentHandling.GetAvailableCompartmentCount(caseTruck).ToString() + ".", LogLevel.WARNING);
   }
 
   void BrokenStep(float now)
   {
-    if (!caseTruck || !bridge || !bridge.hq) { caseClosed = true; CaseCheck(false, "the truck and the seat stay"); Finish("case broken"); return; }
+    if (!caseTruck || !bridge || !bridge.hq) { caseClosed = true; CaseCheck(false, "the truck and the seat stay"); Finish("case " + caseName); return; }
+    if (caseName != "broken" && brokenRepaired)
+    {
+      MendedStep(now);
+      return;
+    }
+    // The deliveries that may end with the truck before it is left alone: one
+    // no AI can board is passed over at once, one that jams with its crew in
+    // it has two.
+    int most = 1;
+    if (caseName == "dry") most = 2;
     if (Open())
     {
       taskId = Open().taskId;
       caseEndedAt = -1;
-      if (brokenRepaired || brokenEnds >= 2 || now - caseAt > MOVING_SECONDS)
+      if (brokenRepaired || brokenEnds >= most || now - caseAt > MOVING_SECONDS)
       {
         caseClosed = true;
-        CaseCheck(false, "at most two deliveries are tried with a truck that cannot drive", brokenEnds.ToString() + " ended, " + taskId + " is open");
-        Finish("case broken");
+        CaseCheck(false, "no more than " + most.ToString() + " deliveries are tried with a truck that does not drive", brokenEnds.ToString() + " ended, " + taskId + " is open");
+        Finish("case " + caseName);
       }
       return;
     }
     if (caseEndedAt < 0)
     {
+      float took = now - caseAt;
       caseEndedAt = now;
       caseAt = now;
       brokenEnds++;
       StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
       string how = "gone";
       if (build) how = build.doneWhy + " (" + build.doneDetail + ")";
-      Print("[StavkaHqLogisticsSmoke] case broken: " + taskId + " ended " + how + ", number " + brokenEnds.ToString() + ", the truck stands at " + caseTruck.GetOrigin().ToString() + ".", LogLevel.NORMAL);
+      Print("[StavkaHqLogisticsSmoke] case " + caseName + ": " + taskId + " ended " + how + ", number " + brokenEnds.ToString() + ", the truck stands at " + caseTruck.GetOrigin().ToString() + ".", LogLevel.NORMAL);
+      if (caseName != "dry")
+      {
+        CaseCheck(build && build.doneDetail.Contains("stuck") && took <= 30, "the delivery of a truck no AI can board ends at once, with no boarding tried", how + ", " + Math.Round(took).ToString() + " s after its gearbox went");
+        return;
+      }
+      CaseCheck(build && build.doneDetail.Contains("stuck"), "a delivery with a truck that has no fuel ends stuck", how);
+      if (brokenEnds < most) return;
+      Fuel(1);
+      brokenRepaired = true;
+      brokenAt = now;
       return;
     }
     StavkaHqOption option = Establish(bridge.hq);
@@ -1154,22 +1218,37 @@ class StavkaHqLogisticsSmoke
       Finish("case broken");
       return;
     }
-    if (option && brokenEnds < 2 && caseNext != option.id + taskId)
+    if (option && brokenEnds < most && caseNext != option.id + taskId)
     {
       caseNext = option.id + taskId;
-      wire.Queue("hq-logistics-smoke-" + engine + "-broken-" + brokenEnds.ToString(), option.id, bridge.hq.revision);
+      wire.Queue("hq-logistics-smoke-" + engine + "-" + caseName + "-" + brokenEnds.ToString(), option.id, bridge.hq.revision);
       return;
     }
-    if (option && brokenEnds >= 2)
+    if (brokenEnds < most)
+    {
+      if (now - caseEndedAt <= QUIET_SECONDS + OFFERED_SECONDS) return;
+      caseClosed = true;
+      CaseCheck(false, "after one jammed end the truck is offered again", "none " + Math.Round(now - caseEndedAt).ToString() + " s after it");
+      Finish("case " + caseName);
+      return;
+    }
+    if (option)
     {
       caseClosed = true;
-      CaseCheck(false, "after two stuck ends no Establish is offered for a truck that cannot drive", option.id + " after " + Math.Round(now - caseEndedAt).ToString() + " s");
-      Finish("case broken");
+      CaseCheck(false, "no Establish is offered for a truck no AI can board", option.id + " after " + Math.Round(now - caseEndedAt).ToString() + " s");
+      Finish("case " + caseName);
       return;
     }
     if (now - caseEndedAt <= QUIET_SECONDS) return;
-    CaseCheck(brokenEnds == 2, "after two stuck ends no Establish is offered for a truck that cannot drive", brokenEnds.ToString() + " ends, none offered for " + Math.Round(now - caseEndedAt).ToString() + " s");
-    CaseCheck(CountedDown(caseTruck), "the truck given up is left to the game's clean-up");
+    CaseCheck(true, "no Establish is offered for a truck no AI can board", "none for " + Math.Round(now - caseEndedAt).ToString() + " s after its delivery ended");
+    CaseCheck(CountedDown(caseTruck), "the truck no AI can board is left to the game's clean-up");
+    if (caseName == "mended")
+    {
+      Gearbox(1);
+      brokenRepaired = true;
+      brokenAt = now;
+      return;
+    }
     vector place;
     SCR_WorldTools.FindEmptyTerrainPosition(place, caseTruck.GetOrigin() + Vector(40, 0, 0), 15, 6);
     vector put[4];
@@ -1240,6 +1319,165 @@ class StavkaHqLogisticsSmoke
     caseClosed = true;
     CaseCheck(drives, "put out once more on the leg to the site, it boards again and the truck drives on", detail);
     Finish("case reboard");
+  }
+
+  // mended, dry: the delivery after the repair, and where the truck stood then.
+  string mendedTask;
+  vector mendedFrom;
+
+  // From the repair on. dry: the truck jammed twice, so it is left alone its
+  // time from the second end (caseEndedAt), though it was refuelled then.
+  // mended: no AI could board it, and it is used as soon as one can.
+  void MendedStep(float now)
+  {
+    float since = now - brokenAt;
+    float alone = 0;
+    if (caseName == "dry")
+    {
+      since = now - caseEndedAt;
+      alone = StavkaHqLogistics.STUCK_SECONDS;
+    }
+    StavkaHqBuild open = Open();
+    if (mendedTask == "")
+    {
+      if (open)
+      {
+        mendedTask = open.taskId;
+        taskId = open.taskId;
+        mendedFrom = caseTruck.GetOrigin();
+        caseAt = now;
+        return;
+      }
+      StavkaHqOption option = Establish(bridge.hq);
+      if (option && caseNext != "mended")
+      {
+        caseNext = "mended";
+        // The smoke sees an end up to a second after the product counts it.
+        if (caseName == "dry") CaseCheck(since >= alone - 3, "refuelled where it stands, the truck is not offered before it was left alone its time", Math.Round(since).ToString() + " s after its second end");
+        else CaseCheck(true, "repaired where it stands, the truck is offered again", Math.Round(since).ToString() + " s after the repair");
+        wire.Queue("hq-logistics-smoke-" + engine + "-mended", option.id, bridge.hq.revision);
+        return;
+      }
+      if (caseNext == "mended" || since <= alone + OFFERED_SECONDS) return;
+      caseClosed = true;
+      if (caseName == "dry") CaseCheck(false, "refuelled where it stands, the truck is offered again once it was left alone its time", "none " + Math.Round(since).ToString() + " s after its second end");
+      else CaseCheck(false, "repaired where it stands, the truck is offered again", "none " + Math.Round(since).ToString() + " s after the repair");
+      Finish("case " + caseName);
+      return;
+    }
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    StavkaHqLogistics.Drive(engine, mendedTask, stage, vehicle, group, current, crewed, offered, held);
+    float away = vector.DistanceXZ(caseTruck.GetOrigin(), mendedFrom);
+    bool drives = vehicle == caseTruck && crewed && away >= 20;
+    if (!drives && open && now - caseAt <= MOVING_SECONDS) return;
+    caseClosed = true;
+    CaseCheck(drives, "and the delivery after that drives it off", Math.Round(away).ToString() + " m, stage " + stage + ", " + Math.Round(now - caseAt).ToString() + " s into " + mendedTask);
+    Finish("case " + caseName);
+  }
+
+  // left: the deliveries that ended so far, how often the crew was put out
+  // of the one that runs, and where the truck stood when the third began.
+  int leftEnds;
+  int leftOuts;
+  vector leftFrom;
+
+  bool LeftTrigger(float now)
+  {
+    if (!LeftOut()) return false;
+    caseTriggered = true;
+    caseAt = now;
+    return true;
+  }
+
+  // The crew sits in the truck with a drive order: out it goes.
+  bool LeftOut()
+  {
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    if (!StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held) || !vehicle || !group || !crewed) return false;
+    if (stage != "to_site" && stage != "to_load") return false;
+    caseTruck = vehicle;
+    leftOuts++;
+    StavkaHqReboard.PutOut(group, vehicle);
+    Print("[StavkaHqLogisticsSmoke] case left: FORCED: the crew of " + taskId + " is put out of the truck at " + vehicle.GetOrigin().ToString() + ", time " + leftOuts.ToString() + ".", LogLevel.WARNING);
+    return true;
+  }
+
+  void LeftStep(float now)
+  {
+    if (!caseTruck || !bridge || !bridge.hq) { caseClosed = true; CaseCheck(false, "the truck and the seat stay"); Finish("case left"); return; }
+    StavkaHqBuild open = Open();
+    if (open)
+    {
+      if (taskId != open.taskId)
+      {
+        taskId = open.taskId;
+        leftOuts = 0;
+        leftFrom = caseTruck.GetOrigin();
+        caseAt = now;
+      }
+      caseEndedAt = -1;
+      if (leftEnds < 2)
+      {
+        LeftOut();
+        if (now - caseAt <= MOVING_SECONDS) return;
+        caseClosed = true;
+        CaseCheck(false, "a delivery whose crew is put out twice ends", taskId + " after " + leftOuts.ToString() + " times");
+        Finish("case left");
+        return;
+      }
+      string stage;
+      IEntity vehicle;
+      SCR_AIGroup group;
+      AIWaypoint current;
+      bool crewed, offered;
+      array<AIWaypoint> held = {};
+      StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held);
+      float away = vector.DistanceXZ(caseTruck.GetOrigin(), leftFrom);
+      bool drives = vehicle == caseTruck && crewed && away >= 20;
+      if (!drives && now - caseAt <= MOVING_SECONDS) return;
+      caseClosed = true;
+      CaseCheck(drives, "the third delivery, left in peace, drives the same truck off", Math.Round(away).ToString() + " m, stage " + stage);
+      Finish("case left");
+      return;
+    }
+    if (caseEndedAt < 0)
+    {
+      caseEndedAt = now;
+      leftEnds++;
+      StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
+      string how = "gone";
+      if (build) how = build.doneWhy + " (" + build.doneDetail + ")";
+      Print("[StavkaHqLogisticsSmoke] case left: " + taskId + " ended " + how + ", number " + leftEnds.ToString() + ", after its crew was put out " + leftOuts.ToString() + " times; the truck stands at " + caseTruck.GetOrigin().ToString() + ".", LogLevel.NORMAL);
+      if (leftEnds <= 2) CaseCheck(leftOuts >= 2 && build && build.doneDetail.Contains("stuck"), "a delivery whose crew is put out twice ends stuck", how);
+      else
+      {
+        caseClosed = true;
+        CaseCheck(false, "the third delivery, left in peace, drives the same truck off", how);
+        Finish("case left");
+      }
+      return;
+    }
+    StavkaHqOption option = Establish(bridge.hq);
+    if (option && caseNext != option.id + taskId)
+    {
+      caseNext = option.id + taskId;
+      wire.Queue("hq-logistics-smoke-" + engine + "-left-" + leftEnds.ToString(), option.id, bridge.hq.revision);
+      return;
+    }
+    if (option || now - caseEndedAt <= QUIET_SECONDS + OFFERED_SECONDS) return;
+    caseClosed = true;
+    CaseCheck(false, "after a delivery whose crew left the truck another Establish is offered", "none " + Math.Round(now - caseEndedAt).ToString() + " s after end number " + leftEnds.ToString());
+    Finish("case left");
   }
 
   // One charge of the catalog price, the one it had when the case began.

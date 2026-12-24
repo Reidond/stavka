@@ -827,13 +827,21 @@ case; the head of `StavkaHqLogisticsSmoke.c` lists them. With `income` the game'
 regular supplies arrive during the load at the headquarters: its receipt must be
 ok and the truck drive on. With `gift` the supplies that arrive are nobody's: that
 delivery must end, the marker be logged and another Establish be offered (about
-eight minutes). With `broken` the truck's gearbox is destroyed: after two
-stuck deliveries nothing may be offered until it stands repaired somewhere else
-(about half an hour; give it `-stavkaSmokeMinutes 45`). With `dead` the crew is
+eight minutes). With `broken` the truck's gearbox is destroyed: that delivery
+must end at once and nothing be offered until the truck stands repaired
+somewhere else (about ten minutes). With `dead` the crew is
 killed at the wheel, and the next delivery must drive on with the same truck
 (about ten minutes). With `reboard` the crew is put out of the truck before the
 load at the headquarters and again after it: each time it must board again and
-the truck drive on (about five minutes).
+the truck drive on (about five minutes). With `left` it is put out every time,
+so two deliveries end where the truck stands: that must not count against the
+truck, and the third must drive it off (about 20 minutes). With `mended` the
+gearbox is destroyed as for `broken` and repaired where the truck stands: it
+must be offered again then, and drive (about ten minutes). With `dry` the
+truck's tanks are emptied, so its crew sits in it and gets nowhere: after two
+jammed ends it is refuelled where it stands, and must be offered again 10
+minutes after the second, not before, and drive (about 40 minutes; give it
+`-stavkaSmokeMinutes 55`).
 
 ## Seize tasks a player commander leaves
 

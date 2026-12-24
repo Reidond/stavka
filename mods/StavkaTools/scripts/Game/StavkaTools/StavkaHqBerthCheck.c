@@ -111,7 +111,8 @@ class StavkaHqBerthCheck
     string name = FilePath.StripPath(vehicle.GetPrefabData().GetPrefabName());
     string detail = string.Format("%1 m from its middle, %2 degrees off level (the other %3), %4 m above the ground (before %5), health %6 (before %7), clear %8, counted down %9", vector.DistanceXZ(vehicle.GetOrigin(), there.at), tilt, there.tilt, height, mine.height, health, mine.health, clear, counted);
     bool still = Stands(vehicle, there.at) && Math.AbsFloat(tilt - there.tilt) <= 3 && Math.AbsFloat(height - mine.height) <= 0.3;
-    smoke.Check(still && health >= mine.health && clear && !counted, smoke.engine + ": " + name + " stands whole and clear in the place it changed to, as level as the other did", detail);
+    // A truck whose gearbox a case destroyed is left to the clean-up (that case checks it).
+    smoke.Check(still && health >= mine.health && clear && (!counted || smoke.Broke(vehicle)), smoke.engine + ": " + name + " stands whole and clear in the place it changed to, as level as the other did", detail);
     Print("[StavkaHqLogisticsSmoke] changed places: " + name + " at " + vehicle.GetOrigin().ToString() + ": " + detail + ".", LogLevel.NORMAL);
   }
 }
