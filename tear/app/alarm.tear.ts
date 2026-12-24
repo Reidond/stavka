@@ -8,8 +8,9 @@
 //   the session and the host themselves show at the same moment, and nothing
 //   else: the tunnel, the server, a stopped bridge, a game that went away, a
 //   model that does not answer, a budget that is used up.
-// - a-refused-game-is-called-so: of a session that is not connected it says that
+// - a-refused-game-is-called-so: of a session that hears nothing it says that
 //   the game was refused when the session says so, and else that it stopped sending.
+//   A refusal is told at once, while the session still counts as connected.
 // - silent-without-a-grant: before a grant, after a revoke and with the rules
 //   chosen it watches nothing, names nothing and does not ask the host for its
 //   doctor's report.
@@ -120,7 +121,7 @@ const shownOf = async (trial: Trial, summary: Detail["summary"]): Promise<string
     ...(spent
       ? ["grant"]
       : [
-          ...(summary.connected ? [] : ["session"]),
+          ...(summary.connected && summary.refusal === undefined ? [] : ["session"]),
           ...(summary.mode === "degraded" ? ["model"] : []),
         ]),
   ];

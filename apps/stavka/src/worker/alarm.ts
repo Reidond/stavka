@@ -68,7 +68,8 @@ const sessionTroubles = (summary: SessionSummary, now: number): ReadonlyArray<Tr
   // Under a grant with budget the rules play only where the owner chose them.
   if (summary.mode === "rule") return null;
   const troubles: Array<Trouble> = [];
-  if (!summary.connected) {
+  // A refused session counts as connected until its last tick is a minute old.
+  if (!summary.connected || summary.refusal !== undefined) {
     troubles.push({
       name: "session",
       session,
