@@ -1658,6 +1658,11 @@ one site at a time, one a second at most. The verdict is logged: `a truck can ge
 road near to tell if a truck can get to` `the site at grid <grid>: <n> of <m>
 parking cells on the vehicle navmesh join a road ...`.
 
+The game gives out that navmesh only through a truck. A side that has none yet
+and would buy one is offered its sites unread. The site of its delivery is then
+read with the bought truck while the crew boards and loads. If it must be
+refused, the delivery ends there as `unreachable`, before the drive.
+
 **Mines on the way.** Everon has live anti-tank mines across the road at six
 places, two of them on main roads, and the driver AI drives into them. At one of
 the game's starts for the US the first site lay behind such a row: seven of nine

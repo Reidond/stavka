@@ -629,6 +629,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // refresh on: an order that comes before it finds the options it was given for.
   override int Way(string faction, vector placePos)
   {
+    return Judged(faction, placePos, FindTruck(faction));
+  }
+
+  protected int Judged(string faction, vector placePos, Vehicle truck)
+  {
     StavkaHqSiteWay way = SiteWay(placePos);
     if (!way)
     {
@@ -640,8 +645,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (way.state != 0 && now < way.tellAt) return 0;
     if (way.state != 0) return way.state;
     NavmeshWorldComponent mesh = StavkaHqSiteWay.Mesh();
-    AIPathfindingComponent paths = Paths(FindTruck(faction));
-    // Nothing to judge with: the drive itself will tell.
+    AIPathfindingComponent paths = Paths(truck);
+    // Nothing to judge with: the truck the side buys will tell (Step).
     if (!mesh || !paths) return 1;
     if (!way.Loaded(mesh, now) || m_Judging || now - m_JudgedAt < TICK_SECONDS) return 0;
     m_JudgedAt = now;
@@ -1256,6 +1261,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (delivery.stage == "paused")
     {
       Resume(delivery);
+      return;
+    }
+    // A point offered while the side had no truck is judged with the one bought
+    // for it, while its crew boards and loads.
+    if (delivery.stage != "to_site" && Judged(delivery.faction, delivery.placePos, delivery.truck) < 0)
+    {
+      string shut = "no parking place around the HQ point joins a road";
+      Halt(delivery, shut);
+      Unavailable(delivery, "unreachable", shut);
       return;
     }
     // Members spawned late are kept active too, once each.
