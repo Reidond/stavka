@@ -422,6 +422,16 @@ sergeant may do.
 - Only a hard event's call may run ahead of the grant's pace. For the rest, once
   a share of the grant's time has passed, the requests used may not exceed the
   same share of the budget plus six.
+- When hard events have run so far ahead that the general's next call is more
+  than one interval (45 s) away, the rules command the squads until then, as
+  after a call that failed: every 45 s, and only when something is new since the
+  general's last decision. A hard event is still the general's. The mode stays
+  `llm`. The owner sees one line in the session's notes, `the rules command for
+  the general until 21:14:05 UTC: …` with the requests used, and the rules'
+  decisions in the log with the trigger `paced`. *Away decision, 2026-12-24.*
+  Before it, ten hard events ahead of a grant of 120 requests for 5 hours left
+  the squads about 25 minutes without anybody's orders. To undo it, let
+  `outOfPace` in the Commander's `session/engine.ts` return false.
 
 *Away decision, 2026-12-11.* Before it, a live grant of 60 requests for 30
 minutes was spent in eight minutes, because triage woke the general on almost
@@ -719,7 +729,9 @@ decision, 2026-12-23.* What was decided:
   caps of 0 on the Models page close the tiers without it.
 - **An answer already paid for.** A call on its way to a model is not taken
   back. It stays charged, its orders are not given, and a debrief a model is
-  writing is finished, as after a revoke.
+  writing is finished, as after a revoke. That holds for the general and the
+  sergeants, also when the owner grants anew, or switches back to `llm`, before
+  the answer comes: the new grant asks for its own.
 - **No new call.** A large round of sergeants goes out two requests at a time.
   The ones that had not left when the stop came are not sent, and the same
   holds after a revoke and after the owner's switch to rules. After the switch
