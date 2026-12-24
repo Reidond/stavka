@@ -18,6 +18,7 @@ import { join } from "node:path";
 
 import { host } from "@anomaly/tear/mbt";
 
+import { PATIENCE_MS } from "../../support/patience.ts";
 import { REPOSITORY, taskPackage, write } from "./repository.ts";
 
 const OUTSIDE = [
@@ -55,7 +56,7 @@ export interface Call {
 
 export interface Ran {
   readonly last: string;
-  /** `null` when it had not ended after `PATIENCE`. */
+  /** `null` when it had not ended after `PATIENCE_MS`. */
   readonly exit: number | null;
   readonly stdout: string;
   readonly stderr: string;
@@ -77,9 +78,6 @@ const files = (root: string): ReadonlyArray<string> =>
   readdirSync(root, { recursive: true, encoding: "utf8" }).filter(
     (path) => path !== CALLED && !/^\.|(^|\/)node_modules(\/|$)/.test(path),
   );
-
-/** Help takes about a second. A command that acts may wait for a host that never answers. */
-const PATIENCE = 20_000;
 
 const run = (root: string, call: Call, last: string): Promise<Ran> =>
   new Promise((done, failed) => {
@@ -109,9 +107,10 @@ const run = (root: string, call: Call, last: string): Promise<Ran> =>
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
     child.once("error", failed);
+    // Help takes about a second. A command that acts may wait for a host that never answers.
     const late = setTimeout(() => {
       if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
-    }, PATIENCE);
+    }, PATIENCE_MS);
     child.once("close", (exit) => {
       clearTimeout(late);
       done({ last, exit, stdout, stderr });

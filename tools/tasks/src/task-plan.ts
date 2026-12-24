@@ -54,10 +54,11 @@ const tearJobs = (cpus: number, available: number): string =>
 
 /**
  * How long Tear lets one step take before it calls the host hung. Its default
- * of 10 s is close for the CLI's models, whose steps start two processes: on a
- * busy machine a sound step takes longer.
+ * of 10 s is close for the models whose steps start two or three processes: on
+ * a busy machine a sound step has taken more than 20 s. Only a step that hangs
+ * gets there, so a passing run is no slower.
  */
-const TEAR_STEP_LIMIT_MS = "30000";
+const TEAR_STEP_LIMIT_MS = "60000";
 
 /**
  * The Tear models in `tear/`, against the Workers as they are built: the three

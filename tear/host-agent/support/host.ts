@@ -5,6 +5,7 @@
 // wall-clock fields, so a replay compares equal.
 import { host } from "@anomaly/tear/mbt";
 
+import { PATIENCE_MS } from "../../support/patience.ts";
 import { Agent, type AgentOptions, type BearerKind, type Reply } from "./agent.ts";
 import {
   type AddonSource,
@@ -199,15 +200,11 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
   }
   if (call.as === "install-then") {
     const body = { build: call.build, wait_seconds: 0 };
+    // The step before may have started an install that `settle` did not see the end of.
+    await installOver(agent);
     const started = await agent.request("POST", "/v1/server/addon/start", { body });
     if (started.status !== 202) throw new Error(`the install was answered ${started.status}`);
-    const deadline = Date.now() + 5000;
-    for (;;) {
-      const read = await agent.request("GET", "/v1/server/addon");
-      const { install } = read.body as { install: { status: string } | null };
-      if (install?.status !== "running") break;
-      if (Date.now() > deadline) throw new Error("the install did not end within 5 s");
-    }
+    await installOver(agent);
     const next = await agent.request("POST", call.path, { body: call.body ?? {} });
     return { status: next.status, body: stable(trial, next.body) };
   }
@@ -245,6 +242,22 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
 };
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * Reads the record of the install until it no longer says `running`, without a
+ * pause between two reads: the caller goes on the moment the install is over.
+ */
+const installOver = async (agent: Agent): Promise<void> => {
+  const deadline = Date.now() + PATIENCE_MS;
+  for (;;) {
+    const read = await agent.request("GET", "/v1/server/addon");
+    const { install } = read.body as { install: { status: string } | null };
+    if (install?.status !== "running") return;
+    if (Date.now() > deadline) {
+      throw new Error(`the install still reads as running after ${PATIENCE_MS / 1000} s`);
+    }
+  }
+};
 
 const until = async (condition: () => boolean): Promise<void> => {
   const deadline = Date.now() + 5000;
