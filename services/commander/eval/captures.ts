@@ -683,7 +683,7 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
   {
     name: "arma-1.9.0.47-capturable-defaults",
     description:
-      "The 36 bodies of the seize script recorded once the endpoint asked for `capturable`: from tick 1 every base the faction does not hold says whether it can be taken now, and only Airport Base can. Under the release defaults the rule commander decides twice: a reinforcement at the headquarters, then both captured squads at the headquarters, one to hold it and one to gather for Airport Base, the only target it has, which one squad does not attack alone.",
+      "The 36 bodies of the seize script recorded once the endpoint asked for `capturable`: from tick 1 every base the faction does not hold says whether it can be taken now, and only Airport Base can. Under the release defaults the rule commander orders a reinforcement at the headquarters. At its next decision both captured squads are taking Airport Base, the only target it has, half of the capture is done, and it orders nobody away.",
     capture: "arma-1.9.0.47-capturable",
     settings: {},
   },
@@ -704,7 +704,7 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
   {
     name: "arma-1.9.0.47-combat-rules-every-5s",
     description:
-      "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, sixteen decisions in all. Two squads go against Airport Base before any contact, and while their attack runs the headquarters' squad joins it, because a weak one that came back holds its post; after that every order follows from the contacts and casualties the bodies carry: weak squads withdraw to the headquarters, the others gather there for a stronger assault, and a squad is raised there while manpower allows. No squad reported at one soldier of six is sent in.",
+      "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, sixteen decisions in all. Two squads go against Airport Base before any contact, and while their attack runs the headquarters' squad joins it, because a weak one that came back holds its post; after that every order follows from the contacts and casualties the bodies carry: weak squads withdraw to the headquarters, but not while a capture runs at the base they stand in, the others gather there for a stronger assault, and a squad is raised there while manpower allows. No squad reported at one soldier of six is sent in.",
     capture: "arma-1.9.0.47-combat",
     settings: { ruleIntervalMs: 5_000 },
   },

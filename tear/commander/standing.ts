@@ -13,7 +13,8 @@ export type Bases = Partial<
     Base,
     {
       readonly status?: "friendly" | "enemy" | "neutral" | "contested";
-      readonly capturable?: boolean;
+      /** `undefined`: the key is left out. */
+      readonly capturable?: boolean | undefined;
       readonly capture_progress?: number;
     }
   >

@@ -171,6 +171,24 @@ export const captureRunning = (objective: Pick<ObjectiveState, "capture_progress
   objective.capture_progress > 0 && objective.capture_progress < 1;
 
 /**
+ * Whether the group is taking a base now: it stands within
+ * `STALL_RADIUS_METERS` of one of `notHeld`, the objectives the faction does
+ * not hold, where a capture runs. The addon gives such a base progress only
+ * while the faction's own soldiers are taking it. One that does not say
+ * `capturable` may as well be the faction's own, and is left out.
+ */
+export const isTaking = (
+  group: Pick<GroupState, "position">,
+  notHeld: ReadonlyArray<ObjectiveState>,
+): boolean =>
+  notHeld.some(
+    (objective) =>
+      objective.capturable !== undefined &&
+      captureRunning(objective) &&
+      distance(group.position, objective.position) <= STALL_RADIUS_METERS,
+  );
+
+/**
  * Whether an accepted attack or sweep is held up at its objective now: its
  * squad stands within `STALL_RADIUS_METERS` of the objective it names, which
  * is not held and where no capture runs. An order that names no objective, or
@@ -199,8 +217,10 @@ export const isHeldUp = (
 /**
  * Whether the order still has a point in the world as it is now: an attack on
  * an objective that is not held yet and can be taken, a sweep of one not held
- * yet, a defence or patrol of one that is held or fought over. An order that
- * names no objective, and a plain move, cannot be judged this way and pass.
+ * yet, a defence or patrol of one that is held or fought over. A `contested` one
+ * that says `capturable` is another owner's, with the faction's squads in it:
+ * the base they defended has fallen. An order that names no objective, and a
+ * plain move, cannot be judged this way and pass.
  */
 export const stillMakesSense = (order: CurrentOrder, world: World): boolean => {
   if (order.objective_id === null) return true;
@@ -213,7 +233,10 @@ export const stillMakesSense = (order: CurrentOrder, world: World): boolean => {
       return objective.status !== "friendly";
     case "defend_group":
     case "patrol_group":
-      return objective.status === "friendly" || objective.status === "contested";
+      return (
+        objective.status === "friendly" ||
+        (objective.status === "contested" && objective.capturable === undefined)
+      );
     default:
       return true;
   }

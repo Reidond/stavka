@@ -58,7 +58,7 @@ Reading your squads:
 - "status" follows from the order, not from the fight: "engaged" is any squad with an attack or sweep order, also one far from the enemy.
 - "controllable": false: the squad takes no orders now, because it is still forming, a player has it or it is lost to you; an order to it is rejected.
 - "standing_still_s": for this long the squad has not moved, although it is not where its order sends it, so the order is not being carried out. With no enemy near ("nearest_contact_m") it is stuck: give it a different order, such as another base, a position to go round by, or a base you hold; the same one is rejected. With an enemy near it is pinned: unless a capture is running there, bring other squads in, send it round, or pull it back.
-- "could_not_reach": bases this squad failed to walk to from about where it stands, in the last 15 minutes. Do not send it there again from here: give it another base, or a post it can reach.
+- "could_not_reach": bases this squad failed to walk to in the last 15 minutes, and it is not 200 m nearer to them now than it was then. Do not send it there: give it another base, or a post it can reach.
 
 Reading the rest:
 - "reinforcements_left" is how many "reinforce" orders are accepted now, with the squads already on the way counted; any more are rejected ("manpower_reserve"). At 0 do not order one; manpower returns over time with each base you hold.
@@ -355,7 +355,7 @@ export const buildSituation = (input: SituationInput) => {
       const pending = pendingByGroup.get(group.id);
       const target = pending === undefined ? null : positionOf(pending.command);
       const unreachable = world.objectives
-        .filter((objective) => coolingDown(memory, objective.id, input.nowMs, group.position))
+        .filter((objective) => coolingDown(memory, objective, input.nowMs, group.position))
         .map((objective) => objective.id);
       const still = standsStillMs(group, memory?.stood, current[group.id], input.nowMs);
       const standing = memory?.standing;

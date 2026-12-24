@@ -3980,7 +3980,7 @@
     },
     {
       "name": "arma-1.9.0.47-capturable-defaults",
-      "description": "The 36 bodies of the seize script recorded once the endpoint asked for `capturable`: from tick 1 every base the faction does not hold says whether it can be taken now, and only Airport Base can. Under the release defaults the rule commander decides twice: a reinforcement at the headquarters, then both captured squads at the headquarters, one to hold it and one to gather for Airport Base, the only target it has, which one squad does not attack alone.",
+      "description": "The 36 bodies of the seize script recorded once the endpoint asked for `capturable`: from tick 1 every base the faction does not hold says whether it can be taken now, and only Airport Base can. Under the release defaults the rule commander orders a reinforcement at the headquarters. At its next decision both captured squads are taking Airport Base, the only target it has, half of the capture is done, and it orders nobody away.",
       "capture": "arma-1.9.0.47-capturable",
       "settings": {},
       "expect": {
@@ -4009,31 +4009,6 @@
                   "outcome": "failed",
                   "reason": "receipt_timeout",
                   "type": "spawn_group"
-                }
-              ],
-              "status": "applied",
-              "trigger": "alarm"
-            },
-            {
-              "actor": "rule",
-              "id": "d1-2",
-              "intent": "Rule commander (balanced): 2 order(s).",
-              "orders": [
-                {
-                  "command_id": "c1-2",
-                  "group_id": "g-seize-spawn-a",
-                  "intent": "Hold Main Operating Base USSR with g-seize-spawn-a.",
-                  "outcome": "queued",
-                  "reason": null,
-                  "type": "defend_group"
-                },
-                {
-                  "command_id": "c1-3",
-                  "group_id": "g-seize-spawn-b",
-                  "intent": "Gather g-seize-spawn-b at Main Operating Base USSR for a stronger assault.",
-                  "outcome": "queued",
-                  "reason": null,
-                  "type": "defend_group"
                 }
               ],
               "status": "applied",
@@ -4180,22 +4155,6 @@
               "sent_tick_id": 15,
               "status": "failed",
               "type": "spawn_group"
-            },
-            {
-              "command_id": "c1-2",
-              "decision_id": "d1-2",
-              "reason": null,
-              "sent_tick_id": 29,
-              "status": "pending",
-              "type": "defend_group"
-            },
-            {
-              "command_id": "c1-3",
-              "decision_id": "d1-2",
-              "reason": null,
-              "sent_tick_id": 29,
-              "status": "pending",
-              "type": "defend_group"
             }
           ],
           "resources": {
@@ -4526,34 +4485,7 @@
           },
           {
             "active_groups": 2,
-            "commands": [
-              {
-                "command_id": "c1-2",
-                "params": {
-                  "group_id": "g-seize-spawn-a",
-                  "position": [
-                    1157.665,
-                    1.156,
-                    3282.457
-                  ],
-                  "radius": 50
-                },
-                "type": "defend_group"
-              },
-              {
-                "command_id": "c1-3",
-                "params": {
-                  "group_id": "g-seize-spawn-b",
-                  "position": [
-                    1157.665,
-                    1.156,
-                    3282.457
-                  ],
-                  "radius": 50
-                },
-                "type": "defend_group"
-              }
-            ],
+            "commands": [],
             "mode": "rule",
             "request_full_snapshot": false,
             "tick_id": 22,
@@ -4609,34 +4541,7 @@
           },
           {
             "active_groups": 2,
-            "commands": [
-              {
-                "command_id": "c1-2",
-                "params": {
-                  "group_id": "g-seize-spawn-a",
-                  "position": [
-                    1157.665,
-                    1.156,
-                    3282.457
-                  ],
-                  "radius": 50
-                },
-                "type": "defend_group"
-              },
-              {
-                "command_id": "c1-3",
-                "params": {
-                  "group_id": "g-seize-spawn-b",
-                  "position": [
-                    1157.665,
-                    1.156,
-                    3282.457
-                  ],
-                  "radius": 50
-                },
-                "type": "defend_group"
-              }
-            ],
+            "commands": [],
             "mode": "rule",
             "request_full_snapshot": false,
             "tick_id": 29,
@@ -8182,7 +8087,7 @@
     },
     {
       "name": "arma-1.9.0.47-combat-rules-every-5s",
-      "description": "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, sixteen decisions in all. Two squads go against Airport Base before any contact, and while their attack runs the headquarters' squad joins it, because a weak one that came back holds its post; after that every order follows from the contacts and casualties the bodies carry: weak squads withdraw to the headquarters, the others gather there for a stronger assault, and a squad is raised there while manpower allows. No squad reported at one soldier of six is sent in.",
+      "description": "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, sixteen decisions in all. Two squads go against Airport Base before any contact, and while their attack runs the headquarters' squad joins it, because a weak one that came back holds its post; after that every order follows from the contacts and casualties the bodies carry: weak squads withdraw to the headquarters, but not while a capture runs at the base they stand in, the others gather there for a stronger assault, and a squad is raised there while manpower allows. No squad reported at one soldier of six is sent in.",
       "capture": "arma-1.9.0.47-combat",
       "settings": {
         "ruleIntervalMs": 5000
@@ -8896,7 +8801,7 @@
               "command_id": "c1-19",
               "decision_id": "d1-14",
               "reason": "receipt_timeout",
-              "sent_tick_id": 157,
+              "sent_tick_id": 159,
               "status": "failed",
               "type": "defend_group"
             },
@@ -8904,7 +8809,7 @@
               "command_id": "c1-20",
               "decision_id": "d1-14",
               "reason": "receipt_timeout",
-              "sent_tick_id": 157,
+              "sent_tick_id": 159,
               "status": "failed",
               "type": "defend_group"
             },
@@ -8912,7 +8817,7 @@
               "command_id": "c1-21",
               "decision_id": "d1-15",
               "reason": "receipt_timeout",
-              "sent_tick_id": 164,
+              "sent_tick_id": 166,
               "status": "failed",
               "type": "defend_group"
             },
@@ -10931,6 +10836,22 @@
           },
           {
             "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 143,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 144,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
             "commands": [
               {
                 "command_id": "c1-19",
@@ -10959,22 +10880,6 @@
                 "type": "defend_group"
               }
             ],
-            "mode": "rule",
-            "request_full_snapshot": false,
-            "tick_id": 143,
-            "tick_rate_hint": 1000
-          },
-          {
-            "active_groups": 3,
-            "commands": [],
-            "mode": "rule",
-            "request_full_snapshot": false,
-            "tick_id": 144,
-            "tick_rate_hint": 1000
-          },
-          {
-            "active_groups": 3,
-            "commands": [],
             "mode": "rule",
             "request_full_snapshot": false,
             "tick_id": 145,
@@ -11028,6 +10933,22 @@
           },
           {
             "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 150,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 151,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
             "commands": [
               {
                 "command_id": "c1-19",
@@ -11069,22 +10990,6 @@
                 "type": "defend_group"
               }
             ],
-            "mode": "rule",
-            "request_full_snapshot": false,
-            "tick_id": 150,
-            "tick_rate_hint": 1000
-          },
-          {
-            "active_groups": 3,
-            "commands": [],
-            "mode": "rule",
-            "request_full_snapshot": false,
-            "tick_id": 151,
-            "tick_rate_hint": 1000
-          },
-          {
-            "active_groups": 3,
-            "commands": [],
             "mode": "rule",
             "request_full_snapshot": false,
             "tick_id": 152,
@@ -11138,6 +11043,22 @@
           },
           {
             "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 157,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 158,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
             "commands": [
               {
                 "command_id": "c1-19",
@@ -11181,22 +11102,6 @@
             ],
             "mode": "rule",
             "request_full_snapshot": false,
-            "tick_id": 157,
-            "tick_rate_hint": 1000
-          },
-          {
-            "active_groups": 3,
-            "commands": [],
-            "mode": "rule",
-            "request_full_snapshot": false,
-            "tick_id": 158,
-            "tick_rate_hint": 1000
-          },
-          {
-            "active_groups": 3,
-            "commands": [],
-            "mode": "rule",
-            "request_full_snapshot": false,
             "tick_id": 159,
             "tick_rate_hint": 1000
           },
@@ -11236,19 +11141,6 @@
             "active_groups": 3,
             "commands": [
               {
-                "command_id": "c1-21",
-                "params": {
-                  "group_id": "g-combat-spawn-r1",
-                  "position": [
-                    1157.665,
-                    1.156,
-                    3282.457
-                  ],
-                  "radius": 50
-                },
-                "type": "defend_group"
-              },
-              {
                 "command_id": "c1-22",
                 "params": {
                   "position": [
@@ -11277,7 +11169,21 @@
           },
           {
             "active_groups": 3,
-            "commands": [],
+            "commands": [
+              {
+                "command_id": "c1-21",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
             "mode": "rule",
             "request_full_snapshot": false,
             "tick_id": 166,

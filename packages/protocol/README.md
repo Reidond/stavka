@@ -203,7 +203,7 @@ no option, so the revision does not say so.
   capture runs. A capture runs only while the attackers inside the 50 m area
   outnumber the defenders there; whenever they do not, it is interrupted and
   reads 0 again, and the engine credits the time already run when it resumes.
-  A base takes about 30 to 100 s of running capture.
+  A base takes about 30 to 180 s of running capture.
 
 ## What the seat wants
 
