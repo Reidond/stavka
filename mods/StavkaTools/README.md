@@ -70,6 +70,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
 | `-stavkaSmokeHqLapse 1` | What squads do when the seat is lost and back | `stavka-hq-lapse-smoke-result.json` |
 | `-stavkaSmokeHqDrops 1` | What a squad does whose waypoint goes too early | `stavka-hq-drops-smoke-result.json` |
+| `-stavkaSmokeHqBuilder 1` | What the squad does that built a base | `stavka-hq-builder-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
@@ -642,6 +643,24 @@ There is no case for a squad on its way whose AI the engine has switched off. Th
 seat wakes its squads every second (`StavkaHqSquads.StayAwake`), also when the
 engine's AI limit is full (measured: 16 sleeping soldiers, all awake within a
 second under a limit of 4), so none stays that way.
+
+## The squad that built a base
+
+`-stavkaSmoke 1 -stavkaSmokeHqBuilder 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqBuilderSmoke.c` on Conflict HQ Commander, about twenty minutes, with no
+player; start it with `-stavkaReportStart US_5370_11064,USSR_2740_4040`. The fixture
+selects one Establish option, and the seat builds that base for real. A base that is
+no control point has a Seize task meanwhile. It checks that:
+
+- the squad that built the base stays free for the control point the base brought
+  into reach, for a lease too, and takes its task the moment there is one;
+- without such a task it takes the other one after 30 s;
+- it takes the other one at once after a takeover by a player (an id no player has),
+  after an order somebody else gave it, and when the new base is lost;
+- it does not stay when another free squad is nearer to the point, nor with fewer
+  than three soldiers.
+
+For all but the first, the run gives the squad back itself, with the real base.
 
 ## Where squads are recruited after the first control point
 

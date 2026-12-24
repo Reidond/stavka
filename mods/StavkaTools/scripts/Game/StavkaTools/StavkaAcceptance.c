@@ -62,6 +62,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqChoicesSmoke m_StavkaHqChoicesSmoke;
   protected ref StavkaHqLapseSmoke m_StavkaHqLapseSmoke;
   protected ref StavkaHqDropsSmoke m_StavkaHqDropsSmoke;
+  protected ref StavkaHqBuilderSmoke m_StavkaHqBuilderSmoke;
   protected ref StavkaHqRecruitSmoke m_StavkaHqRecruitSmoke;
   protected ref StavkaHqAsideSmoke m_StavkaHqAsideSmoke;
   protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
@@ -135,6 +136,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqDrops 1`: what a squad does whose waypoint
     // goes before it is there (StavkaHqDropsSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqDropsSmoke.Requested()) { m_StavkaHqDropsSmoke = new StavkaHqDropsSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqBuilder 1`: what the squad does that built a
+    // base (StavkaHqBuilderSmoke.c).
+    if (StavkaSmokeRequested() && StavkaHqBuilderSmoke.Requested()) { m_StavkaHqBuilderSmoke = new StavkaHqBuilderSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqRecruit 1`: where squads are recruited once
     // the side holds a control point (StavkaHqRecruitSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqRecruitSmoke.Requested()) { m_StavkaHqRecruitSmoke = new StavkaHqRecruitSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -202,6 +206,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqChoicesSmoke) m_StavkaHqChoicesSmoke.Update(timeSlice);
     if (m_StavkaHqLapseSmoke) m_StavkaHqLapseSmoke.Update(timeSlice);
     if (m_StavkaHqDropsSmoke) m_StavkaHqDropsSmoke.Update(timeSlice);
+    if (m_StavkaHqBuilderSmoke) m_StavkaHqBuilderSmoke.Update(timeSlice);
     if (m_StavkaHqRecruitSmoke) m_StavkaHqRecruitSmoke.Update(timeSlice);
     if (m_StavkaHqAsideSmoke) m_StavkaHqAsideSmoke.Update(timeSlice);
     if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);

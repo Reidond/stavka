@@ -985,6 +985,19 @@ change, the task's completion and the victory.
   With an empty truck it would keep 970, and an HQ that holds 1000 could never
   pay a squad; so it keeps at most what a full store has left after one squad
   (700 of 1000).
+- **The builders take their control point.** A new base may bring a control point
+  into reach: one in that base's own radio range and in that of no other base of
+  the side. The Seize task for it is made some seconds later. The squad that built
+  the base stands about 1 km from the point, so it stays free for that task for up
+  to 30 s (`StavkaHqSquads.Await`): it takes no other task and no lease meanwhile.
+  - Only with at least three soldiers, and only if no other free squad is nearer
+    to the point.
+  - It ends at once when a player takes or orders the squad, when Stavka loses
+    control of the seat, and when the new base is lost.
+  - The next build takes another squad, or recruits its crew as it does with no
+    free squad. If it can do neither, no Establish task is offered until the 30 s
+    are over.
+  - If no task comes in time, the squad takes what is there, as any other.
 - **Four squads per task.** A task gets its two squads and one replacement of
   each. Then none is recruited for it for 900 s, the time a side has to hold its
   control points to win. A squad that is free still goes there.
@@ -1129,8 +1142,9 @@ stopped one, with its counters.
   counts it for no Seize task, and still watches it for player precedence.
 - `Transfer(squadId, from, to)` hands a lease on in one step, with no callback
   in between.
-- `Return(squadId, lessee)` gives the squad back exactly once, and it waits
-  for a task. A second Return, or one by anyone else, changes nothing and logs
+- `Return(squadId, lessee, built)` gives the squad back exactly once, and it waits
+  for a task. `built` is the base it made meanwhile, or `null` ("The builders take
+  their control point"). A second Return, or one by anyone else, changes nothing and logs
   `[Stavka] HQ squads <F>: Return of <squadId> by <lessee> refused: …`
   (a WARNING).
 - `GetOnLeaseEnded()` is invoked with (faction, squad id, lessee, why) when the
@@ -1171,6 +1185,7 @@ stopped one, with its counters.
 [Stavka] HQ squads US: recruited sq-US-1 ({84E5BBAB25EA23E5}Prefabs/Groups/BLUFOR/Group_US_FireTeam.et) at its HQ #AR-Campaign_MapLocation_MOB for task US_SeizeCampaignMilitaryBase_54; catalog price 300, supplies 1000 -> 700.
 [Stavka] HQ squads US: sq-US-1 moves on #AR-Campaign_MapLocation_Pier_Laruns for task US_SeizeCampaignMilitaryBase_54, 313 m away (from <...> to <...>, on navmesh).
 [Stavka] HQ squads US: sq-US-1 holds #AR-Campaign_MapLocation_Pier_Laruns.
+[Stavka] HQ squads US: sq-US-2 stays free up to 30 s for #AR-Campaign_MapLocation_PowerPlant, 990 m away: the base it built brought it into reach.
 [Stavka] HQ squads USSR: no recruitment: no held base can raise a squad for 300 supplies; #AR-Campaign_MapLocation_MOB has 700 and keeps 470.
 [Stavka] Capacity v1 f=US live=2 chars=8 tasks=1 assigned=2 moving=2 stuck=0 reached=0 captures=0 spawn_fail=0 refused_res=0 refused_cap=0 lost=0 wp_drop=0 orders=2 lag_ms=0
 ```
