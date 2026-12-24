@@ -154,9 +154,13 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   the epoch, or revoked), `budget_spent`, `grant_expired` (interim debriefs
   only: a final one may make its one `stavka/heavy` call after the grant's
   expiry) or `model_failed`, with what inference answered in
-  `Debrief.model_error`. `Debrief.rewritable` is true for a match that is over
+  `Debrief.model_error`. When that answer was a limit and no failure,
+  `Debrief.model_limit` names it: `reason` is `rate_limit`, `usage` or
+  `spend_cap`, and `reset_at_ms` is when inference expects it to lift, or
+  `null`. At `spend_cap`, the daily spend cap of `stavka/heavy`, no model was
+  asked. `Debrief.rewritable` is true for a match that is over
   when no model wrote its debrief and the owner has not asked for it yet, also
-  for an earlier match that is `unavailable`. All three keys are optional on the
+  for an earlier match that is `unavailable`. All four keys are optional on the
   wire. While the model writes, `markdown` is the text without a model: it is
   what stays if the model fails.
 - **`getDebrief` answers the last debrief there is.** The game starts the next
@@ -170,7 +174,9 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   the Access identity the app verified. It needs no grant and is charged to
   none; it answers the `Debrief` as it now stands (`writing`, with the text
   without a model, which an earlier match that had none gets here) and a 400 when there is nothing to
-  rewrite. A call inference refused before any provider may be asked again.
+  rewrite. A call inference refused before any provider may be asked again;
+  at the spend cap it is refused the same way until a higher cap is saved or
+  the cap's day ends, and the debrief it leaves has `model_limit` again.
 - **`SessionDetail.decisions` is bounded per decider** (`DECISION_LIST_LIMITS`:
   200 for the general, 100 each for the rule commander and the sergeants),
   merged newest first, so sergeant entries cannot push the general's out.

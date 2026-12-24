@@ -3,6 +3,12 @@
 // cap of its own, and at the cap it is not asked at all; or the provider is
 // down. The owner reads which it was, and a rewrite the cap refused can be
 // asked for again once there is a higher cap.
+//
+// - a-debrief-without-a-model-says-why: inference's words are in its state.
+// - the-cap-is-named-when-it-refused-the-last-call: `model_limit` says
+//   `spend_cap` (`packages/commander-api/README.md`) after a call the cap
+//   refused, and is gone once a later call failed for another reason: the page
+//   and the CLI tell the owner by it that a rewrite is refused the same way.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -111,11 +117,19 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (!ended || last === null || last === "well") return;
     if (w.calls.some((call) => tierOf(call) === "heavy")) return;
     const shown = JSON.stringify(w.snapshots.stavka.debrief);
-    const { markdown: _markdown, ...rest } = w.snapshots.stavka.debrief as { markdown: unknown };
+    const { markdown: _markdown, ...rest } = w.snapshots.stavka.debrief as {
+      markdown: unknown;
+      model_limit?: { reason?: unknown };
+    };
     assert(
       JSON.stringify(rest).includes(WHY[last]),
       "a-debrief-without-a-model-says-why",
       `nothing in it says "${WHY[last]}": ${shown}`,
+    );
+    assert(
+      rest.model_limit?.reason === (last === "cap" ? "spend_cap" : undefined),
+      "the-cap-is-named-when-it-refused-the-last-call",
+      `the last call ${last === "cap" ? "was refused at the cap" : "failed at the provider"}: ${shown}`,
     );
   },
 });

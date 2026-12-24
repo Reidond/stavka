@@ -1399,6 +1399,23 @@ export const debriefWriterText = (
 export const REWRITE_TEXT =
   "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once.";
 
+/**
+ * What stands in the way of the rewrite a debrief offers, or `null`. A call the
+ * daily spend cap of the tier refused was made to no model, and the next is
+ * refused the same way while the cap stands. Inference gives a time only for a
+ * cap that is reached; without one the cap is held by calls still being made.
+ */
+export const rewriteAtCapText = (
+  debrief: Pick<Debrief, "without_model" | "model_limit">,
+): string | null => {
+  if (debrief.without_model !== "model_failed" || debrief.model_limit?.reason !== "spend_cap") {
+    return null;
+  }
+  return debrief.model_limit.reset_at_ms === null
+    ? "At the daily spend cap the rewrite is refused the same way, and is not used up: ask again when the calls being made now have ended, or save a higher cap on the Models page first."
+    : "At the daily spend cap the rewrite is refused the same way, and is not used up: save a higher cap on the Models page first, or wait for 00:00 UTC unless the cap is $0.";
+};
+
 export const verdictTone: Record<DecisionOrderDetail["verdict"], Tone> = {
   accepted: "green",
   rejected: "red",
