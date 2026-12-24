@@ -260,8 +260,9 @@ What the bridge does about it:
   `INVALID_MESSAGE`), as with an empty text in it. Three failures in a row lend
   the seat, as for a Commander that does not answer; the log then says `HQ: no
   valid tick after 3 attempts` in place of `HQ: Commander unreachable`.
-- An order without an answer is answered `failed` (`hq_native_refused`) and is
-  not carried out again.
+- An order without an answer is answered `failed` and is not carried out again:
+  `script_error` for an order to a squad, `hq_native_refused` for the seat's,
+  since its general is told to choose another option after that one.
 
 The engine writes an error with its stack to `console.log` as `Virtual Machine
 Exception`; the addon cannot see or count them. It adds one line for each order
