@@ -639,7 +639,29 @@ class StavkaHqConstruction
     if (!manager || !manager.CanCreateNewTaskWithResourceName(ESTABLISH_TASK, own)) return "task_limit";
     string text;
     if (!SCR_FactionCommanderEstablishBaseMenuHandlerHelper.CanEstablishBase(own, 0, position, null, text)) return "too_close";
+    if (NearLayout(position)) return "too_close";
     return LandRefusal(position);
+  }
+
+  // The game lets no player place an HQ within the base distance of an HQ
+  // layout that is not built yet
+  // (SCR_CampaignBuildingPlacingHQBaseEditorComponent.IsNearAnyHQ). A task
+  // Stavka gave up may have left a player's layout there: no second HQ beside
+  // it. Stavka's own layouts are its builds' matter.
+  static bool NearLayout(vector position)
+  {
+    SCR_CampaignBuildingManagerComponent manager = Manager();
+    SCR_CampaignFactionCommanderHandlerComponent handler = SCR_CampaignFactionCommanderHandlerComponent.Cast(SCR_FactionCommanderHandlerComponent.GetInstance());
+    if (!manager || !handler) return false;
+    array<SCR_CampaignBuildingCompositionComponent> hqs = manager.GetHQBuildingCompositions();
+    if (!hqs) return false;
+    float least = handler.GetBaseMinDistance(SCR_ECampaignBaseType.BASE);
+    foreach (SCR_CampaignBuildingCompositionComponent hq : hqs)
+    {
+      if (!hq || hq.IsCompositionSpawned() || !PlacedBy(hq.GetOwner()).IsEmpty()) continue;
+      if (vector.DistanceXZ(hq.GetOwner().GetOrigin(), position) <= least) return true;
+    }
+    return false;
   }
 
   // Where the game lets a commander order a base from `from` that is then built
@@ -1236,7 +1258,7 @@ class StavkaHqConstruction
     // The charge first: the game takes it a frame after Place, and Work reads
     // it only at its next tick.
     live.CheckPayment(build);
-    if (build.done) return;
+    if (build.done || live.Unread(build, why)) return;
     // Placed already: the game took the supplies; the truck is no longer
     // needed, so its loss changes nothing (the squad's is GetOnLeaseEnded).
     if (build.placeAttempted && build.payment == "paid")
@@ -1246,6 +1268,17 @@ class StavkaHqConstruction
       return;
     }
     live.Unserviceable(build, why);
+  }
+
+  // A layout the game has not charged yet cannot be judged: Stavka stops on
+  // it, Tick reads the charge and TakeBack takes the paid layout up again.
+  // True if that was done.
+  bool Unread(StavkaHqBuild build, string why)
+  {
+    if (!build.placeAttempted || build.payment != "pending") return false;
+    build.takeBack = true;
+    Finish(build, "released", "its charge is not read yet (" + why + ")");
+    return true;
   }
 
   void Unserviceable(StavkaHqBuild build, string why)
@@ -1381,6 +1414,7 @@ class StavkaHqConstruction
       // The charge first, as in TruckUnavailable.
       live.CheckPayment(build);
       if (build.done) return;
+      if ((why == "lost" || why == "player") && live.Unread(build, why)) return;
       if (why == "lost") live.Unserviceable(build, "lost");
       // A player took the worker squad (not the seat): nothing placed yet,
       // so the task goes through the game's cancel; a paid layout gets
@@ -3161,7 +3195,17 @@ class StavkaHqConstruction
   // work on is left alone for as long as that lasts.
   void TakeBack()
   {
-    if (stopped || !SeatInControl()) return;
+    if (stopped || !SeatInControl())
+    {
+      // Nobody looks while the seat is not Stavka's: every wait starts again
+      // when it is back.
+      foreach (StavkaHqBuild away : builds)
+      {
+        away.leftSince = -1;
+        away.heldSince = -1;
+      }
+      return;
+    }
     foreach (StavkaHqBuild build : builds)
     {
       if (!build.takeBack) continue;
