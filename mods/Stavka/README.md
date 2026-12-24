@@ -224,6 +224,11 @@ either side is within 300 m of one of the squad's soldiers
 (`StavkaGroups.PlayerSees`), so nobody sees a squad vanish. The squad stays as
 it is, with its order.
 
+It fails with `ai_limit` when no squad of six would fit after it either
+(`AIRoom` without its soldiers). The Commander removes a squad only to raise a
+new one, and cannot tell a cap that the engine's limit makes from the profile's:
+a squad of two would go and nothing come for it.
+
 In either mode the bridge keeps the receipts of an epoch, so that an order
 given again gets its first answer and does not run twice. Past 8192 of them
 (`MAX_RECEIPTS`) the oldest goes that is final and that the Commander has

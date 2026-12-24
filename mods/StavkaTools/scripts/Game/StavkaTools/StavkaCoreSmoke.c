@@ -7,6 +7,7 @@
 // receipts for, and old ones asked again; the manpower of a spawn that fails
 // because its squad was destroyed, ordered or despawned while it formed up;
 // that the squads leave room under the engine's AI limit for players' soldiers;
+// that a worn squad goes at that limit only when a new one fits in its place;
 // what a base out of radio range says, with and without a squad at it;
 // the status of a squad at its first objective; a contact who dies out of
 // sight; a squad sent where one of its soldiers already stands; what the bridge
@@ -25,6 +26,8 @@ class StavkaCoreSmoke
   static const int LOW_LIMIT = 40;
   static const int LIMIT_SQUADS = 8;
   static const int SOLDIERS = 6;
+  // The soldiers left in a worn squad.
+  static const int WORN = 2;
 
   ref StavkaRuntime bridge;
   ref StavkaFixtureTransport wire;
@@ -46,6 +49,8 @@ class StavkaCoreSmoke
   int manpowerBefore;
   int squadsBefore;
   int engineLimit;
+  // The engine's limit at which a new squad just fits in the worn one's place.
+  int enough;
   ref array<SCR_AIGroup> others = {};
   // Registries of their own, for what the bridge does only at its start and
   // for antennas.
@@ -536,7 +541,8 @@ class StavkaCoreSmoke
   }
 
   // The engine's active-AI limit: first the Commander asks for more squads than
-  // it holds, then for one while others have it nearly full.
+  // it holds, then for one while others have it nearly full, then for one in the
+  // place of a worn squad (`Replace`).
   void Limit(float now)
   {
     AIWorld aiWorld = GetGame().GetAIWorld();
@@ -600,18 +606,85 @@ class StavkaCoreSmoke
       Check(PlayersCanHire() && wire.Saw("/api/tick", Receipt("core-limit-last", "failed", "ai_limit")) && ToldCap(0), "in the last tenth of the engine's limit, where the game still gives players soldiers, no squad appears",
         aiWorld.GetCurrentNumOfActiveAIs().ToString() + " active of " + aiWorld.GetLimitOfActiveAIs().ToString() + ", none of them the commander's");
       aiWorld.SetLimitOfActiveAIs(engineLimit);
-      foreach (SCR_AIGroup gone : others) if (gone) DeleteSquad(gone);
-      others.Clear();
       // The old addon has a squad here.
       if (Squad("core-limit-last")) wire.queued.Insert(Order("core-limit-end", "despawn_group", "\"group_id\":\"g-core-limit-last\""));
-      Go(45, 1.5);
+      wire.queued.Insert(SpawnAt("core-worn", At(home) + Vector(90, 0, -30)));
+      wire.queued.Insert(SpawnAt("core-sound", At(home) + Vector(90, 0, 30)));
+      Go(46, 1);
       return;
     }
+    if (phase >= 46) { Replace(now, aiWorld); return; }
     // Half of the engine's limit holds ten squads of six, fewer than the
     // profile's twelve.
     int fits = Math.Min(bridge.config.maxGroups, engineLimit / 2 / SOLDIERS);
     Check(ToldCap(fits), "with room again the Commander is told how many squads fit", fits.ToString() + " of " + bridge.config.maxGroups.ToString());
     Go(2, 0.5);
+  }
+
+  // A worn squad is to make room for a new one, in one reply, while soldiers who
+  // are not the commander's hold the engine's active AI at its limit: first with
+  // room for one soldier too few after it, then with just enough.
+  void Replace(float now, AIWorld aiWorld)
+  {
+    StavkaManagedGroup worn = Squad("core-worn");
+    if (phase == 46)
+    {
+      if ((!Completed("core-worn") || !Completed("core-sound")) && now - phaseAt < 45) return;
+      if (!worn || !Squad("core-sound")) { Check(false, "two squads form up beside the others"); Finish(); return; }
+      array<AIAgent> agents = {};
+      worn.entity.GetAgents(agents);
+      for (int i = WORN; i < agents.Count(); i++)
+      {
+        SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.GetDamageManager(agents[i].GetControlledEntity());
+        if (damage) damage.Kill(Instigator.CreateInstigator(null));
+      }
+      Go(47, 3);
+      return;
+    }
+    if (phase == 47)
+    {
+      if (!worn || worn.entity.GetAgentsCount() != WORN) { Check(false, "the worn squad has two soldiers left"); Finish(); return; }
+      manpowerBefore = bridge.config.manpower;
+      float needed = aiWorld.GetCurrentNumOfActiveAIs() - WORN + SOLDIERS;
+      enough = Math.Ceil(needed / StavkaHqSquads.AI_SHARE);
+      aiWorld.SetLimitOfActiveAIs(enough - 1);
+      AskInItsPlace("core-refused");
+      Go(48, 1.5);
+      return;
+    }
+    if (phase == 48)
+    {
+      string there = aiWorld.GetCurrentNumOfActiveAIs().ToString() + " active of " + aiWorld.GetLimitOfActiveAIs().ToString();
+      Check(ToldCap(2), "at the engine's limit the Commander is told that no other squad fits", there);
+      Check(wire.Saw("/api/tick", Receipt("core-refused-end", "failed", "ai_limit")) && wire.Saw("/api/tick", Receipt("core-refused", "failed", "ai_limit")), "a worn squad does not go when a new one would not fit in its place", there);
+      Check(worn && worn.entity && worn.entity.GetAgentsCount() == WORN && bridge.config.manpower == manpowerBefore, "it stays as it was, and no manpower is spent");
+      if (!worn) { Finish(); return; }
+      aiWorld.SetLimitOfActiveAIs(enough);
+      AskInItsPlace("core-fresh");
+      Go(49, 1.5);
+      return;
+    }
+    if (phase == 49)
+    {
+      string room = aiWorld.GetCurrentNumOfActiveAIs().ToString() + " active of " + aiWorld.GetLimitOfActiveAIs().ToString();
+      Check(Completed("core-fresh-end") && !worn && Squad("core-fresh"), "with room for one soldier more it goes, and the new squad comes in the same reply", room);
+      aiWorld.SetLimitOfActiveAIs(engineLimit);
+      Go(50, 1);
+      return;
+    }
+    StavkaCommandReceipt fresh = bridge.registry.receipts.Get("core-fresh");
+    if (fresh && fresh.status == "accepted" && now - phaseAt < 45) return;
+    foreach (string id, StavkaManagedGroup managed : bridge.registry.groups) wire.queued.Insert(Order("last-" + id, "despawn_group", "\"group_id\":" + StavkaWire.Quote(id)));
+    foreach (SCR_AIGroup gone : others) if (gone) DeleteSquad(gone);
+    others.Clear();
+    Go(45, 1.5);
+  }
+
+  // What the Commander sends to replace the worn squad: both orders at once.
+  void AskInItsPlace(string id)
+  {
+    wire.queued.Insert(Order(id + "-end", "despawn_group", "\"group_id\":\"g-core-worn\""));
+    wire.queued.Insert(SpawnAt(id, At(home) + Vector(120, 0, 0)));
   }
 
   // Without a player near, the engine puts a group's soldiers to sleep.

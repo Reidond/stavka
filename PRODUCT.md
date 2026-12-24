@@ -597,11 +597,14 @@ Commander sends the spent squad away right before it, in the same reply. Which
 squad goes is chosen when the answer is applied, by the game's last report:
 never one that attacks or is on its way to its post, unless it has not moved for
 two minutes, nor one the same answer gives an order. One per decision, and none
-when the reinforcement itself would be refused. When the game then has no room
-for the new squad (`ai_limit`) or a player is near the old one, the general
-reads why. *Away decision, 2026-12-24.* Before it, a full cap of worn squads
-left the general without reinforcements for the rest of its grant. To undo it,
-let `squadToReplace` in `brain/replacement.ts` return nothing.
+when the reinforcement itself would be refused. When the game keeps the old
+squad, because a player is near it or a new one would not fit in its place
+(`ai_limit`), no new one comes and the general reads why. For five minutes it is
+then offered no other: each refusal is a call of the model, and near players
+every squad would be refused in turn. *Away decision, 2026-12-24.* Before it, a
+full cap of worn squads left the general without reinforcements for the rest of
+its grant. To undo it, let `squadToReplace` in `brain/replacement.ts` return
+nothing.
 
 **An attack that is held up ends.** An accepted attack or sweep whose squad has
 stood within 300 m of the objective for five minutes while no capture ran is
@@ -1063,7 +1066,12 @@ owner, 2026-12-22: the published addon holds only the product.*
   would take the commander's soldiers above half of that limit (ten whole squads
   of six) or all active AI above 90% of it, the rule of the native seat's squads
   below. Such a spawn fails with `ai_limit`, and the group cap on the wire is
-  then the number of squads there are, so the Commander does not ask for more.
+  then the number of squads there are, so the Commander does not ask for one
+  more. It reads the same as a cap filled by squads, and there a worn squad goes
+  for a new one. So the addon keeps a squad, also with `ai_limit`, when a new one
+  would not fit even without its soldiers. *Away decision, 2026-12-24.* Before
+  it, worn squads went one by one at the engine's limit and none came for them.
+  To undo it, remove the check of `AIRoom(managed)` in `StavkaGroups.CarryOut`.
 - **The players know who commands.** The side's own players read in the game's
   popup that Stavka's AI commands their squads, that simple rules do while no
   model does, and that nobody does any more. The other side reads once a match

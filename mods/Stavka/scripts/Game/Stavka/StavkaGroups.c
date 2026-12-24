@@ -475,6 +475,9 @@ class StavkaGroups
     {
       if (!managed.spawnedByStavka) { Result(command.id, "failed", "mission_group_cannot_be_deleted"); return; }
       if (PlayerSees(managed)) { Result(command.id, "failed", "cannot_despawn_now"); return; }
+      // It is to make room for a new squad. At the engine's AI limit the few
+      // soldiers it has left may be too few for one to fit: then it stays.
+      if (AIRoom(managed) < SQUAD_SOLDIERS) { Result(command.id, "failed", "ai_limit"); return; }
       Cancel(managed, "despawned");
       DeleteGroup(managed);
       groups.Remove(command.groupId);
@@ -509,26 +512,35 @@ class StavkaGroups
     return false;
   }
 
+  // How many soldiers were removed with their squads, and when: the engine counts
+  // them as active until the next frame, and the order after a despawn may be the
+  // spawn that takes their place.
+  protected int deleted;
+  protected float deletedAt = -1;
+
   // How many more soldiers the engine's active-AI limit has room for, by the
   // rule of the HQ seat's squads (StavkaHqSquads.c): nothing above AI_SHARE of
   // it, where the rest is for soldiers players hire and lead, and the
   // commander's own squads at most what both seats may have, half of it. A
-  // squad still forming up counts whole.
-  int AIRoom()
+  // squad still forming up counts whole; `leaving` counts as gone.
+  int AIRoom(StavkaManagedGroup leaving = null)
   {
     AIWorld aiWorld = GetGame().GetAIWorld();
     // What a barracks asks (SCR_SpawnerAIGroupManagerComponent.IsAtAILimit).
     if (!aiWorld || !aiWorld.CanActivateGroup(null)) return 0;
     int commanded, forming;
+    int active = aiWorld.GetCurrentNumOfActiveAIs();
+    if (deletedAt == Now()) active -= deleted;
     foreach (string id, StavkaManagedGroup managed : groups)
     {
       if (!managed.entity) continue;
       int soldiers = managed.entity.GetAgentsCount();
+      if (managed == leaving) { active -= soldiers; continue; }
       commanded += soldiers;
       if (managed.pendingKind == "spawn_group" && !managed.pendingCommand.IsEmpty()) forming += Math.Max(0, SQUAD_SOLDIERS - soldiers);
     }
     float limit = aiWorld.GetLimitOfActiveAIs();
-    float room = Math.Min(limit * StavkaHqSquads.AI_SHARE - aiWorld.GetCurrentNumOfActiveAIs(), limit * 2 * StavkaHqSquads.SEAT_SHARE - commanded);
+    float room = Math.Min(limit * StavkaHqSquads.AI_SHARE - active, limit * 2 * StavkaHqSquads.SEAT_SHARE - commanded);
     return Math.Max(0, Math.Floor(room - forming));
   }
 
@@ -833,6 +845,9 @@ class StavkaGroups
     ClearWaypoint(managed);
     array<AIAgent> agents = {};
     managed.entity.GetAgents(agents);
+    if (deletedAt != Now()) deleted = 0;
+    deleted += agents.Count();
+    deletedAt = Now();
     foreach (AIAgent agent : agents)
     {
       if (agent && agent.GetControlledEntity()) SCR_EntityHelper.DeleteEntityAndChildren(agent.GetControlledEntity());

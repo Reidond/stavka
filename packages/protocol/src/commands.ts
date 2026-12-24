@@ -124,7 +124,8 @@ export type CommandReceipt = typeof CommandReceipt.Type;
  * defend while the squad was still far from where it was sent (a defend only
  * before the squad reached its post), and the addon's one repeat of the order
  * ended the same way. The squad could not walk there.
- * `ai_limit`: the engine's limit of active AI has no room for another squad;
+ * `ai_limit`: the engine's limit of active AI has no room for another squad, or
+ * on a despawn would have none in the place of the one to remove, which stays;
  * `max_active_units` then says how many squads there can be.
  * `cannot_despawn_now`: a living player is near the squad to remove.
  * `script_error`: an error in the addon's own script ended a squad command.
