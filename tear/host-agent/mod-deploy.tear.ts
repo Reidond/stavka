@@ -9,12 +9,17 @@
 //   were, and a record that names the commit and says whether they are its own.
 // - deploy-says-how-it-ended: a build that the host left again for the one
 //   before is no success, though that one's bridge connected; nor is one whose
-//   bridge stopped, or one that the agent did not install.
+//   bridge stopped, or one that the agent did not install; nor one that is
+//   installed and whose bridge did not connect, with the server up or not.
+// - deploy-says-before-it-starts: before the upload it says when the server's
+//   bridge is not connected now, because the agent then goes back from no
+//   build whose bridge stays silent; and it names a commit that is not on
+//   `origin/main`.
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, host, knownBug, test } from "@anomaly/tear/mbt";
 
 import {
   type Bench,
@@ -28,12 +33,21 @@ import {
 import { REPOSITORY, taskPackage, write } from "../tasks/support/repository.ts";
 
 /**
- * The agent's CLI in its container: an install succeeds, the host goes back to
- * the build before, the new build's bridge stops, or the agent refuses.
+ * The agent's CLI in its container. `status` says what the server runs before
+ * the install (`TEAR_BEFORE`): its bridge is connected, it is still connecting,
+ * or the server is down. An install succeeds, the host goes back to the build
+ * before, the new build's bridge stops, it stays silent, the server does not
+ * stay up on the build, or the agent refuses.
  */
 const PODMAN = `#!/usr/bin/env node
 const [, , , command, build] = process.argv.slice(2);
 const ends = process.env.TEAR_INSTALL;
+const before = process.env.TEAR_BEFORE;
+const server = (up, bridge) => ({
+  state: up ? "running" : "stopped", container: "reforger-server",
+  addon_build: "b-20261201T000000-0123456789ab", bridge: up ? { state: bridge } : null,
+});
+if (command === "status") console.log(JSON.stringify(server(before !== "down", before)));
 if (command !== "install") process.exit(0);
 if (ends === "refused") {
   console.error('{"code":"BUSY","message":"server is held by restart"}');
@@ -43,25 +57,41 @@ const [status, state, message] = {
   connected: ["connected", "connected", null],
   failed: ["failed", "connected", "went back"],
   stopped: ["installed", "stopped", "The bridge stopped after HTTP 401."],
+  silent: ["installed", "connecting", null],
+  down: ["installed", null, "The game server did not stay up after the restart: it is stopped. Read the server log."],
 }[ends];
-console.log(JSON.stringify({ build, status, server: { bridge: { state } }, message }));
+console.log(JSON.stringify({ build, status, server: { ...server(state !== null, state), addon_build: build }, message }));
 `;
 
-type Install = "connected" | "failed" | "stopped" | "refused";
+type Install = "connected" | "failed" | "stopped" | "silent" | "down" | "refused";
 /** The status the task prints for it. */
 const PRINTED: Record<Install, string> = {
   connected: "connected",
   failed: "failed",
   stopped: "installed",
+  silent: "installed",
+  down: "installed",
   refused: "not_installed",
 };
+/** What the server runs when the task begins. */
+type Before = "connected" | "connecting" | "down";
 interface Act {
   readonly op: "deploy";
   /** The addon's sources: the commit's, or with a file that was changed or added since. */
   readonly tree: "commit" | "changed" | "added";
   readonly upload: "arrives" | "breaks";
   readonly install: Install;
+  readonly before: Before;
+  /** The commit deployed: `origin/main` as the checkout has it, or one after it. */
+  readonly commit: "merged" | "ahead";
   readonly desk: Desk;
+}
+
+interface Ended {
+  readonly exit: number | null;
+  readonly status: unknown;
+  /** What standard error said before the upload began. */
+  readonly said: { readonly noWayBack: boolean; readonly unmerged: boolean };
 }
 
 interface Snap {
@@ -83,6 +113,8 @@ interface Trial {
 }
 
 const ADDON = "mods/Stavka";
+/** No issue could be filed: GitHub's sign-in was down on 2026-12-24. The fix follows on this branch. */
+const ISSUE = "not filed (branch tasks/mod-deploy-tells)";
 
 const git = (root: string, ...args: ReadonlyArray<string>): string => {
   const run = spawnSync(
@@ -131,7 +163,7 @@ const look = ({ bench, root }: Trial, build: string, dirty: boolean): Uploaded =
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-const desk = host<Trial, Act, { readonly exit: number | null; readonly status: unknown }, Snap>({
+const desk = host<Trial, Act, Ended, Snap>({
   async open() {
     const bench = makeBench("tear-mod-deploy-", { ssh: SSH, rsync: RSYNC, podman: PODMAN });
     const root = join(bench.dir, "repository");
@@ -142,6 +174,10 @@ const desk = host<Trial, Act, { readonly exit: number | null; readonly status: u
     const { bench, root } = trial;
     git(root, "checkout", "--quiet", "--", ADDON);
     git(root, "clean", "--quiet", "--force", "-d", "--", ADDON);
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+    if (action.commit === "ahead") {
+      git(root, "commit", "--quiet", "--allow-empty", "--message", "ahead");
+    }
     if (action.tree === "changed") write(root, `${ADDON}/scripts/Game/one.c`, "class Two {}\n");
     if (action.tree === "added") write(root, `${ADDON}/scripts/Game/two.c`, "class Two {}\n");
     // A build id holds the time to the second.
@@ -153,20 +189,28 @@ const desk = host<Trial, Act, { readonly exit: number | null; readonly status: u
           ...benchVariables(bench, action.desk),
           TEAR_UPLOAD: action.upload,
           TEAR_INSTALL: action.install,
+          TEAR_BEFORE: action.before,
         },
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: ["ignore", "pipe", "pipe"],
       });
       let stdout = "";
+      let stderr = "";
       child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
+      child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
       child.once("error", fail);
       child.once("close", (exit) => {
         for (const build of listed(bench)) {
           if (trial.uploaded.has(build)) continue;
           trial.uploaded.set(build, look(trial, build, action.tree !== "commit"));
         }
+        const [first = ""] = stderr.split("> Prepare the upload");
         done({
           exit,
           status: stdout === "" ? null : (JSON.parse(stdout) as { status: unknown }).status,
+          said: {
+            noWayBack: /^WARNING: .* is not (connected|up) now/m.test(first),
+            unmerged: /^WARNING: .* is not on origin\/main/m.test(first),
+          },
         });
       });
     });
@@ -191,7 +235,16 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
         op: "deploy" as const,
         upload: g.element(["arrives", "breaks"] as const),
         tree: g.element(["commit", "changed", "added"] as const),
-        install: g.element<Install>(["connected", "failed", "stopped", "refused"]),
+        install: g.element<Install>([
+          "connected",
+          "failed",
+          "stopped",
+          "silent",
+          "down",
+          "refused",
+        ]),
+        before: g.element<Before>(["connected", "connecting", "down"]),
+        commit: g.element(["merged", "ahead"] as const),
         desk: g.element<Desk>(["away", "on-the-host", "new-host", "nowhere"]),
       }) as never,
     ),
@@ -202,11 +255,25 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
   },
   reply(_w, sent, raw) {
     const action = sent.action as Act;
-    expect(raw, "deploy-says-how-it-ended").toEqual(
+    const { said, ...ended } = raw as Ended;
+    const reached = action.desk !== "nowhere";
+    const toSay = {
+      noWayBack: reached && action.before !== "connected",
+      unmerged: reached && action.commit === "ahead",
+    };
+    if (
+      (!said.noWayBack && toSay.noWayBack) ||
+      (!said.unmerged && toSay.unmerged) ||
+      (ended.exit === 0 && arrives(action) && ["silent", "down"].includes(action.install))
+    ) {
+      knownBug("mod-deploy-passes-a-bridge-that-did-not-connect", { issue: ISSUE });
+    }
+    expect(ended, "deploy-says-how-it-ended").toEqual(
       arrives(action)
         ? { exit: action.install === "connected" ? 0 : 1, status: PRINTED[action.install] }
         : { exit: 1, status: null },
     );
+    expect(said, "deploy-says-before-it-starts").toEqual(toSay);
   },
   check(w) {
     const { builds } = w.snapshots.desk;
