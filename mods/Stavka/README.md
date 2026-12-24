@@ -1851,8 +1851,13 @@ member of the squad at the wheel and the leader within 20 m of the truck but
 not in it, the driver becomes the squad's leader
 (`AIGroup.SetNewLeader`, as `SCR_AIGroup.SetNewConsciousLeader` calls it when a
 leader falls), the same get-in order completes on the leader, and the drive
-starts. Whoever is left outside follows on foot, as the fourth soldier always
-does.
+starts. When it is the driver who cannot get in, two of the squad sit in the cab
+beside an empty wheel; after 30 s of that one of them moves over to it, by the
+call with which the game's own AI changes seats
+(`CompartmentAccessComponent.GetInVehicle`, as in `SCR_AIChangeCompartment`),
+and the get-in order completes on the leader (`moves over to it from his seat`
+in the log). Whoever is left outside follows on foot, as the fourth soldier
+always does.
 
 Every new drive order (after boarding, a load, a replan, a stall's new move or
 a repark) needs a squad member at the wheel and the real group leader in this
