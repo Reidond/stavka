@@ -3102,17 +3102,23 @@ export const makeSessionEngine = Effect.gen(function* () {
       const accepted: Array<CommandRecord> = [];
       const heldUpBefore = state.tactical.held_up ?? {};
       const heldUp: Record<string, number> = {};
-      for (const command of yield* repo.listCommands(state.meta.mission_epoch, ["accepted"])) {
-        const groupId = command.group_id;
-        const group = state.world.groups.find((row) => row.id === groupId);
-        if (
+      const running = yield* repo.listCommands(state.meta.mission_epoch, ["accepted"]);
+      const reactions = running.filter((command) => {
+        const group = state.world.groups.find((row) => row.id === command.group_id);
+        return (
           group !== undefined &&
           reactionOver(command, group, memoryOf(state, group.id), state.world, state.now, settings)
-        ) {
-          // The addon would keep a hold for good; the group is free again.
+        );
+      });
+      for (const command of running) {
+        const reaction = reactions.find((one) => one.group_id === command.group_id);
+        if (reaction !== undefined && command.seq <= reaction.seq) {
+          // The addon would keep a hold for good; the group is free again. An
+          // order it replaced whose end the game never reported is not back.
           yield* repo.updateCommand(command.command_id, {
-            status: "completed",
-            reason: CONTACT_GONE,
+            ...(command === reaction
+              ? { status: "completed", reason: CONTACT_GONE }
+              : { status: "failed", reason: "superseded" }),
             updated_at_ms: state.now,
           });
           continue;

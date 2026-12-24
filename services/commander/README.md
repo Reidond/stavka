@@ -266,7 +266,8 @@ the planner pass and that changes something, and `keep_order`. The leash is
 measured from `Assignment.before_sergeant`, the last order of the group that was
 not its sergeant's. `reactionOver` ends a sergeant's order without an objective at
 dispatch as completed, `contact_gone`, after `UNANCHORED_ORDER_KEEP_MS` (five
-minutes, the limit of the rules) with no contact within `contactRangeMeters`. The
+minutes, the limit of the rules) with no contact within `contactRangeMeters`, and
+with it any older order of the group whose end the game never reported. The
 Tear models are `tear/commander/sergeant-refuge`, `-post`, `-offer` and
 `-reaction`.
 
