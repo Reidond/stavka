@@ -483,6 +483,10 @@ always to keep its order. A squad with nothing else to choose is not asked.
   commander takes such a squad back. The squad is then free in the general's
   eyes too.
 
+The general is told to leave a sergeant's order alone for those five minutes while
+an enemy is that near, and to give the squad an order again after them or with no
+enemy near. It is also told what each kind of order does and when it ends.
+
 *Away decision, 2026-12-24.* Before it, a squad could fall back into the enemy
 base it was ordered to take, a hold took a squad off the defence of its base for
 good, and an answer the leash refused left the squad without a reaction.

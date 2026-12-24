@@ -201,7 +201,7 @@ export const buildClassify = (cases: ReadonlyArray<SergeantCase>, triage: Triage
     groups[key] = entry.facts;
     questions[`${key}.action`] = {
       type: "choice",
-      text: `What should group ${key} do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.`,
+      text: `What should group ${key} do now? Each contact is one enemy soldier or vehicle it has seen; enemies nobody has seen are not counted.`,
       criteria: Object.fromEntries(
         [...entry.actions, KEEP_ORDER].map((offer) => [offer, ACTION_CRITERIA[offer]]),
       ),
