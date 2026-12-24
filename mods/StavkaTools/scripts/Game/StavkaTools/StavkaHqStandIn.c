@@ -1,4 +1,4 @@
-// FORCED, for cases near, watched and looked of the logistics run
+// FORCED, for cases near, watched, looked and left of the logistics run
 // (StavkaHqLogisticsSmoke.c): a soldier of the faction, spawned from one of its
 // player loadouts with no AI and no client, whom the product's Players lists
 // as a living player. He stands where the case puts him, facing where it says,
@@ -54,6 +54,18 @@ modded class StavkaHqLogistics
     if (!s_Instance) return null;
     return s_Instance.FindTruck(faction);
   }
+
+  // left: how long the product has seen the truck stand alone, -1: it does not.
+  static float StavkaAlone(notnull Vehicle truck)
+  {
+    if (!s_Instance || !s_Instance.m_AloneSince.Contains(truck)) return -1;
+    return StavkaHqSquads.Now() - s_Instance.m_AloneSince.Get(truck);
+  }
+
+  static void StavkaLongAlone(notnull Vehicle truck)
+  {
+    if (s_Instance && s_Instance.m_AloneSince.Contains(truck)) s_Instance.m_AloneSince.Set(truck, StavkaHqSquads.Now() - ALONE_SECONDS);
+  }
 }
 
 class StavkaHqStandIn
@@ -64,6 +76,8 @@ class StavkaHqStandIn
   static const float FAR = 150;
   static const float BOARD_SECONDS = 30;
   static const float FALL = 50;
+  static const float OFF_ROAD = 400;
+  static const float SEEN_SECONDS = 5;
   static const string NEAR_SAID = "a player is within 30 m";
   static const string LOOK_SAID = "a player nearer than 100 m looks at it";
 
@@ -85,6 +99,8 @@ class StavkaHqStandIn
   // near: the box before the case took from it, and what was seen of his boarding.
   protected float m_fBox;
   protected bool m_bGettingIn;
+  // left: since when nothing keeps the truck from the side but the time.
+  protected float m_fAloneAt;
 
   void StavkaHqStandIn(notnull StavkaHqLogisticsSmoke smoke, notnull Vehicle truck)
   {
@@ -98,6 +114,7 @@ class StavkaHqStandIn
   {
     if (!m_Truck) return true;
     if (m_Smoke.caseName == "near") return Near(now);
+    if (m_Smoke.caseName == "left") return Left(now);
     return Watched(now);
   }
 
@@ -177,6 +194,85 @@ class StavkaHqStandIn
     }
     if (now - m_fStepAt < StavkaHqLogistics.TAKING_SECONDS + 3) return false;
     m_Smoke.CaseCheck(!StavkaHqLogistics.StavkaTaken(m_Truck) && StavkaHqLogistics.StavkaTruck(m_Smoke.engine) == m_Truck, "a minute after the last supplies left it, the truck is free again", Math.Round(now - m_fStepAt).ToString() + " s");
+    return true;
+  }
+
+  //------------------------------------------------------------------------------------------------
+  // left: driven off, with him beside it, with a load of his in it, then alone.
+
+  protected bool Left(float now)
+  {
+    if (m_iStep > 0 && m_iStep < 5 && now - m_fStepAt < SEEN_SECONDS) return false;
+    bool free = StavkaHqLogistics.StavkaTruck(m_Smoke.engine) == m_Truck;
+    bool counted = StavkaHqLogisticsSmoke.CountedDown(m_Truck);
+    float alone = StavkaHqLogistics.StavkaAlone(m_Truck);
+    string said = "free " + free.ToString() + ", on the clean-up list " + counted.ToString() + ", alone for " + Math.Round(alone).ToString() + " s, box " + StavkaHqConstruction.Supplies(m_Truck).ToString();
+    if (m_iStep == 0)
+    {
+      m_fBox = StavkaHqConstruction.Supplies(m_Truck);
+      Box(m_fBox - FALL);
+    }
+    else if (m_iStep == 1)
+    {
+      vector from = m_Truck.GetOrigin();
+      if (!m_Smoke.CaseCheck(DriveOff() && Stand(Beside(), true), "the truck is put on a road away from its headquarters, a living player beside it", Math.Round(vector.DistanceXZ(from, m_Truck.GetOrigin())).ToString() + " m")) return true;
+      Print("[StavkaHqLogisticsSmoke] case left: FORCED: the engineer truck is put from " + from.ToString() + " to " + m_Truck.GetOrigin().ToString() + ".", LogLevel.WARNING);
+    }
+    else if (m_iStep == 2)
+    {
+      m_Smoke.CaseCheck(!free && !counted && alone < 0, "driven off, with a player beside it, it is not the side's, and the game does not clean it up", said);
+      Stand(Away(FAR), true);
+      Box(m_fBox);
+    }
+    else if (m_iStep == 3)
+    {
+      // As if it had stood there for five minutes.
+      StavkaHqLogistics.StavkaLongAlone(m_Truck);
+      free = StavkaHqLogistics.StavkaTruck(m_Smoke.engine) == m_Truck;
+      m_Smoke.CaseCheck(!free && counted && alone >= 0, "with a load of his in it, it stays his however long it stands, and the game may clean it up", said);
+      Box(m_fBox - FALL);
+      m_fAloneAt = now;
+    }
+    else if (m_iStep == 4)
+    {
+      m_Smoke.CaseCheck(!free && !counted && alone >= 0 && alone <= SEEN_SECONDS + 1, "without it, its time alone begins anew, and the game does not clean it up", said);
+    }
+    else
+    {
+      if (!free && now - m_fAloneAt <= StavkaHqLogistics.ALONE_SECONDS + 10) return false;
+      m_Smoke.CaseCheck(free && now - m_fAloneAt >= StavkaHqLogistics.ALONE_SECONDS, "left alone for five minutes, it is the side's again where it stands", Math.Round(now - m_fAloneAt).ToString() + " s, " + said);
+      return true;
+    }
+    m_fStepAt = now;
+    m_iStep++;
+    return false;
+  }
+
+  // Puts the truck on the road point whose distance is nearest to OFF_ROAD.
+  protected bool DriveOff()
+  {
+    vector at = m_Truck.GetOrigin();
+    array<BaseRoad> roads = {};
+    SCR_AIWorld.Cast(GetGame().GetAIWorld()).GetRoadNetworkManager().GetRoadsInAABB(at - Vector(OFF_ROAD, 200, OFF_ROAD), at + Vector(OFF_ROAD, 200, OFF_ROAD), roads);
+    float best = 50;
+    vector put[4];
+    foreach (BaseRoad road : roads)
+    {
+      if (road.GetWidth() < 4) continue;
+      array<vector> line = {};
+      road.GetPoints(line);
+      for (int i = 1; i < line.Count(); i++)
+      {
+        float miss = Math.AbsFloat(vector.DistanceXZ(line[i], at) - OFF_ROAD);
+        if (miss >= best) continue;
+        best = miss;
+        Math3D.DirectionAndUpMatrix(vector.Direction(line[i - 1], line[i]).Normalized(), vector.Up, put);
+        put[3] = line[i] + vector.Up * 0.5;
+      }
+    }
+    if (best >= 50) return false;
+    m_Truck.Teleport(put);
+    m_Truck.GetPhysics().SetVelocity("0 -0.1 0");
     return true;
   }
 

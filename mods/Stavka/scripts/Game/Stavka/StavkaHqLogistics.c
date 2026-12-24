@@ -438,6 +438,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // Stavka last stopped it, somebody else drove the truck there.
   static const float HOME_METRES = 150;
   static const float LEFT_METRES = 50;
+  // That one is the side's again once it has stood there this long with nobody
+  // in it, no living player within PLAYER_METRES and nothing taken from its box
+  // or put into it: then he left it. But only where the nearest base is the
+  // side's and no farther than a crew walks in about 6 minutes.
+  static const float ALONE_SECONDS = 300;
+  static const float ALONE_METRES = 1000;
   // A truck that ended stuck this often within STUCK_METRES of one place (say
   // in water, without a gearbox) is left alone until it has moved.
   static const int STUCK_TIMES = 2;
@@ -513,6 +519,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // supplies out of it (Taking).
   protected ref map<IEntity, float> m_Had = new map<IEntity, float>();
   protected ref map<IEntity, float> m_TakenAt = new map<IEntity, float>();
+  // What the box of a truck held before a player put supplies into it: more
+  // than that is his load, and the truck stays his (Taking).
+  protected ref map<IEntity, float> m_Loaded = new map<IEntity, float>();
+  // Since when a truck that somebody drove off stands there alone (Alone).
+  protected ref map<IEntity, float> m_AloneSince = new map<IEntity, float>();
   // The trucks that changed places after a failed drive: their next turn too
   // is held only by a player within NEAR_METRES.
   protected ref set<IEntity> m_Freed = new set<IEntity>();
@@ -1058,6 +1069,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
     string kind = "starter";
     if (Home(faction) && Home(faction).m_StavkaBought == delivery.truck) kind = "bought";
+    if (Home(faction) && DrivenOff(delivery.truck, Home(faction))) kind += " (driven off by somebody and left)";
     Print(string.Format("[Stavka] Logistics: %1 task %2: %7 truck %3 with %4 supplies, %5 m from the placement point; squad %6 boards it once a member of it is alive.", faction, taskId, delivery.truck.GetPrefabData().GetPrefabName(), Amounts(delivery.truck), vector.DistanceXZ(delivery.truck.GetOrigin(), placePos), delivery.squadId, kind), LogLevel.NORMAL);
     // No order yet: the first one goes out from Step once the squad has a
     // living member (a recruit may still be in the engine's spawn queue).
@@ -3417,13 +3429,17 @@ class StavkaHqLogistics : StavkaHqTruckSource
   }
 
   // Once a second for a truck no delivery has: supplies that leave its box
-  // with a living player beside it are his doing.
+  // with a living player beside it are his doing. Whatever comes into it a
+  // player loads: Stavka's squads load only on a delivery.
   protected void Taking(Vehicle truck)
   {
     float have = Supplies(truck);
     float had = have;
     if (m_Had.Contains(truck)) had = m_Had.Get(truck);
     m_Had.Set(truck, have);
+    if (have != had) m_AloneSince.Remove(truck);
+    if (have > had && !m_Loaded.Contains(truck)) m_Loaded.Set(truck, had);
+    if (m_Loaded.Contains(truck) && have <= m_Loaded.Get(truck)) m_Loaded.Remove(truck);
     if (have >= had) return;
     array<ChimeraCharacter> players = {};
     Players(players);
@@ -3532,9 +3548,18 @@ class StavkaHqLogistics : StavkaHqTruckSource
       {
         Vehicle truck = Vehicle.Cast(entity);
         if (!truck || !StavkaHqConstruction.Provider(truck)) continue;
-        if (Claimed(truck)) m_Had.Remove(truck);
-        else Taking(truck);
-        Keep(truck, !Destroyed(truck) && !PlayerOwned(truck) && !GivenUp(truck) && (Claimed(truck) || !DrivenOff(truck, base)));
+        if (Claimed(truck))
+        {
+          m_Had.Remove(truck);
+          m_Loaded.Remove(truck);
+          m_AloneSince.Remove(truck);
+        }
+        else
+        {
+          Taking(truck);
+          Alone(truck, base);
+        }
+        Keep(truck, !Destroyed(truck) && !PlayerOwned(truck) && !GivenUp(truck) && (Claimed(truck) || !DrivenOff(truck, base) || !m_Loaded.Contains(truck)));
       }
     }
   }
@@ -3562,6 +3587,38 @@ class StavkaHqLogistics : StavkaHqTruckSource
   {
     if (vector.DistanceXZ(truck.GetOrigin(), home.GetOwner().GetOrigin()) <= HOME_METRES) return false;
     return !m_Left.Contains(truck) || vector.DistanceXZ(truck.GetOrigin(), m_Left.Get(truck)) > LEFT_METRES;
+  }
+
+  // Once a second for a truck no delivery has: is it left alone where somebody
+  // drove it?
+  protected void Alone(Vehicle truck, SCR_CampaignMilitaryBaseComponent home)
+  {
+    bool alone = DrivenOff(truck, home) && !Manned(truck);
+    array<ChimeraCharacter> players = {};
+    if (alone) Players(players);
+    foreach (ChimeraCharacter body : players) if (Beside(body, truck)) alone = false;
+    if (!alone) m_AloneSince.Remove(truck);
+    else if (!m_AloneSince.Contains(truck)) m_AloneSince.Set(truck, StavkaHqSquads.Now());
+  }
+
+  // Somebody drove it off and left it, not loaded by a player, and a crew can
+  // walk there: it is the side's again, wherever it stands.
+  protected bool LeftBehind(Vehicle truck, string faction)
+  {
+    if (m_Loaded.Contains(truck) || !m_AloneSince.Contains(truck) || StavkaHqSquads.Now() - m_AloneSince.Get(truck) < ALONE_SECONDS) return false;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    SCR_GameModeCampaign.GetInstance().GetBaseManager().GetBases(bases);
+    string holder;
+    float nearest = ALONE_METRES;
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || !base.IsInitialized() || !base.GetFaction()) continue;
+      float metres = vector.DistanceXZ(base.GetOwner().GetOrigin(), truck.GetOrigin());
+      if (metres > nearest) continue;
+      nearest = metres;
+      holder = base.GetFaction().GetFactionKey();
+    }
+    return holder == faction;
   }
 
   protected static SCR_CampaignMilitaryBaseComponent Home(string faction)
@@ -3601,7 +3658,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     {
       Vehicle truck = Vehicle.Cast(entity);
       if (!truck || !StavkaHqConstruction.Provider(truck) || Destroyed(truck) || GivenUp(truck)) continue;
-      if (!PlayerOwned(truck) && (Claimed(truck) || !DrivenOff(truck, home))) return null;
+      if (!PlayerOwned(truck) && (Claimed(truck) || !DrivenOff(truck, home) || LeftBehind(truck, faction))) return null;
     }
     SCR_RankInfoCampaign rank;
     SCR_Faction side = SCR_Faction.Cast(home.GetFaction());
@@ -3630,6 +3687,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   }
 
   // The faction's own free engineer truck: the game's or the one Stavka bought.
+  // One somebody drove off and left comes after those that stand where Stavka
+  // knows them, but before a new one is bought: it costs nothing.
   protected Vehicle FindTruck(string faction)
   {
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
@@ -3640,6 +3699,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     foreach (SCR_CampaignMilitaryBaseComponent base : bases)
     {
       if (!base || !base.IsHQ() || !base.GetFaction() || base.GetFaction().GetFactionKey() != faction) continue;
+      Vehicle left = null;
       array<IEntity> vehicles = {};
       base.StavkaStartingVehicles(vehicles);
       foreach (IEntity entity : vehicles)
@@ -3648,9 +3708,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
         if (!truck || BoxFault(truck, false) != "" || Claimed(truck) || Destroyed(truck)) continue;
         if (Manned(truck) || PlayerOwned(truck) || GivenUp(truck)) continue;
         if (transport && transport.IsVehicleSelected(truck)) continue;
-        if (Taken(truck) || DrivenOff(truck, base)) continue;
-        return truck;
+        if (Taken(truck)) continue;
+        if (!DrivenOff(truck, base)) return truck;
+        if (!left && LeftBehind(truck, faction)) left = truck;
       }
+      if (left) return left;
     }
     return null;
   }

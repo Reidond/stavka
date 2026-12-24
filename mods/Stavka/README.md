@@ -1541,18 +1541,25 @@ Everything comes from the game:
   within 15 m; one who only stands or spawns beside it holds nothing back, as
   somebody is at the headquarters most of the time), it stands within 150 m of its headquarters or within
   50 m of where Stavka last stopped it, or where a squad that had not got out
-  yet then took it (anywhere else somebody drove it, perhaps with a load of
-  their own), no player owns it
+  yet then took it (anywhere else somebody drove it; when it is the side's again:
+  below), no player owns it
   (`SCR_VehicleSpawnProtectionComponent`) and the game's transport groups have
   not selected it (`SCR_SuppliesTransportSystem`).
+- One that somebody drove off is the side's again once it has stood for five
+  minutes with nobody in it, no living player within 15 m and nothing put into
+  or taken out of its box, and the nearest base is the side's and at most 1 km
+  away, so that a crew can walk to it (`LeftBehind`). Until then it is his. It
+  stays his while its box holds more than before he put some in: that is his load.
+  Such a truck is used after one that stands where Stavka knows it, and before
+  another is bought, as it costs nothing.
 - A side with no such truck left buys one (`StavkaHqTruckDepot.c`), where and as
   a player of the lowest rank could: below, "A bought truck".
 - The game deletes a vehicle some time after its crew got out
   (`SCR_GarbageSystem`: 40 minutes with supplies in it, 20 almost empty; only a
   crew or a player within 35 m stops that). A truck the side may still use is
   held back from it (`Keep`), as the game does for its own transport groups. The
-  game has it back once it is destroyed, a player owns it or drove it off, or it
-  is given up as stuck (below).
+  game has it back once it is destroyed, a player owns it or drove it off with a
+  load of his own, or it is given up as stuck (below).
 - The dead stay in their seats for ten minutes and more. They do not make a truck
   taken, and are put out at the door before the new crew comes (`PutOutDead`, as
   the game's own action for a soldier does it). Logged:
@@ -1810,8 +1817,8 @@ this. Nearer than that, a truck that stands 6 s without an order and without
 having arrived is stalled at once, not after 120 s.
 
 **A bought truck.** The game's truck is gone for the side once it is destroyed,
-given up as stuck, owned by a player or driven off by somebody; one a player
-merely stands beside is not. Then the side buys another as a delivery starts,
+given up as stuck, owned by a player or driven off by somebody and not yet left
+for five minutes (above); one a player merely stands beside is not. Then the side buys another as a delivery starts,
 never before. The game's depot (`SCR_CatalogEntitySpawnerComponent`) serves
 players only (`GetRequestState` refuses any other requester), so its other gates
 and its sale (`PerformSpawn`) are followed without one. The base is the side's,
@@ -1828,7 +1835,8 @@ loads what the base costs first, at the nearest base that can spare it, often
 the one that sold the truck, and drives to the site from there. It is used, kept
 from the clean-up and given up like the game's own. Logged: `the side has no
 engineer truck left; <prefab> is bought at <base> for <n> supplies, <n> are left
-there`, `bought truck <prefab> with ...` for each delivery with it, and, when
+there`, `bought truck <prefab> with ...` for each delivery with it (`(driven off
+by somebody and left)` after `starter` or `bought` when that was so), and, when
 there is none to buy, `no engineer truck is free and none can be bought: <why>`
 once per reason. No headquarters sells one: a side that holds no base with such a
 depot gets none.

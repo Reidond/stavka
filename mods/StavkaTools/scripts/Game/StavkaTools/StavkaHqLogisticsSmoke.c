@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|near|watched|looked|reboard|bought|barred]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|near|watched|looked|reboard|bought|barred|left]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -140,6 +140,12 @@
 //            game's clean-up would, once two deliveries ended stuck with it. The
 //            depot must then sell the side no other, though it could. The run
 //            ends there.
+//   left     FORCED: before Stavka has control the engineer truck is put on a
+//            road 400 m off, as if somebody had driven it there, with a soldier
+//            who counts as a living player beside it, then with a load of his in
+//            its box: it must not be the side's. Then nobody is near and the load
+//            is gone: after five minutes it must be, and the delivery must build
+//            the base with it from where it stands. The run ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -291,7 +297,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "near" || named == "watched" || named == "looked" || named == "reboard" || named == "bought" || named == "barred")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "near" || named == "watched" || named == "looked" || named == "reboard" || named == "bought" || named == "barred" || named == "left")) caseName = named;
     if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
@@ -421,7 +427,7 @@ class StavkaHqLogisticsSmoke
       Holds(StavkaHqConstructionChecks.NotAsked(other), other + ": a faction that never negotiated hq_construction is not asked");
       Starters();
       berths.Remember(starters);
-      if (caseName == "near" || caseName == "watched" || caseName == "looked")
+      if (caseName == "near" || caseName == "watched" || caseName == "looked" || caseName == "left")
       {
         Vehicle engineer = StavkaHqLogistics.StavkaTruck(engine);
         if (!CaseCheck(engineer != null, "the faction has a free engineer truck before the case begins")) { Finish("case " + caseName + ": no truck"); return; }
@@ -439,7 +445,9 @@ class StavkaHqLogisticsSmoke
     {
       if (!standIn.Step(now))
       {
-        Late(now, STANDIN_SECONDS, "case " + caseName + ": the stand-in's table is through");
+        float limit = STANDIN_SECONDS;
+        if (caseName == "left") limit += StavkaHqLogistics.ALONE_SECONDS;
+        Late(now, limit, "case " + caseName + ": the stand-in's table is through");
         return;
       }
       Grant(now);
@@ -695,6 +703,11 @@ class StavkaHqLogisticsSmoke
       Expansion();
       if (firstTruck && !Wrecked(firstTruck)) Check(!CountedDown(firstTruck), engine + ": the game does not count the truck of " + taskId + " down for its clean-up");
       float left = wall - (now - startedAt);
+      if (caseName == "left")
+      {
+        caseClosed = true;
+        CaseCheck(firstTruck == caseTruck, "the base is built with the truck somebody drove off");
+      }
       if (round == 1 && caseName != "" && caseName != "stays")
       {
         Finish("case " + caseName + " ended with round 1 built");
@@ -725,7 +738,7 @@ class StavkaHqLogisticsSmoke
   // far: from the squad's place far away until it drives.
   static const float FAR_SECONDS = 900;
 
-  // near and watched: the stand-in's table before control.
+  // near, watched, looked and left: the stand-in's table before control.
   static const float STANDIN_SECONDS = 150;
 
   void Grant(float now)
