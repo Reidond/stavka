@@ -48,6 +48,12 @@ interface RequestCall {
    * time the machine kept the Worker from running (`Stack.lostTime`).
    */
   readonly withinMs?: number;
+  /**
+   * The reply is `early` when it is a `timeout` that arrives before this many
+   * milliseconds. Not for a request sent after one with its marker was answered:
+   * that one may share the end of a call that is out, or get the stored result.
+   */
+  readonly notBeforeMs?: number;
   /** Inference only: the caller drops the request after this long (status 0). */
   readonly giveUpAfterMs?: number;
   /**
@@ -97,6 +103,7 @@ export interface Reply {
   /** The model calls the stand-in received for this request's marker, or while it ran. */
   readonly upstream: ReadonlyArray<Pick<ModelCall, "model" | "length" | "limits" | "closed">>;
   readonly late: boolean;
+  readonly early?: true;
   /** The `secrets` of the call that a Worker has logged. */
   readonly logged?: ReadonlyArray<string>;
   /** What a `reset_at_ms` in the body names; `null` when there is none. */
@@ -160,11 +167,15 @@ export interface Trial {
   readonly notStartedBefore: number;
   /** Per provider, its observation when the trial opened. */
   readonly observed: ReadonlyMap<string, string>;
+  /** The markers of the requests that ended. */
+  readonly ended: Set<string>;
 }
 
 const NANO = 1_000_000_000;
 /** How long the end of a cancelled call may take to reach the provider. */
 const CANCELLED_WITHIN_MS = 200;
+/** Time a machine lost in which one of two requests sent together may have missed the other's call. */
+const STOOD_STILL_MS = 300;
 /** How long a call may take to be sent by its alarm, or to end, on a slow machine too. */
 const CALL_WITHIN_MS = 2000;
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
@@ -356,14 +367,22 @@ const prepare = async (trial: Trial, call: Call): Promise<ReadonlyArray<number>>
   return [];
 };
 
-/** Sends a prepared request; its unused script entries go once it is answered. */
-const run = async (trial: Trial, call: Call, entries: ReadonlyArray<number>): Promise<Reply> => {
-  const reply = await fire(trial, call);
+/**
+ * Sends a prepared request; its unused script entries go once it is answered.
+ * `began`: before any request of its round was sent, as two can share one call and its end.
+ */
+const run = async (
+  trial: Trial,
+  call: Call,
+  entries: ReadonlyArray<number>,
+  began: number,
+): Promise<Reply> => {
+  const reply = await fire(trial, call, began);
   if (entries.length > 0) await trial.stack.clearScript(entries);
   return reply;
 };
 
-const fire = async (trial: Trial, call: Call): Promise<Reply> => {
+const fire = async (trial: Trial, call: Call, began: number): Promise<Reply> => {
   if (call.as === "wait") {
     await sleep(call.ms);
     return { status: 0, body: null, upstream: [], late: false, opens: null };
@@ -387,6 +406,7 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   const marker = call.marker === undefined ? null : fill(call.marker, trial.prefix);
   const before = marker === null ? (await trial.stack.modelCallsWith(null, 0)).received : 0;
   const machine = call.withinMs === undefined ? null : trial.stack.lostTime();
+  const first = marker !== null && !trial.ended.has(marker);
   const started = Date.now();
   const asked = request(trial, call);
   if (call.restart === true) {
@@ -405,6 +425,9 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   }
   const reply = await asked;
   const elapsed = Date.now() - started;
+  const timedOut = (reply.body as { status?: string } | null)?.status === "timeout";
+  const tooSoon = first && timedOut && Date.now() - began < (call.notBeforeMs ?? 0);
+  if (marker !== null) trial.ended.add(marker);
   const lost = machine === null ? 0 : await machine.stop();
   if (call.lateAlarmMs !== undefined) {
     await sleep(call.lateAlarmMs - elapsed);
@@ -415,10 +438,7 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   }
   let seen = await trial.stack.modelCallsWith(marker, before);
   // The end of a call that was cancelled takes a moment to reach the provider.
-  if (
-    (reply.body as { status?: string } | null)?.status === "timeout" &&
-    seen.calls.some((made) => made.closed === null)
-  ) {
+  if (timedOut && seen.calls.some((made) => made.closed === null)) {
     await sleep(CANCELLED_WITHIN_MS);
     seen = await trial.stack.modelCallsWith(marker, before);
   }
@@ -433,6 +453,7 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
       closed: call.restart === true ? null : closed,
     })),
     late: call.withinMs !== undefined && elapsed > call.withinMs + lost,
+    ...(tooSoon && lost < STOOD_STILL_MS ? { early: true as const } : {}),
     opens: opensAt(reply.body),
     ...(call.secrets === undefined ? {} : { logged: await loggedOf(trial, call.secrets) }),
   };
@@ -523,16 +544,18 @@ export const inferenceHost = (
       const baseline = new Map(rows.map((row) => [usageKey(row), row]));
       const { observations: observed, notStarted: notStartedBefore } = await readTiers(stack);
       const prefix = stack.nextSession();
-      return { stack, prefix, baseline, probesBefore, lostBefore, notStartedBefore, observed };
+      const before = { probesBefore, lostBefore, notStartedBefore };
+      return { stack, prefix, baseline, ...before, observed, ended: new Set() };
     },
     async act(trial, call) {
-      return run(trial, call, await prepare(trial, call));
+      return run(trial, call, await prepare(trial, call), Date.now());
     },
     // Scripts go in first, in the round's order, then the requests are on the wire together.
     async round(trial, calls) {
       const entries: Array<ReadonlyArray<number>> = [];
       for (const call of calls) entries.push(await prepare(trial, call));
-      return Promise.all(calls.map((call, index) => run(trial, call, entries[index] ?? [])));
+      const began = Date.now();
+      return Promise.all(calls.map((call, index) => run(trial, call, entries[index] ?? [], began)));
     },
     observe: (trial) => observe(trial, options.caps === true),
     async close(trial) {

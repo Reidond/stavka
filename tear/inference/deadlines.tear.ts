@@ -8,6 +8,9 @@
 // - `deadline_ms` covers the whole request: when it passes, the call is
 //   cancelled and the caller gets `timeout`, never a late answer and never a
 //   wait past the deadline.
+// - not-before-the-deadline: nor does the caller get `timeout` sooner, also when
+//   the call is shared with a request that has less time. A repeat of a request
+//   that ended is not judged: it may get the `timeout` that is stored.
 // - A repeat of a `request_id` returns the stored result without a call, and
 //   a concurrent repeat waits for the first: one `request_id` causes at most
 //   one model call (a decide: at most two, with its one repair).
@@ -24,6 +27,8 @@ import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 const SLACK_MS = 600;
 /** When a caller that gives up drops its request. */
 const GIVE_UP_MS = 200;
+/** How much more time the longer of two requests has. */
+const LONGER_MS = 600;
 /** What only the other request of an id asks. */
 const OTHER = "Is the objective lost?";
 
@@ -33,8 +38,8 @@ interface Act {
   readonly id: "a" | "b";
   /** The request asks something else than the others with its id. */
   readonly other: boolean;
-  /** Its opposite is sent with it: one of the two asks something else. */
-  readonly paired: boolean;
+  /** What is sent with it under its id: one that asks something else, or itself with more time. */
+  readonly beside: "nothing" | "its opposite" | "a longer one";
   readonly deadline: number;
   /** How the provider answers the call this request causes, if it causes one. */
   readonly upstream: "fast" | "slow" | "hold";
@@ -97,7 +102,11 @@ export default test<Act, State, { inference: typeof inference }>({
           op: g.element(["classify", "decide"] as const),
           id: g.element(["a", "b"] as const),
           other: g.frequency<boolean>([3, g.constant(false)], [1, g.constant(true)]),
-          paired: g.frequency<boolean>([3, g.constant(false)], [1, g.constant(true)]),
+          beside: g.frequency<Act["beside"]>(
+            [2, g.constant("nothing")],
+            [1, g.constant("its opposite")],
+            [1, g.constant("a longer one")],
+          ),
           deadline: g.element([600, 1200]),
           upstream: g.frequency<"fast" | "slow" | "hold">(
             [3, g.constant("fast")],
@@ -115,17 +124,22 @@ export default test<Act, State, { inference: typeof inference }>({
       w.state.sent = [];
     }
     const id = `{trial}-deadline-${action.op}-${action.id}`;
-    for (const other of action.paired ? [action.other, !action.other] : [action.other]) {
-      w.state.sent.push({ id, other });
+    const { beside } = action;
+    const sent = [action];
+    if (beside === "its opposite") sent.push({ ...action, other: !action.other });
+    if (beside === "a longer one") sent.push({ ...action, deadline: action.deadline + LONGER_MS });
+    for (const one of sent) {
+      w.state.sent.push({ id, other: one.other });
       w.hosts.inference.send({
         as: "inference",
         method: "POST",
         path: `/v1/${action.op}`,
         marker: id,
         upstream: [{ contains: id, answer: answer(action) }],
-        withinMs: action.deadline + SLACK_MS,
+        withinMs: one.deadline + SLACK_MS,
+        notBeforeMs: one.deadline,
         ...(action.givesUp ? { giveUpAfterMs: GIVE_UP_MS } : {}),
-        body: body({ ...action, other }, id),
+        body: body(one, id),
       } satisfies Call);
     }
   },
@@ -161,6 +175,11 @@ export default test<Act, State, { inference: typeof inference }>({
         "cancelled-at-the-provider",
       ).toEqual([]);
     }
+    assert(
+      reply.early !== true,
+      "not-before-the-deadline",
+      `${id} with deadline_ms ${deadline} was told sooner that it had passed`,
+    );
     assert(
       !reply.late,
       "deadline-kept",
