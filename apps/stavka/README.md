@@ -18,7 +18,9 @@ It serves the game ingress, the operator API and the operator UI.
 Live sessions are connected sessions whose mission has not ended. Open the war room to follow a
 session. The game server and spend summaries link to Host and Models. The session list refreshes
 every five seconds, host state every fifteen seconds and spend every minute. Refresh reads all
-three again. A dash means the summary has no current reading.
+three again. A dash means the summary has no current reading: the last read failed, or it is older
+than twice its interval, as when the phone wakes, and the next one has no answer yet. What the alarm
+last found is then left out as well.
 
 History separates disconnected sessions from ended missions. Search by session ID, mission ID,
 map or faction. Open a session by name or expand Details for its last tick, groups and grant.

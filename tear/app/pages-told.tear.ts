@@ -99,6 +99,12 @@ const sessions = (
 /** The stand-in's first session is one whose server is gone. */
 const LIVE = { connected: true };
 
+/** One live session, whose game and whose alarm have nothing to complain of. */
+const WELL: ReadonlyArray<Told> = [
+  but(`GET ${O}/sessions`, { sessions: [LIVE] }),
+  but(`GET ${O}/alarm`, { troubles: [] }),
+];
+
 const usage = (rows: ReadonlyArray<readonly [ageDays: number, spend: number]>): Told =>
   but(`GET ${O}/models/usage`, {
     rows: rows.map(([age, spend]) => ({
@@ -440,6 +446,27 @@ const CASES: Readonly<Record<string, Case>> = {
     later: { ms: 70_000, told: UNREAD },
     says: ["Sessions—", "Host—", "Spend today—"],
   },
+  "a match with an alarm that found nothing": {
+    path: "/",
+    told: WELL,
+    press: [],
+    says: ["Live sessions1", "Nothing is wrong", "2 players", "Spend today$"],
+  },
+  "the same after two hours asleep": {
+    path: "/",
+    told: WELL,
+    press: [],
+    sleepsMs: 120 * MINUTE,
+    says: ["Last known live sessions", "Live sessions—", "Game server—", "Spend today—"],
+    never: ["Nothing is wrong", "players"],
+  },
+  "another page after two hours asleep": {
+    path: "/models",
+    told: WELL,
+    press: [],
+    sleepsMs: 120 * MINUTE,
+    says: ["Sessions—", "Host—", "Spend today—"],
+  },
   "spend of today and of the week": models(
     [
       usage([
@@ -586,8 +613,14 @@ export default test<number, { done: number[] }, { pages: typeof pages }>({
     w.state.done.push(group);
     w.hosts.pages.send(
       inGroup(group).map((name) => {
-        const { path, told, press, later } = CASES[name] as Case;
-        return { path, told, press, ...(later === undefined ? {} : { later }) };
+        const { path, told, press, later, sleepsMs } = CASES[name] as Case;
+        return {
+          path,
+          told,
+          press,
+          ...(later === undefined ? {} : { later }),
+          ...(sleepsMs === undefined ? {} : { sleepsMs }),
+        };
       }),
     );
   },

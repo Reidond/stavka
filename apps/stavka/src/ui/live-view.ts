@@ -34,6 +34,27 @@ export const DISCONNECTED_AFTER_FAILURES = 2;
 /** A view is stale once its last good read is older than two intervals and two seconds. */
 export const staleAfterMs = (intervalMs: number): number => 2 * intervalMs + 2000;
 
+/**
+ * What a poller read, for a glance that shows no age beside it: `undefined`
+ * once the last read failed, or once the last good one is stale. A page that
+ * slept for hours shows what it read before that until its reads are answered,
+ * which on a dead connection takes as long as their time limit.
+ */
+export const currentOf = <A>(
+  read: {
+    readonly data: A | undefined;
+    readonly error: unknown;
+    readonly updatedAt: number | undefined;
+  },
+  intervalMs: number,
+  now: number,
+): A | undefined =>
+  read.error !== undefined ||
+  read.updatedAt === undefined ||
+  now - read.updatedAt > staleAfterMs(intervalMs)
+    ? undefined
+    : read.data;
+
 /** When the poller tries again, as a sentence; empty when no read is planned. */
 export const retryText = (read: Pick<ReadState, "reading" | "nextAt">, now: number): string => {
   if (read.reading) return "Reading again now.";

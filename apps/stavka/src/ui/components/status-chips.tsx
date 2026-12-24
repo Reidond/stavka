@@ -6,7 +6,7 @@ import { useNow, usePolled } from "../hooks";
 import { bridgeView, serverTone } from "../host-view";
 import { cn, type Tone } from "../kit/cn";
 import { Dot } from "../kit/feedback";
-import { staleAfterMs } from "../live-view";
+import { currentOf } from "../live-view";
 import { RouteLink } from "../router";
 import { sessionGroups } from "../session-view";
 import { StopAllAi } from "./stop-all-ai";
@@ -53,19 +53,17 @@ function Chip(props: {
 /** What the game server does, for the dashboard and the header's chip. */
 export function useHostGlance() {
   const host = usePolled("bar/host", (api) => api.host.status(), HOST_MS);
-  const status = host.error === undefined ? host.data : undefined;
+  const status = currentOf(host, HOST_MS, useNow());
   // The server can run for hours after its bridge gave up: no session is live then.
   const bridgeStopped = status?.reachable === true ? bridgeView(status.server).stopped : null;
   return { status, bridgeStopped, refresh: host.refresh };
 }
 
-/** What the alarm's last check found; `undefined` while it could not be made. */
+/** What the alarm's last check found; `undefined` while there is none that is current. */
 export function useAlarm() {
   const alarm = usePolled("bar/alarm", (api) => api.alarm.get(), ALARM_MS);
-  return {
-    view: alarm.data === undefined || alarm.error !== undefined ? undefined : alarmView(alarm.data),
-    refresh: alarm.refresh,
-  };
+  const found = currentOf(alarm, ALARM_MS, useNow());
+  return { view: found === undefined ? undefined : alarmView(found), refresh: alarm.refresh };
 }
 
 /** Share the sessions and the spend between the dashboard and the header. */
@@ -85,13 +83,9 @@ export function useOverview(interval = SESSIONS_MS) {
   const { live } = groups;
   const llm = live.filter((entry) => entry.mode === "llm").length;
   const degraded = live.filter((entry) => entry.mode === "degraded").length;
-  const sessionsFailed =
-    sessions.data === undefined ||
-    sessions.error !== undefined ||
-    sessions.updatedAt === undefined ||
-    now - sessions.updatedAt > staleAfterMs(interval);
+  const sessionsFailed = currentOf(sessions, interval, now) === undefined;
 
-  const rows = usage.error === undefined ? usage.data?.rows : undefined;
+  const rows = currentOf(usage, SPEND_MS, now)?.rows;
   const spend = rows === undefined ? "—" : usd(rows.reduce((sum, row) => sum + row.spend_usd, 0));
   const calls = rows?.reduce((sum, row) => sum + row.calls, 0);
   return {
@@ -156,9 +150,9 @@ function AlarmChip() {
 }
 
 /**
- * A failed read shows a dash, never a stale number as if fresh. The Host page
- * reads the server itself and more often: beside it the host's chip could only
- * be older, so it is left out there and reads anew on the next page.
+ * A failed or an old read shows a dash, never a stale number as if fresh. The
+ * Host page reads the server itself and more often: beside it the host's chip
+ * could only be older, so it is left out there and reads anew on the next page.
  */
 export function StatusChips({ host }: { readonly host: boolean }) {
   const {

@@ -28,6 +28,11 @@ export interface Visit {
   readonly press: ReadonlyArray<string>;
   /** So much of the page's own time passes after that, in which it reads again, and what has changed until then. */
   readonly later?: { readonly ms: number; readonly told: ReadonlyArray<Told> };
+  /**
+   * The computer or the phone sleeps this long after that, with the page open, and wakes in a
+   * network that answers nothing yet.
+   */
+  readonly sleepsMs?: number;
 }
 
 export interface Shown {
@@ -119,7 +124,7 @@ let visits = 0;
 const SPEED = 40;
 
 const visit = async (current: Bench, wanted: Visit): Promise<Shown> => {
-  const { path, told, press, later } = wanted;
+  const { path, told, press, later, sleepsMs } = wanted;
   const { origin } = current.services;
   visits += 1;
   const token = `tear.page.${visits}`;
@@ -158,6 +163,15 @@ const visit = async (current: Bench, wanted: Visit): Promise<Shown> => {
     if (later !== undefined) {
       origin.tell(token, [...later.told, ...told]);
       await tab.passes(later.ms);
+      await settled({ edge, tab });
+    }
+    if (sleepsMs !== undefined) {
+      await tab.visibility(true);
+      await tab.later(sleepsMs);
+      edge.link = "hold";
+      await tab.visibility(false);
+      // The page draws an age once a second.
+      await tab.passes(1_500);
       await settled({ edge, tab });
     }
     const asked = origin.seen.filter((request) => request.token === token);
