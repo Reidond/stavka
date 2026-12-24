@@ -372,6 +372,9 @@ class StavkaRuntime
       if (ended && endTick >= 0 && tick >= endTick && !reply.full)
       {
         Print(Tag() + "Mission outcome acknowledged.", LogLevel.NORMAL);
+        // The one answer whose lines for after the match are read: the game
+        // has ended here, and the Commander has taken its result.
+        if (hq) hq.TellAfterEnd(reply.playersDebrief);
         busy = false;
         Stop();
         return;

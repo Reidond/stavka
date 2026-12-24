@@ -2,9 +2,11 @@
 // AI commander seat Stavka is acting in right now. The server sets a faction's
 // bit only while the seat is held, a grant is live, it is not released and no
 // player holds the role; replication carries it to every client, joiners
-// included. Nothing else is replicated, and nothing here changes a role or a
-// player's name. What the general wants is no property: it goes to the players
-// of its side one by one (StavkaSendIntents), so no other machine ever holds it.
+// included. Nothing here changes a role or a player's name. What the general
+// wants is no property: it goes to the players of its side one by one
+// (StavkaSendIntents), so no other machine ever holds it. What a seat's model
+// wanted is a property, for every machine, and stays empty until the game has
+// ended (StavkaSetAfterEnd).
 //
 // The bits stand on the game mode's own component, beside the game's commander
 // ids. An entity of the addon's own does not work: replication refuses one whose
@@ -21,6 +23,12 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
   protected int m_iStavkaSquads;
   [RplProp()]
   protected int m_iStavkaSquadsModel;
+
+  // For the end screen: one record for each seat whose Commander sent lines
+  // with its answer to the game's result, "KEY|line|line|line", one record a
+  // text line. Empty while the match runs.
+  [RplProp(onRplName: "StavkaOnAfterEndChanged")]
+  protected string m_sStavkaAfterEnd;
 
   // This machine's own player: what they have been told, and of which side.
   protected static const float STAVKA_NOTICE_SECONDS = 8;
@@ -91,6 +99,42 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
   protected void StavkaOnControlChanged()
   {
     StavkaHqSeatView.GetOnChanged().Invoke();
+  }
+
+  // Server only, and only from a bridge whose game has ended (StavkaRuntime):
+  // what the model in this faction's seat wanted, for every player. Once for a
+  // seat; a second bridge of the same faction replaces it.
+  bool StavkaSetAfterEnd(string factionKey, notnull array<string> lines)
+  {
+    if (!Replication.IsServer() || !StavkaWire.IsPlayersDebrief(lines)) return false;
+    if (factionKey.IsEmpty() || factionKey.Contains("|") || factionKey.Contains("\n")) return false;
+    array<ref StavkaAfterEnd> told = {};
+    StavkaHqSeatView.ReadAfterEnd(m_sStavkaAfterEnd, told);
+    string next;
+    foreach (StavkaAfterEnd seat : told)
+    {
+      if (seat.faction != factionKey) next += seat.Record() + "\n";
+    }
+    StavkaAfterEnd own = new StavkaAfterEnd();
+    own.faction = factionKey;
+    own.lines.Copy(lines);
+    next += own.Record();
+    if (next == m_sStavkaAfterEnd) return true;
+    m_sStavkaAfterEnd = next;
+    Replication.BumpMe();
+    StavkaOnAfterEndChanged();
+    return true;
+  }
+
+  protected void StavkaOnAfterEndChanged()
+  {
+    StavkaHqSeatView.GetOnAfterEnd().Invoke();
+  }
+
+  // The replicated text as it stands on this machine.
+  string StavkaAfterEndText()
+  {
+    return m_sStavkaAfterEnd;
   }
 
   // Once a second on a machine with a player: tell them, in the game's own
@@ -165,11 +209,48 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
 class StavkaHqSeatView
 {
   protected static ref ScriptInvoker s_OnChanged;
+  protected static ref ScriptInvoker s_OnAfterEnd;
 
   static ScriptInvoker GetOnChanged()
   {
     if (!s_OnChanged) s_OnChanged = new ScriptInvoker();
     return s_OnChanged;
+  }
+
+  static ScriptInvoker GetOnAfterEnd()
+  {
+    if (!s_OnAfterEnd) s_OnAfterEnd = new ScriptInvoker();
+    return s_OnAfterEnd;
+  }
+
+  // The records of a replicated text that hold: a faction of this world and one
+  // to three plain lines, the wire's own check again. Any other is left out, so
+  // a screen shows no text this addon would not have taken from the Commander.
+  static void ReadAfterEnd(string text, notnull array<ref StavkaAfterEnd> seats)
+  {
+    seats.Clear();
+    FactionManager factions = GetGame().GetFactionManager();
+    if (!factions) return;
+    array<string> records = {};
+    text.Split("\n", records, true);
+    foreach (string record : records)
+    {
+      array<string> parts = {};
+      record.Split("|", parts, false);
+      if (parts.Count() < 2 || !factions.GetFactionByKey(parts[0])) continue;
+      StavkaAfterEnd seat = new StavkaAfterEnd();
+      seat.faction = parts[0];
+      for (int i = 1; i < parts.Count(); i++) seat.lines.Insert(parts[i]);
+      if (StavkaWire.IsPlayersDebrief(seat.lines)) seats.Insert(seat);
+    }
+  }
+
+  // On any machine: what may be read now that the game has ended, a seat each.
+  static void AfterEnd(notnull array<ref StavkaAfterEnd> seats)
+  {
+    seats.Clear();
+    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
+    if (handler) ReadAfterEnd(handler.StavkaAfterEndText(), seats);
   }
 
   // Is Stavka acting in this faction's AI commander seat?
@@ -203,6 +284,21 @@ class StavkaHqSeatView
   {
     if (!faction) return "";
     return StavkaHqReport.For(faction.GetFactionKey());
+  }
+}
+
+// What one seat's model wanted, for the end screen: its faction's key and one
+// to three plain lines.
+class StavkaAfterEnd
+{
+  string faction;
+  ref array<string> lines = {};
+
+  string Record()
+  {
+    string record = faction;
+    foreach (string line : lines) record += "|" + line;
+    return record;
   }
 }
 

@@ -65,6 +65,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqRecruitSmoke m_StavkaHqRecruitSmoke;
   protected ref StavkaHqAsideSmoke m_StavkaHqAsideSmoke;
   protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
+  protected ref StavkaHqAfterEndSmoke m_StavkaHqAfterEndSmoke;
   protected ref StavkaHqAwakeSmoke m_StavkaHqAwakeSmoke;
   protected ref StavkaEye m_StavkaEye;
   protected ref StavkaReporter m_StavkaReporter;
@@ -144,6 +145,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqEnds 1`: how the seat's tasks end and what
     // the Commander hears of it (StavkaHqEndsSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqEndsSmoke.Requested()) { m_StavkaHqEndsSmoke = new StavkaHqEndsSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqAfterEnd 1`: what every player may read
+    // once the game has ended (StavkaHqAfterEndSmoke.c).
+    if (StavkaSmokeRequested() && StavkaHqAfterEndSmoke.Requested()) { m_StavkaHqAfterEndSmoke = new StavkaHqAfterEndSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqAwake 1`: the seat's squads with the only
     // player far away (StavkaHqAwakeSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqAwakeSmoke.Requested()) { m_StavkaHqAwakeSmoke = new StavkaHqAwakeSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -205,6 +209,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqRecruitSmoke) m_StavkaHqRecruitSmoke.Update(timeSlice);
     if (m_StavkaHqAsideSmoke) m_StavkaHqAsideSmoke.Update(timeSlice);
     if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);
+    if (m_StavkaHqAfterEndSmoke) m_StavkaHqAfterEndSmoke.Update(timeSlice);
     if (m_StavkaHqAwakeSmoke) m_StavkaHqAwakeSmoke.Update(timeSlice);
     if (m_StavkaEye) m_StavkaEye.Update();
     if (m_StavkaWireSmoke) m_StavkaWireSmoke.Update(timeSlice);
