@@ -1687,6 +1687,12 @@ When the game still reports `UNREACHABLE` for the current drive order (matched
 as a `STUCK` is, below), the delivery ends at that second: `unreachable` on
 the way to the site, `stuck` on the way to a load. The game orders the crew out
 as it reports it, so another try from there would cost a whole boarding first.
+It may also report it for the squad as a whole, naming no vehicle, and end the
+drive order each time after about 4 s, before the truck has started. The third
+order in a row that ends so, with the truck on the spot (`REFUSALS`), ends the
+delivery the same way. One alone does not: the next order has often got there,
+also when it was a soldier left behind who had no way, as from then on he
+follows as one of the crew (below).
 
 **The way out.** The game spawns every starting vehicle facing north, wherever
 its place is, and a truck that delivered stands as it parked. Turning round
