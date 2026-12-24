@@ -678,10 +678,14 @@ decision, 2026-12-23.* What was decided:
   its grant as the list of sessions last had it, and the owner presses again.
   When that does not help, or the Commander does not answer at all, daily spend
   caps of 0 on the Models page close the tiers without it.
-- **An answer already paid for.** A call the session has charged is not taken
-  back: one on its way to a model, or the last ones of a large round of
-  sergeants, which goes out two at a time. It stays charged, its orders are not
-  given, and a debrief a model is writing is finished, as after a revoke.
+- **An answer already paid for.** A call on its way to a model is not taken
+  back. It stays charged, its orders are not given, and a debrief a model is
+  writing is finished, as after a revoke.
+- **No new call.** A large round of sergeants goes out two requests at a time.
+  The ones that had not left when the stop came are not sent, and the same
+  holds after a revoke and after the owner's switch to rules. After the switch
+  the grant stands and gets those requests back; a grant that was stopped or
+  revoked is gone and keeps them in what it had used.
 - **What the owner sees.** The sessions that stopped, each with what its grant
   had used of its budget, the calls still on their way included, and since when;
   apart from them, the sessions that did not stop and why.

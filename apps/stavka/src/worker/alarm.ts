@@ -10,6 +10,7 @@ import { Clock, Duration, Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { type Alarm, AppApi, type Trouble } from "../api";
+import { pauseCause } from "../ui/pause-view";
 import { HostAgent } from "./host-agent";
 import { Commander, describeFailure } from "./upstream";
 
@@ -75,7 +76,7 @@ const sessionTroubles = (summary: SessionSummary, now: number): ReadonlyArray<Tr
     troubles.push({
       name: "model",
       session,
-      message: `${name}: no model commands: ${summary.degraded.reason}`,
+      message: `${name}: no model commands: ${pauseCause(summary.degraded, "commander")}`,
       since_ms: summary.degraded.since_ms,
     });
   }
@@ -83,7 +84,7 @@ const sessionTroubles = (summary: SessionSummary, now: number): ReadonlyArray<Tr
     troubles.push({
       name: "sergeants",
       session,
-      message: `${name}: the squads' fast model is off: ${summary.sergeants_suspended.reason}`,
+      message: `${name}: the squads' fast model is off: ${pauseCause(summary.sergeants_suspended, "sergeant")}`,
       since_ms: summary.sergeants_suspended.since_ms,
     });
   }
