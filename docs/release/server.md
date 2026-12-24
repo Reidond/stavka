@@ -56,6 +56,26 @@ readers), the game's own 1.9.0.42 scripts for `m_eSaveTypes` and match end, and 
 [hosting guide](https://loafhosts.com/guides/arma-reforger-persistence-and-save-games)
 for the `persistence` defaults.
 
+### The 128 AI soldiers
+
+The game runs at most 128 AI soldiers. A seat's squads take at most 32 of them (eight
+squads of four), with one seat or two. Keep both numbers. Measured on 2026-12-24 on a
+Boat machine, offline, with observers in the place of players. The game host needs
+about 1.5 times as long for the same work, so its numbers here are estimates.
+
+- **64 soldiers in one fight fit, 96 do not.** While nothing else slowed the machine, the
+  two seats' full share kept 60 FPS: a frame took about 9 ms of its 16.7, so about 14 on
+  the game host. 96 soldiers on the march took about 12, so about 18 there. Over whole
+  one-minute fights, 64 soldiers kept 60 FPS in three of six and 96 in none of five (27
+  to 50 FPS). What connected players add was not measured.
+- **A smaller share gives players no room.** The game's own FIA patrols come where
+  players are and take what is free: 93 soldiers with players at one place, all 128
+  with players at two, within half a minute.
+- **At the limit nobody gets new soldiers.** A barracks sells players no AI soldier, base
+  defenders cannot be switched on, and a seat recruits no squad and replaces none. With
+  players at two places before the seats had recruited, neither seat had a squad after
+  200 s. Soldiers who are there already stay. No tried setting prevents this.
+
 ## Compared with today
 
 |                | Today (`host/reforger/reforger-server.container`)  | Public server                         |

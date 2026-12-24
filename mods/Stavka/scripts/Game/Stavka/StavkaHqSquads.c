@@ -185,11 +185,12 @@ class StavkaHqSquads
   // The soldiers of one squad (the catalog's fire team).
   static const int SQUAD_SOLDIERS = 4;
   // One seat's soldiers are at most this part of the engine's active-AI limit
-  // (32 of 128): the game gives its lowest tier, ambient patrols, half of the
-  // limit (SCR_EAISpawnImportance), so two seats leave that half alone.
+  // (32 of 128): the 64 of two seats in one fight is about what one server
+  // frame at 60 FPS holds. A smaller part gives players nothing, because the
+  // game's ambient patrols take whatever is free (README, "A seat's share").
   static const float SEAT_SHARE = 0.25;
-  // Nothing is recruited above this part of the limit: where the engine stops
-  // base defenders. The rest is for hired and player-led soldiers.
+  // Nothing is recruited above this part of the limit. The rest is for hired
+  // and player-led soldiers, as far as ambient patrols leave it.
   static const float AI_SHARE = 0.9;
   // What a player pays at a base on 1.9.0.42, the same for both sides: the
   // dearest ready-made loadout (169), a full group of four soldiers, a

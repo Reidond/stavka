@@ -198,8 +198,9 @@ daily cap on the Models page is the upper limit.
 ## G. The live group ceiling (question S8)
 
 Known: without players or fighting, the server ran 128 AI soldiers at about 1 ms a
-frame. The limit met first was 128, not the processor. Open: the same with players
-and fighting.
+frame. In a fight the processor is the limit: on Boat, without players, a frame took
+9 ms of its 16.7 with 64 soldiers, and 96 never kept 60 FPS. Open: the same with
+players.
 
 Run it on Arland with the rule commander, so it costs nothing. Do not grant AI.
 
@@ -221,8 +222,9 @@ squad in ten is stuck.
 [Workshop page](workshop-page.md) as "N squads of six, with P players connected", and
 in S8 in PRODUCT.md. If 12 passes, write "ten whole squads, the addon's maximum".
 
-The FIA counts toward the 128 too, and its patrols stop appearing when half of the
-limit is in use. So near ten squads the commander meets fewer patrols. Record
+The FIA counts toward the 128 too, and its patrols appear until the limit is full. On
+Everon, players at two places were enough for that ([server.md](server.md), "The 128
+AI soldiers"). So the addon may find no room for all the squads of a step. Record
 `ai_max` with every step.
 
 ## After the tests

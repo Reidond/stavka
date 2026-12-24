@@ -126,7 +126,7 @@ authority sets the flag, lets the system run again, and keeps one temporary
 observer (`ObserversSystem.InsertObserverSP`) on every squad the commander
 controls, moved once a second and removed with the squad. The patrols, their
 faction, strength, waypoints, distances and the active-AI budget (ambient
-patrols stop appearing at half the server's limit) are the engine's. So is
+patrols appear until the server's limit is full) are the engine's. So is
 what follows a capture: `SCR_CampaignMilitaryBaseComponent` sends a base's
 living patrols to retake it and retires those that never appeared. When the
 bridge stops, the observers go and the flag goes back. The log:
@@ -991,13 +991,15 @@ change, the task's completion and the victory.
 - **AI cap.** Before every recruitment it checks the barracks' own AI
   limit (`SCR_SpawnerAIGroupManagerComponent.IsAtAILimit`, which is
   `AIWorld.CanActivateGroup`), and that the squad's four soldiers fit below
-  90% of the active-AI limit (115 of 128). That is where the engine stops base
-  defenders (`SCR_EAISpawnImportance`); the rest is for the soldiers players
-  recruit.
+  90% of the active-AI limit (115 of 128). The rest is for the soldiers players
+  recruit, as far as the game's patrols leave it: the engine refuses nobody below
+  the full limit. Its shares for each tier (`SCR_EAISpawnImportance`) do not hold.
 - **A seat's share.** The squads of one seat are at most a quarter of that limit
-  (32 soldiers, eight squads). The engine gives its lowest tier, ambient
-  patrols, half of the limit, so two seats leave that half alone. A build's crew
-  is not held back by this.
+  (32 soldiers, eight squads), also when there is only one seat. The 64 of two
+  seats in one fight is about what a server frame at 60 FPS holds (measured on
+  2026-12-24, `docs/release/server.md`). A smaller share would give players
+  nothing: the game's patrols take what is free. A build's crew is not held back
+  by this.
 - **Awake far from the players.** As soon as one player is on the server, the
   engine switches off every soldier more than about 1 km from all players (the
   maximum AI LOD): no walking, no shooting. Such a soldier does not count in a
