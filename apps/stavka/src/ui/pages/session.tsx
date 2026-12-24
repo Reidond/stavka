@@ -388,7 +388,8 @@ function DebriefBar(props: {
   );
   const cause = debriefCauseText(debrief, props.match !== undefined);
   const rewritable = epoch !== undefined && model === null && debrief.rewritable === true;
-  const atCap = rewriteAtCapText(debrief);
+  // Read again as time passes: what it says ends when the cap's day does.
+  const atCap = rewriteAtCapText(debrief, useNow(10_000));
   const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export${epoch === undefined ? "" : `?mission_epoch=${epoch}`}`;
   return (
     <>
