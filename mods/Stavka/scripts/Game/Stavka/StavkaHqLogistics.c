@@ -3305,7 +3305,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   }
 
   // A squad that did not get out after its delivery takes the truck along to
-  // its next task: where it leaves it, Stavka left it.
+  // its next task: where it leaves it, Stavka left it. Not so with a soldier
+  // a player recruited at the wheel: he drives for that player, and where he
+  // leaves the truck somebody drove it (DrivenOff).
   protected void Follow()
   {
     array<IEntity> trucks = {};
@@ -3316,7 +3318,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
       if (!truck || vector.DistanceXZ(truck.GetOrigin(), m_Left.Get(entity)) > LEFT_METRES) continue;
       array<IEntity> occupants = {};
       Occupants(truck, occupants);
-      if (!occupants.IsEmpty() && !PlayerAboard(truck)) m_Left.Set(entity, truck.GetOrigin());
+      if (occupants.IsEmpty() || PlayerAboard(truck)) continue;
+      BaseCompartmentSlot pilot = truck.GetPilotCompartmentSlot();
+      if (pilot && pilot.GetOccupant() && StavkaHqSquads.RecruitedByPlayer(pilot.GetOccupant())) continue;
+      m_Left.Set(entity, truck.GetOrigin());
     }
   }
 

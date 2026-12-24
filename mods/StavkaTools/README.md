@@ -857,7 +857,10 @@ minutes). With `driver` he recruits the soldier at the wheel of the moving truck
 the delivery must end within 15 s as a player's action, with nothing counted
 against the site (three minutes). With `letgo` he then lets that soldier go:
 the game leaves him at the wheel in no group, and the build must get the same
-truck again, with him out of it and a crew driving (four minutes).
+truck again, with him out of it and a crew driving (four minutes). With `taken`
+he orders that soldier on along the road instead and, 120 m farther, out of the
+truck: it is the player's where it stands, and no delivery may take it back
+before the build gives it up (five minutes).
 
 ## Seize tasks a player commander leaves
 

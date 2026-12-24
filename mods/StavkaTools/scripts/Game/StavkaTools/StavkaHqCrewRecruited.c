@@ -1,5 +1,5 @@
 // For the logistics run (StavkaHqLogisticsSmoke.c), the cases `recruited`,
-// `emptied`, `driver` and `letgo`: a player recruits soldiers out of the crew that is on
+// `emptied`, `driver`, `letgo` and `taken`: a player recruits soldiers out of the crew that is on
 // its way to the truck, or the one at the wheel on the road. No client is connected: the player is an id no client holds, and
 // the group, its slave group and the calls are those a client's Recruit command
 // ends in on the server (as in StavkaHqLimitsSmoke.c).
@@ -17,8 +17,19 @@
 //              leaves him at the wheel in no group. The build must get the
 //              same truck again, he must be out of it, and a crew must drive
 //              it. The run ends there.
+//   taken      as driver, 220 m or more from the truck's place at its
+//              headquarters, and once the build has asked again the player
+//              orders him on along the road and, 120 m farther, out. The truck
+//              is the player's there: no delivery may take it back. The run
+//              ends when the build gives the truck up, or after 150 s.
 modded class StavkaHqLogistics
 {
+  // Read-only evidence: a delivery has this truck.
+  static bool StavkaClaimed(IEntity truck)
+  {
+    return s_Instance && truck && s_Instance.Claimed(Vehicle.Cast(truck));
+  }
+
   // Read-only evidence: a delivery that started now would take this truck.
   static bool StavkaWouldTake(string faction, IEntity truck)
   {
@@ -34,6 +45,11 @@ class StavkaHqCrewRecruited
   static const float DRIVER_SECONDS = 15;
   // letgo: a crew drives the truck again by then (the build asks for 60 s).
   static const float AGAIN_SECONDS = 240;
+  // taken: how far the player's driver takes the truck, the time he has for
+  // it, and how long the truck is watched after he got out.
+  static const float TAKEN_METRES = 120;
+  static const float TAKEN_SECONDS = 50;
+  static const float LEFT_SECONDS = 150;
 
   SCR_AIGroup playerGroup;
   ref array<SCR_ChimeraCharacter> taken = {};
@@ -48,6 +64,12 @@ class StavkaHqCrewRecruited
   // letgo: where he was recruited, when the player spoke, the last log line.
   vector tookAt;
   float wordAt, saidAt;
+  // taken: the truck's first place, where the delivery was heading, where the
+  // driver left the truck and when, whether a delivery had it when he was told
+  // to get out, and whether Stavka took it back.
+  vector homeAt, goal, leftAt;
+  float outAt;
+  bool claimedThen, back;
 
   // While logistics has the lease, once a second. True: the run ended here.
   bool Step(notnull StavkaHqLogisticsSmoke smoke, float now)
@@ -102,7 +124,12 @@ class StavkaHqCrewRecruited
       AIWaypoint current;
       bool crewed, offered;
       array<AIWaypoint> held = {};
-      if (!StavkaHqLogistics.Drive(smoke.engine, smoke.taskId, leg, vehicle, group, current, crewed, offered, held) || !crewed || StavkaHqLogisticsSmoke.Speed(vehicle) < 3) return false;
+      if (!StavkaHqLogistics.Drive(smoke.engine, smoke.taskId, leg, vehicle, group, current, crewed, offered, held) || !vehicle) return false;
+      if (homeAt == vector.Zero) homeAt = vehicle.GetOrigin();
+      if (!crewed || StavkaHqLogisticsSmoke.Speed(vehicle) < 3) return false;
+      // Within 150 m of its headquarters a truck is the side's wherever it stands.
+      if (smoke.caseName == "taken" && (!current || vector.DistanceXZ(homeAt, vehicle.GetOrigin()) < 220)) return false;
+      if (current) goal = current.GetOrigin();
       foreach (StavkaHqSquad squad : executor.squads)
       {
         if (squad.id == smoke.squadId) crew = squad;
@@ -142,7 +169,7 @@ class StavkaHqCrewRecruited
     return true;
   }
 
-  // letgo, once a second from the recruitment on, until the run ends.
+  // letgo and taken, once a second from the recruitment on, until the run ends.
   void Watch(notnull StavkaHqLogisticsSmoke smoke, float now)
   {
     StavkaHqBuild build = StavkaHqConstructionChecks.Build(smoke.engine, smoke.taskId);
@@ -169,13 +196,23 @@ class StavkaHqCrewRecruited
         return;
       }
       smoke.CaseCheck(true, "the delivery ends as a player's action and the build asks again", state);
-      Dismiss(him);
-      agent = StavkaGroups.AgentOf(him);
       wordAt = now;
       stage = 2;
+      if (smoke.caseName == "taken")
+      {
+        Order(StavkaHqConstruction.MOVE_WAYPOINT, goal, 15);
+        return;
+      }
+      Dismiss(him);
+      agent = StavkaGroups.AgentOf(him);
       if (smoke.CaseCheck(agent && !agent.GetParentGroup() && atWheel, "the player lets him go: the game leaves him at the wheel, in no group")) return;
       smoke.caseClosed = true;
       smoke.Finish("case " + smoke.caseName + ": not let go");
+      return;
+    }
+    if (smoke.caseName == "taken")
+    {
+      Left(smoke, build, truck, him, now, state);
       return;
     }
     string leg;
@@ -196,6 +233,68 @@ class StavkaHqCrewRecruited
     smoke.CaseCheck(drives, "the truck whose driver the player let go is taken again and a crew drives it", state);
     smoke.CaseCheck(drives && !him.IsInVehicle(), "the soldier no group has is out of the truck its new crew drives", state);
     smoke.Finish("case " + smoke.caseName);
+  }
+
+  // taken, after the player's order to drive on.
+  protected void Left(notnull StavkaHqLogisticsSmoke smoke, notnull StavkaHqBuild build, notnull Vehicle truck, notnull SCR_ChimeraCharacter him, float now, string state)
+  {
+    if (stage == 2)
+    {
+      if (vector.DistanceXZ(truck.GetOrigin(), tookAt) > TAKEN_METRES)
+      {
+        claimedThen = StavkaHqLogistics.StavkaClaimed(truck);
+        Order(StavkaHqConstruction.GET_OUT_WAYPOINT, truck.GetOrigin(), 10);
+        wordAt = now;
+        stage = 4;
+        Print("[StavkaHqLogisticsSmoke] case taken: the player tells him to get out, a delivery has the truck: " + claimedThen.ToString() + "; " + state + ".", LogLevel.NORMAL);
+        return;
+      }
+      if (!build.done && now - wordAt <= TAKEN_SECONDS) return;
+      End(smoke, false, "the player's driver takes the truck away on the player's order", state);
+      return;
+    }
+    if (stage == 4)
+    {
+      if (him.IsInVehicle() && !build.done && now - wordAt <= TAKEN_SECONDS) return;
+      outAt = now;
+      leftAt = truck.GetOrigin();
+      stage = 5;
+      if (!smoke.CaseCheck(!him.IsInVehicle() && !build.done, "the player's driver gets out where the player told him, while the build still asks for a truck", state))
+      {
+        smoke.caseClosed = true;
+        smoke.Finish("case taken: not out in time");
+      }
+      return;
+    }
+    int aboard;
+    array<BaseCompartmentSlot> slots = {};
+    BaseCompartmentManagerComponent compartments = BaseCompartmentManagerComponent.Cast(truck.FindComponent(BaseCompartmentManagerComponent));
+    if (compartments) compartments.GetCompartments(slots);
+    foreach (BaseCompartmentSlot slot : slots) if (slot.GetOccupant()) aboard++;
+    bool would = StavkaHqLogistics.StavkaWouldTake(smoke.engine, truck);
+    bool claimed = !claimedThen && StavkaHqLogistics.StavkaClaimed(truck);
+    float moved = vector.DistanceXZ(truck.GetOrigin(), leftAt);
+    if (would || claimed || aboard > 0 || moved > 5) back = true;
+    string seen = "; " + Math.Round(now - outAt).ToString() + " s after he got out: a delivery took it " + claimed.ToString() + ", " + aboard.ToString() + " aboard, moved " + Math.Round(moved).ToString() + " m";
+    if (!back && !build.done && now - outAt <= LEFT_SECONDS)
+    {
+      if (now - saidAt < 10) return;
+      saidAt = now;
+      Print("[StavkaHqLogisticsSmoke] case taken: " + state + seen + ".", LogLevel.NORMAL);
+      return;
+    }
+    End(smoke, !back, "the truck a player's driver took away and left is the player's: no delivery takes it back", state + seen);
+  }
+
+  // The player's order to his soldiers, in place of the one before.
+  protected void Order(ResourceName prefab, vector position, float radius)
+  {
+    SCR_AIGroup slave = playerGroup.GetSlave();
+    array<AIWaypoint> orders = {};
+    slave.GetWaypoints(orders);
+    foreach (AIWaypoint one : orders) slave.RemoveWaypoint(one);
+    AIWaypoint order = StavkaHqConstruction.Waypoint(prefab, position, radius);
+    if (order) slave.AddWaypoint(order);
   }
 
   protected void End(notnull StavkaHqLogisticsSmoke smoke, bool passed, string label, string detail = "")

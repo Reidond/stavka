@@ -1575,7 +1575,9 @@ Everything comes from the game:
   it when it is chosen, it stands within 150 m of its headquarters or within
   50 m of where Stavka last stopped it, or where a squad that had not got out
   yet then took it (anywhere else somebody drove it, perhaps with a load of
-  their own), no player owns it
+  their own; a soldier a player recruited drives for that player, so a truck
+  he takes away is not followed and is the player's where he leaves it), no
+  player owns it
   (`SCR_VehicleSpawnProtectionComponent`) and the game's transport groups have
   not selected it (`SCR_SuppliesTransportSystem`). Nothing is bought: the depot
   (`SCR_CatalogEntitySpawnerComponent.GetRequestState`) refuses a requester that
