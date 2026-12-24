@@ -208,6 +208,7 @@ rules: the Commander records that switch only for a grant that covers later miss
 | `commander` | The Commander does not answer. The only one that needs no grant.              |
 | `host`      | The host agent does not answer: the host, its network or the tunnel is down.  |
 | `server`    | The game server is not running.                                               |
+| `crash`     | The game server went down and Podman started it again in the last 15 minutes. |
 | `bridge`    | A bridge of the server has stopped, which only a restart of the server mends. |
 | `scripts`   | The addon's scripts wrote an error to the log in the last five minutes.       |
 | `disk`      | `doctor` warns about the host's disk (less than 10 GiB free).                 |

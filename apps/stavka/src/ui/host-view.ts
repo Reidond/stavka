@@ -14,6 +14,8 @@ import {
   type LogPage,
   type LogSource,
   MAX_LOG_LINES,
+  RESTARTS_COST,
+  restartsTitle,
   runScenario,
   scenarioOf,
   scriptErrorsTitle,
@@ -261,6 +263,14 @@ export const scriptErrorsView = (server: ServerStatus): ScriptErrorsView | null 
       text: `Last at ${dateTime(last.at_ms)}: ${scriptErrorText(last)}`,
     },
   };
+};
+
+/** What the Host page says of a server Podman had to start again; `null` when it had not, or the host does not say. */
+export const restartsView = (
+  server: ServerStatus,
+): { readonly title: string; readonly text: string } | null => {
+  const restarts = server.restarts ?? 0;
+  return restarts === 0 ? null : { title: restartsTitle(restarts), text: RESTARTS_COST };
 };
 
 export const checkTone: Record<CheckStatus, Tone> = {

@@ -7,8 +7,9 @@
 # started behind its back, so this unit is a oneshot that only defines the
 # container at boot and leaves the rest to Podman:
 #   --rm=false             a stopped container stays, for `status` and `start`
-#   --restart=on-failure:5 Podman restarts a crashed server, five times in a row
-#                          at most; a stop through the agent is not a failure
+#   --restart=on-failure:5 Podman restarts a crashed server at once, five times
+#                          in all until somebody starts it again (not five in a
+#                          row); a stop through the agent is not a failure
 #   -d                     the oneshot ends once the container is started
 # `systemctl --user stop reforger-server` removes the container (the agent then
 # reports `missing`); `systemctl --user start reforger-server` defines it again,
