@@ -798,7 +798,14 @@ simulated (`SetFactionCommander` with an id no player has), offline:
 
 `-stavkaSmokeHqHandbackCase drive` takes the role only while the truck is on
 its way, `layout` only with a paid layout partly built; without it both run in
-one match. `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
+one match. `charge` takes it after the game charged the layout and before Stavka
+read that charge: the fixture looks every frame and holds construction's tick
+back until the takeover has landed (the gap is a second at most otherwise). The
+charge must be read, nothing may be marked invalid, and the same layout must be
+built once the role is back (about eight minutes). `abandoned` is `drive` with
+the assignee never taken off the task and no player anywhere: the task must be
+left alone for 600 s after the role came back, then be cancelled through the
+game, and Establish must be offered again (about twenty minutes). `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
 fixture answers `degraded`, then `llm` again, after 25 s or
 `-stavkaSmokeHqHandbackLent N`. For less than 300 s the same squad must go on
 with the same task. When the control really ends during the drive (a player, or

@@ -262,6 +262,9 @@ class StavkaHqBuild
   bool askedAgain;
   float askedAt;
   float heldSince = -1;
+  // Since when no player has been at a task that someone is assigned to or
+  // that holds a layout of theirs (CrewWaits).
+  float leftSince = -1;
   string lastCrew;
   // The present crew added build value.
   bool gained;
@@ -325,6 +328,13 @@ class StavkaHqConstruction
   // it (the client action is used at arm's length around the outline).
   // How long a placement or work block may last before the task is given up.
   static const float STALL_SECONDS = 240;
+  // How long an assignment or a player's layout holds a task of Stavka's with
+  // no player there or in an HQ truck. The game's own figure for an Establish
+  // task nobody acts on (SCR_EstablishBaseTaskEntity.DELETE_TASK_DELAY, unused
+  // in 1.9.0.42), and more than twice what any other wait here may last. What
+  // is lost if they do come back is small: only the task goes, the layout
+  // stays and the game makes its base when it is built.
+  static const float LEFT_SECONDS = 600;
   // How long after placement the game's charge may still arrive.
   static const float PAYMENT_SECONDS = 5;
   // How long the live seat may be lost without a seat event before the
@@ -1161,9 +1171,8 @@ class StavkaHqConstruction
   void Finish(StavkaHqBuild build, string doneWhy, string detail)
   {
     if (build.done) return;
-    // Leaving a placed layout before its charge was verified (truck lost,
-    // stop, a player, lease end): the charge can no longer be proven.
-    if (build.placeAttempted && build.payment == "pending") MarkInvalid(build, "exit_before_verified_charge_" + doneWhy);
+    // A placed layout left before its charge was read (truck lost, stop, a
+    // player, lease end) stays pending: Tick reads the charge (CheckPayment).
     build.done = true;
     build.doneWhy = doneWhy;
     build.doneDetail = detail;
@@ -1224,6 +1233,10 @@ class StavkaHqConstruction
     StavkaHqConstruction live = ForFaction(engineFaction);
     StavkaHqBuild build = live.Find(taskId);
     if (!build) return;
+    // The charge first: the game takes it a frame after Place, and Work reads
+    // it only at its next tick.
+    live.CheckPayment(build);
+    if (build.done) return;
     // Placed already: the game took the supplies; the truck is no longer
     // needed, so its loss changes nothing (the squad's is GetOnLeaseEnded).
     if (build.placeAttempted && build.payment == "paid")
@@ -1365,6 +1378,9 @@ class StavkaHqConstruction
       live.RemoveOwnWaypoints(build);
       build.crew = null;
       Print("[Stavka] build " + engineFaction + ": lease of " + squadId + " ended (" + why + ") for " + build.taskId + ".", LogLevel.NORMAL);
+      // The charge first, as in TruckUnavailable.
+      live.CheckPayment(build);
+      if (build.done) return;
       if (why == "lost") live.Unserviceable(build, "lost");
       // A player took the worker squad (not the seat): nothing placed yet,
       // so the task goes through the game's cancel; a paid layout gets
@@ -1526,10 +1542,13 @@ class StavkaHqConstruction
   // The game's charge for this composition, as its budget hook took it:
   // exactly the catalog price, from this truck's pool, is paid. Nothing yet:
   // pending for PAYMENT_SECONDS (only events of this composition count, so
-  // other supply changes cannot pass for it). Anything else fails closed.
+  // other supply changes cannot pass for it). Anything else fails closed. A
+  // build that ended before its charge was read is settled the same way (Tick);
+  // only no charge at all then marks nothing but its own layout: a player, a
+  // loss or the seat ended it, and none of them may cost the side its building.
   void CheckPayment(StavkaHqBuild build)
   {
-    if (build.payment != "pending" || build.done) return;
+    if (build.payment != "pending") return;
     if (build.rootMismatch) { FailClosed(build, "charge_on_other_entity"); return; }
     if (build.charges > 0)
     {
@@ -1543,7 +1562,11 @@ class StavkaHqConstruction
       FailClosed(build, "charged_" + Math.Round(build.charged).ToString());
       return;
     }
-    if (Now() - build.placedAt >= PAYMENT_SECONDS) FailClosed(build, "not_charged");
+    if (Now() - build.placedAt < PAYMENT_SECONDS) return;
+    if (!build.done) { FailClosed(build, "not_charged"); return; }
+    build.invalid = true;
+    build.payment = "unpaid";
+    Print("[Stavka] build " + faction + ": the game charged nothing for the HQ layout of " + build.taskId + " at grid " + SCR_MapEntity.GetGridLabel(build.placePos) + " within " + PAYMENT_SECONDS.ToString() + " s, and Stavka had left it before (" + build.doneWhy + "). Stavka leaves that layout alone and goes on placing elsewhere.", LogLevel.WARNING);
   }
 
   // Ground the game would let a player place on: dry land, not steep.
@@ -1846,15 +1869,16 @@ class StavkaHqConstruction
 
   // Called from inside the game's budget hook: records only, never finishes,
   // returns or deletes anything there. A charge after the payment was
-  // verified (or after the build ended) is unexpected: the run is marked
-  // invalid and Tick ends any open build outside the hook.
+  // settled is unexpected: the run is marked invalid and Tick ends any open
+  // build outside the hook. The first charge of a build that has ended is
+  // only recorded, like any other: Tick settles it.
   static void RecordCharge(StavkaHqBuild build, float before, float after)
   {
     float taken = before - after;
     if (Math.AbsFloat(taken) <= 0.001) return;
     build.charges++;
     build.charged += taken;
-    if (build.payment != "paid" && !build.done) return;
+    if (build.payment == "pending") return;
     StavkaHqConstruction live = ForFaction(build.faction);
     live.MarkInvalid(build, "further_charge_" + Math.Round(taken).ToString());
   }
@@ -3001,6 +3025,11 @@ class StavkaHqConstruction
     lastTick = now;
     tickCount++;
     SeePlayers();
+    // The charge of a layout Stavka left before it was read.
+    foreach (StavkaHqBuild left : builds)
+    {
+      if (left.done) CheckPayment(left);
+    }
     TakeBack();
     // A cancel owed from a lapse, only with the live seat Stavka's again.
     if (!stopped && SeatInControl())
@@ -3102,6 +3131,9 @@ class StavkaHqConstruction
     foreach (StavkaHqBuild build : builds)
     {
       if (build.done) continue;
+      // The charge first, as in TruckUnavailable.
+      CheckPayment(build);
+      if (build.done) continue;
       build.takeBack = why == "player";
       Finish(build, why, "Stavka stops; what the game holds stays");
     }
@@ -3135,6 +3167,8 @@ class StavkaHqConstruction
       if (!build.takeBack) continue;
       // The game ended it meanwhile: nothing is left to settle.
       if (!TaskRefusal(build).IsEmpty()) { build.takeBack = false; continue; }
+      // Its charge is read first (Tick).
+      if (build.payment == "pending") continue;
       string wait = CrewWaits(build);
       if (!wait.IsEmpty()) { TakeBackWaits(build, wait); continue; }
       // Without a verified charge the layout is never touched again
@@ -3146,6 +3180,7 @@ class StavkaHqConstruction
       if (build.payment == "paid") barred.Set(build.siteId, true);
       string left = "no HQ layout of Stavka's stands";
       if (over) left = "Stavka gave the build up";
+      if (build.leftSince >= 0) left += " and no player was at it for " + LEFT_SECONDS.ToString() + " s";
       Print("[Stavka] build " + faction + ": " + build.taskId + " cancelled through the game: the seat is Stavka's and " + left + ".", LogLevel.NORMAL);
       Cancel(build, left);
     }
@@ -3162,10 +3197,18 @@ class StavkaHqConstruction
   // What keeps the next crew from a task a player may be at work on, or "". At
   // a paid layout a player who is only there holds it up for STALL_SECONDS: the
   // crew works on the same layout and gives nobody else an order. An assigned
-  // player or another HQ there holds it up for as long as it lasts.
+  // player or another HQ there holds it up while players come by: after
+  // LEFT_SECONDS with none there or in such a truck it no longer does.
   string CrewWaits(StavkaHqBuild build)
   {
-    string wait = PlayersTask(build);
+    bool there;
+    string wait = PlayersTask(build, there);
+    if (there || wait.IsEmpty() || wait == "unreadable") build.leftSince = -1;
+    else
+    {
+      if (build.leftSince < 0) build.leftSince = Now();
+      if (Now() - build.leftSince >= LEFT_SECONDS) { build.heldSince = -1; return ""; }
+    }
     if (!wait.StartsWith("a player") || build.closing || !Standing(build)) { build.heldSince = -1; return wait; }
     if (build.heldSince < 0) build.heldSince = Now();
     if (Now() - build.heldSince < STALL_SECONDS) return wait;
@@ -3176,14 +3219,22 @@ class StavkaHqConstruction
   // Stavka's by its id (a player's own task is never in builds), so this asks
   // only what the game shows: someone is assigned to it, it holds an HQ
   // layout Stavka did not place, or a living player of the faction is within
-  // its establish radius or sits in a vehicle that can place an HQ.
-  string PlayersTask(StavkaHqBuild build)
+  // its establish radius or sits in a vehicle that can place an HQ. `there`
+  // says whether such a player is, whichever reason comes first.
+  string PlayersTask(StavkaHqBuild build, out bool there = false)
   {
     SCR_EstablishBaseTaskEntity task = SCR_EstablishBaseTaskEntity.Cast(SCR_TaskSystem.GetTaskFromTaskID(build.taskId, false));
     SCR_CampaignFactionCommanderHandlerComponent handler = SCR_CampaignFactionCommanderHandlerComponent.Cast(SCR_FactionCommanderHandlerComponent.GetInstance());
     if (!task || !handler) return "unreadable";
+    string player = PlayerThere(task, handler);
+    there = !player.IsEmpty();
     if (task.GetTaskAssigneeCount() > 0) return "someone is assigned to it";
     if (task.StavkaOthersHq()) return "an HQ layout Stavka did not place stands there";
+    return player;
+  }
+
+  string PlayerThere(SCR_EstablishBaseTaskEntity task, SCR_CampaignFactionCommanderHandlerComponent handler)
+  {
     PlayerManager players = GetGame().GetPlayerManager();
     array<int> ids = {};
     players.GetPlayers(ids);
@@ -3225,6 +3276,7 @@ class StavkaHqConstruction
     build.takeBack = false;
     build.takeBackWait = "";
     build.heldSince = -1;
+    build.leftSince = -1;
     build.relief = false;
     build.done = false;
     build.doneWhy = "";
