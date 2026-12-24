@@ -53,7 +53,6 @@ class StavkaHqSquad
 {
   string id;
   SCR_AIGroup group;
-  string prefab;
   int cost;
   string source;
   float recruitedAt;
@@ -549,7 +548,7 @@ class StavkaHqSquads
     {
       if (suspended) Resume();
       Issue(hq, now);
-      Recruit(hq, now);
+      Recruit(now);
     }
     if (now - lastCapacity >= CAPACITY_SECONDS) { lastCapacity = now; Capacity(); }
   }
@@ -1744,16 +1743,12 @@ class StavkaHqSquads
     return wanted;
   }
 
-  void Recruit(StavkaHq hq, float now)
+  void Recruit(float now)
   {
     if (recruitHalted || now < nextRecruit || now < nextSeize) return;
     StavkaHqTask wanted = ShortOfSquads(now);
     if (!wanted) return;
     nextSeize = now + RECRUIT_SECONDS;
-    // The flag, the seat and the task, again, at the moment of recruitment.
-    if (!InControl(hq) || !LiveTask(wanted.id)) return;
-    SCR_Task nativeTask = SCR_TaskSystem.GetTaskFromTaskID(wanted.id, false);
-    if (!nativeTask || (nativeTask.GetTaskState() != SCR_ETaskState.CREATED && nativeTask.GetTaskState() != SCR_ETaskState.ASSIGNED)) return;
     string why;
     string kind;
     SCR_EntityCatalogEntry entry;
@@ -1889,7 +1884,6 @@ class StavkaHqSquads
     sequence++;
     squad.id = "sq-" + faction + "-" + sequence.ToString();
     squad.group = group;
-    squad.prefab = entry.GetPrefab();
     squad.cost = cost;
     squad.source = BaseLabel(source);
     squad.recruitedAt = now;
