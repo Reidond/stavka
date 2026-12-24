@@ -574,14 +574,18 @@ type Settings = Readonly<Record<string, string | null>>;
 
 /**
  * A deployment of its own whose services have these settings instead (`null`:
- * the setting is absent), and no mapping of the tiers.
+ * the setting is absent), and no mapping of the tiers. `services`: only the app
+ * runs, and what its bindings `COMMANDER`, `INFERENCE` and `HOST_AGENT` are
+ * asked goes to `<services>/<binding>` instead.
  */
 export const deployedWith = (settings: {
   readonly app?: Settings;
   readonly commander?: Settings;
   readonly inference?: Settings;
+  readonly services?: string;
 }): Promise<StackInfo> =>
   boot({
+    ...(settings.services === undefined ? {} : { SERVICES_AT: settings.services }),
     APP_VARS: JSON.stringify(settings.app ?? {}),
     COMMANDER_VARS: JSON.stringify(settings.commander ?? {}),
     INFERENCE_VARS: JSON.stringify(settings.inference ?? {}),

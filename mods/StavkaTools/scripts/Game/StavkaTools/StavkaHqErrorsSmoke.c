@@ -6,9 +6,10 @@
 // playable addon is written for it. Then errors are planted, one place at a
 // time, in the code of one of two real bridges on StavkaFixtureTransport: in a
 // refresh, in the timers of the squads and of construction, in an order, in
-// what a tick is made of and at the end of the match. The bridges are the game
-// mode's own, so its frame and its end of the match are the real ones. The
-// result is $profile:stavka-hq-errors-smoke-result.json.
+// what a tick is made of and at the end of the match; and in an order to a
+// squad, on a registry of its own. The bridges are the game mode's own, so its
+// frame and its end of the match are the real ones. The result is
+// $profile:stavka-hq-errors-smoke-result.json.
 
 // The planted errors: reading a field of nothing, which leaves the function it
 // is in (StavkaErrorKinds). The classes below ask at the top of a function.
@@ -42,6 +43,12 @@ modded class StavkaGroups
   {
     if (StavkaPlant.Here("registry", config.engineFaction)) StavkaPlant.s_iRead = StavkaPlant.s_Nothing.value;
     super.Refresh();
+  }
+
+  override void Spawn(StavkaCommand command)
+  {
+    if (StavkaPlant.Here("spawn", config.engineFaction)) StavkaPlant.s_iRead = StavkaPlant.s_Nothing.value;
+    super.Spawn(command);
   }
 }
 
@@ -333,6 +340,7 @@ class StavkaHqErrorsSmoke
     {
       Check(Calls("order US") == 1, "the same order again is not carried out again", Calls("order US").ToString() + " times carried out");
       Clear("order US");
+      SquadOrder();
       // No base has this number, so the answer is known.
       usWire.Queue("errors-2", "seize:99999", us.hq.revision);
       return;
@@ -404,6 +412,28 @@ class StavkaHqErrorsSmoke
       EndMatch();
       Finish();
     }
+  }
+
+  // The same in a direct-squad session, where an order is to spawn or send a
+  // squad. The error comes before a squad is made.
+  void SquadOrder()
+  {
+    StavkaConfig settings = new StavkaConfig();
+    settings.engineFaction = "US";
+    StavkaGroups registry = new StavkaGroups(settings);
+    StavkaCommand order = new StavkaCommand();
+    order.id = "errors-squad";
+    order.kind = "spawn_group";
+    order.valid = true;
+    Plant("spawn US");
+    registry.Execute(order);
+    registry.Execute(order);
+    StavkaCommandReceipt receipt = registry.receipts.Get(order.id);
+    string answer = "no answer";
+    if (receipt) answer = receipt.ToJson();
+    Check(receipt && receipt.status == "failed" && receipt.reason == "script_error", "an order to a squad that ends in an error is answered as failed", answer);
+    Check(Calls("spawn US") == 1, "and that order again is not carried out again", Calls("spawn US").ToString() + " times carried out");
+    Clear("spawn US");
   }
 
   static string Receipt(string id) { return "{\"command_id\":" + StavkaWire.Quote(id) + ",\"status\":\"failed\""; }

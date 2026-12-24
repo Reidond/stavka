@@ -99,7 +99,8 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   session's last grant: all at the same time, and each for at most 5 seconds.
   The answer is a 200 also when some fail: `stopped` has each session that had a
   live grant, as it is now and with that grant as it ended (`requests_used`
-  counts the calls still out); `not_stopped` has each session that failed, was
+  counts the calls still out, and the requests of a sergeants' round that the
+  stop kept from leaving); `not_stopped` has each session that failed, was
   silent or answered outside its contract, with the grant its row last showed
   and why. An expired grant that could still pay for a debrief is ended and not
   listed. A second call finds nothing more to stop. It is a 500 only when the

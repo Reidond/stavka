@@ -1,7 +1,8 @@
 // A stand-in for the deployment's origin, for the `stavka` command line: it
 // answers every route of the operator API (`packages/operator-api/README.md`,
 // `PRODUCT.md` section 6) with one fixed answer of the documented shape and
-// keeps what it was sent. Nothing here is Stavka's code.
+// keeps what it was sent. `../app/support/told-pages.ts` takes from here what
+// the app's services say. Nothing here is Stavka's code.
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 
