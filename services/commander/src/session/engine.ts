@@ -3484,6 +3484,15 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.meta = { ...state.meta, general_answered: [] };
         if (state.meta.mode === "llm") wakeGeneral(state, `hq:task_ended:${ended.task_id}`, false);
       }
+      // Nor does an answer from before a squad became free or payable, or the
+      // win timer started or stopped, answer the same options after it.
+      if (
+        previousHq !== undefined &&
+        hq !== undefined &&
+        canonicalJson(hqWatched(previousHq)) !== canonicalJson(hqWatched(hq))
+      ) {
+        state.meta = { ...state.meta, general_answered: [] };
+      }
       reviewMode(state, yield* spentBudgetHolds(state));
       // After the game's own end nothing more goes to the game.
       const commands =

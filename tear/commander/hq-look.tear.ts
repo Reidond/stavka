@@ -7,6 +7,11 @@
 // raised is asked again when the supplies have come in. More or fewer
 // supplies on the same side of that line, and a timer that counts down,
 // change neither answer, and every call is the owner's money.
+//
+// The model decides up to three times, so an answer can also change back to
+// what it was when the model created nothing before: supplies that were there,
+// went and came in again. The seat remembers the lists of options it answered
+// with no choice, and that memory is not of what the bases can pay.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -59,10 +64,13 @@ interface State {
   after: Said | null;
   /** The game has said `after`. */
   told: boolean;
-  /** The newest call when the model had decided. */
+  /** How often the model has decided, and the newest call when it last had. */
+  decisions: number;
   decided: number;
   later: boolean;
 }
+
+const DECISIONS = 3;
 
 /** Long enough for several looks, which come every tenth of a second. */
 const LATER_MS = 1_200;
@@ -72,6 +80,10 @@ const mine = (calls: ReadonlyArray<OpenCall>, nonce: string): OpenCall[] =>
     const shown = documentOf(call) as { options?: ReadonlyArray<{ label?: string }> } | null;
     return shown?.options?.some((option) => option.label?.includes(nonce) === true) === true;
   });
+
+/** The calls since the model last decided. */
+const asked = (calls: ReadonlyArray<OpenCall>, { nonce, decided }: State): OpenCall[] =>
+  mine(calls, nonce).filter((call) => sequence(call.id) > decided);
 
 const report = (game: Game, nonce: string, said: Said): Call => {
   const { free, available, left } = SAID[said];
@@ -96,7 +108,7 @@ const stack = stavkaHost({ GENERAL_INTERVAL_SECONDS: "0.1", HQ_QUIET_SECONDS: "0
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-hq-look",
-  maxSteps: 10,
+  maxSteps: 16,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({
@@ -107,6 +119,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     before: null,
     after: null,
     told: false,
+    decisions: 0,
     decided: 0,
     later: false,
   }),
@@ -122,7 +135,10 @@ export default test<Act, State, { stavka: typeof stack }>({
       return ALL.map((next) => choice<Act>({ op: "decide", next }));
     }
     if (!state.told) return [choice<Act>({ op: "report", said: state.after })];
-    return state.later ? [] : [choice<Act>({ op: "later" })];
+    if (!state.later) return [choice<Act>({ op: "later" })];
+    // Asked again, it decides again.
+    if (state.decisions === DECISIONS || asked(w.calls, state).length === 0) return [];
+    return ALL.map((next) => choice<Act>({ op: "decide", next }));
   },
   act(w, action) {
     const { state } = w;
@@ -148,9 +164,15 @@ export default test<Act, State, { stavka: typeof stack }>({
         },
       });
     } else if (action.op === "decide") {
+      const open = asked(w.calls, state);
+      // What the game said last is what this decision was made on.
+      state.before = state.after ?? state.before;
       state.after = action.next;
+      state.told = false;
+      state.later = false;
+      state.decisions += 1;
       state.decided = Math.max(0, ...w.calls.map((call) => sequence(call.id)));
-      for (const call of mine(w.calls, state.nonce)) {
+      for (const call of open) {
         w.services["llm"]?.reply(call.id, seatDecision("Wait for supplies.", null));
       }
     } else if (action.op === "report") {
@@ -172,9 +194,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   check(w) {
     const { state } = w;
     if (state.before === null || state.after === null) return;
-    const again = mine(w.calls, state.nonce).filter(
-      (call) => sequence(call.id) > state.decided,
-    ).length;
+    const again = asked(w.calls, state).length;
     const news = differs(state.before, state.after);
     // A call that is due comes within the looks of `later`; one that is not never comes.
     if (news && !state.later) return;
