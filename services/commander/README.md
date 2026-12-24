@@ -223,6 +223,14 @@ the look finds something new (`PRODUCT.md` section 5.3).
   revision has stood still for `HQ_QUIET_SECONDS` (2.25), or has kept changing
   for 8 s (`hqSettledAt`). In an `hq_construction` epoch the first tick after a
   grant counts as a change: the game lists the sites to build on after it.
+- The game also takes an option off its list while something is in its way
+  (the engineer truck is not free, a squad is still being raised) and lists it
+  again seconds later. The seat remembers the last eight situations (options,
+  tasks and `general_recalls`, as in `general_seen`) its general answered with
+  no choice (`general_answered`). One that comes back within
+  `GENERAL_MAX_SILENCE_SECONDS` is a look without a call, for `hq:revision:…`
+  and for the interval. A task that ends empties the list; a trial after
+  `degraded` does not read it.
 - `GENERAL_MAX_SILENCE_SECONDS` (300) after the last decision the general is
   called whatever the digest says. At or below the interval, every look is a
   call, which is the behaviour before the digest existed.

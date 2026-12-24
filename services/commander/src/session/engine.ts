@@ -277,6 +277,8 @@ const UNANSWERED: ReadonlySet<string | null> = new Set([RECEIPT_TIMEOUT, MISSION
  * once: the first decisions of a grant, and a burst of fighting.
  */
 const PACE_BURST = 6;
+/** A native seat remembers this many situations its general answered with no choice. */
+const ANSWERED_KEPT = 8;
 /** A round of the sergeants has this many requests open at a time; the rest wait their turn. */
 const SERGEANTS_AT_ONCE = 2;
 type Actor = DecisionRecord["actor"];
@@ -602,6 +604,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     general_inflight_id: null,
     general_early: null,
     general_seen: null,
+    general_answered: [],
     general_recalls: 0,
     general_quiet: null,
     general_failures: 0,
@@ -735,6 +738,16 @@ export const makeSessionEngine = Effect.gen(function* () {
     state.meta = { ...state.meta, general_recalls: (state.meta.general_recalls ?? 0) + 1 };
     if (isHq(state.meta) && state.meta.mode === "llm") wakeGeneral(state, "hq:look", false);
   };
+
+  /**
+   * The native seat's general answered this situation with no choice, not
+   * longer ago than it may stay silent. Options that left the game's list and
+   * came back ask nothing new (`PRODUCT.md` section 5.3).
+   */
+  const answeredLately = (meta: Meta, seen: string, now: number): boolean =>
+    (meta.general_answered ?? []).some(
+      (answer) => answer.seen === seen && now - answer.at_ms < settings.generalMaxSilenceMs,
+    );
 
   /** When the general last decided or last looked without a call; its interval runs from here. */
   const generalLookedAt = (meta: Meta): number | null => {
@@ -1089,6 +1102,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_inflight_id: null,
         general_early: null,
         general_seen: null,
+        general_answered: [],
         hq_intent: null,
         general_recalls: 0,
         general_quiet: null,
@@ -1945,13 +1959,22 @@ export const makeSessionEngine = Effect.gen(function* () {
           recalls: meta.general_recalls ?? 0,
         }),
       );
-      if (
+      const unchanged =
         trigger === SCHEDULED_TRIGGER &&
         since !== null &&
         since < settings.generalMaxSilenceMs &&
         meta.general_seen != null &&
-        meta.general_seen === seen
-      ) {
+        meta.general_seen === seen;
+      // The game takes an option off its list while something is in its way
+      // and lists it again seconds later. Both are new revisions, and the
+      // second shows what the general has already answered. A trial after
+      // `degraded` is a call whatever it shows.
+      const answered =
+        (trigger === SCHEDULED_TRIGGER || trigger.startsWith("hq:revision:")) &&
+        !seatOnTrial(meta) &&
+        answeredLately(meta, seen, now);
+      if (unchanged || answered) {
+        state.meta = { ...state.meta, general_early: null, general_early_hard: false };
         lookedWithoutCall(state);
         return null;
       }
@@ -2115,6 +2138,17 @@ export const makeSessionEngine = Effect.gen(function* () {
           });
         }
         state.meta = { ...state.meta, general_seen: job.seen };
+        if (orders.length === 0) {
+          // It chose nothing: the same options and tasks ask nothing new for a while.
+          const kept = (state.meta.general_answered ?? []).filter(
+            (answer) =>
+              answer.seen !== job.seen && state.now - answer.at_ms < settings.generalMaxSilenceMs,
+          );
+          state.meta = {
+            ...state.meta,
+            general_answered: [...kept, { seen: job.seen, at_ms: state.now }].slice(-ANSWERED_KEPT),
+          };
+        }
         if (orders.some((order) => order.rejection !== null)) recall(state);
         else {
           // What the players read. Not of a choice that was not made: the
@@ -3465,8 +3499,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       const ended = (previousHq?.tasks ?? []).find(
         (task) => !(hq?.tasks ?? []).some((live) => live.task_id === task.task_id),
       );
-      if (ended !== undefined && !requestFull && state.meta.mode === "llm") {
-        wakeGeneral(state, `hq:task_ended:${ended.task_id}`, false);
+      if (ended !== undefined && !requestFull) {
+        // Its end is news, also where the options and the tasks left are again
+        // what the general answered before the task was there.
+        state.meta = { ...state.meta, general_answered: [] };
+        if (state.meta.mode === "llm") wakeGeneral(state, `hq:task_ended:${ended.task_id}`, false);
       }
       reviewMode(state, yield* spentBudgetHolds(state));
       // After the game's own end nothing more goes to the game.

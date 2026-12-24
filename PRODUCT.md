@@ -734,6 +734,12 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   seat change, when a live task ends, and when the game refused its last choice.
   Options that change in steps are asked about once they have stood still for
   about 2 s, or after 8 s: a choice made from an older step is refused.
+- A list it answered with no choice in the last five minutes
+  (`GENERAL_MAX_SILENCE_SECONDS`) is not asked about again, whether a new
+  revision or the interval brings the look. The game takes an option off its
+  list while something is in its way and lists it again seconds later, which is
+  two revisions and nothing new. A task that ends, a refused choice, a grant, a
+  change of mode and a reconnect are asked about all the same.
 - The safety net is the game's own AI commander: without a grant the seat goes
   back to it.
 - After `degraded` the general is tried again with the seat still lent, also

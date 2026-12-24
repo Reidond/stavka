@@ -302,6 +302,14 @@ export const Meta = Schema.Struct({
    */
   general_seen: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /**
+   * Of a native seat: the situations (as `general_seen`) its general answered
+   * with no choice, and when. One that comes back within
+   * `generalMaxSilenceMs` is not asked about again. Optional, as above.
+   */
+  general_answered: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ seen: Schema.String, at_ms: Nat })),
+  ),
+  /**
    * Counts what a call must answer whatever the world looks like (a grant, a
    * mode change, a reconnect, an order that failed or was rejected). It is
    * part of the digest, so one that happens while a call is in flight is not
