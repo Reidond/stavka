@@ -85,10 +85,10 @@ half its deadline (at least 0.5 and at most 5 seconds) fails as `failed` with
 ms: the service's timer was set <k> times and did not run, so nothing was sent
 to the provider`. It is never started from the request instead, because that
 call would carry the caller's location. A deadline can pass first, when it is
-under a second or when the call is a repair: the result is then `timeout`, and
-its message ends `before it was sent` or `before its repair was sent`. Both are
-counted in storage and reported as `detached_calls.not_started` by
-`GET /v1/tiers`.
+half a second or less or when the call is a repair: the result is then
+`timeout`, and its message ends `before it was sent` or `before its repair was
+sent`. Both are counted in storage and reported as
+`detached_calls.not_started` by `GET /v1/tiers`.
 
 ## Models
 
@@ -282,7 +282,9 @@ every `classify` and `decide` answers `failed`.
   allowed it. A changed cap or an unmapped tier is therefore saved without a
   model call, also while a provider is failing. One failed probe still saves
   nothing, including the caps sent with it: change caps in their own save. The
-  409 message names each failing model and why. A save replaces the whole
+  409 `PROBE_REJECTED` names each failing model and why. A save that names an
+  older mapping than the saved one (`expected_updated_at_ms`) is a 409
+  `MAPPING_CHANGED` and saves nothing. A save replaces the whole
   mapping, so one whose probes were still out when another save finished is
   refused with HTTP 400 and saves nothing: it was built from the mapping
   before that save and would put back its models and caps, a cap of 0

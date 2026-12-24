@@ -65,7 +65,7 @@ container has to be signed in, so it does not run in CI
 ## What ships
 
 Only `mods/Stavka`. Workbench writes three files: `addon.gproj`, `data.pak` and
-`resourceDatabase.rdb`, its index. `data.pak` holds the other 20 files below. The
+`resourceDatabase.rdb`, its index. `data.pak` holds the other 22 files below. The
 `README.md` and the `.meta` files stay out of it; `pnpm mod:pack` checks that, and
 its `manifest.json` lists every file with its SHA-256.
 

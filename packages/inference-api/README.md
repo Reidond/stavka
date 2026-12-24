@@ -68,7 +68,8 @@ All endpoints are in one group, `inference`.
   time the provider answered. `anthropic_key_present` is the deployment's own
   statement and is the fallback while `providers` has no `anthropic` entry.
   `providers` and `TierMapping.detached_calls` (calls the service's timer did
-  not start) are optional keys: a reader must accept a mapping without them.
+  not start, or whose repair it did not send, before their time ran out) are
+  optional keys: a reader must accept a mapping without them.
 - **`UsageReport.probes`** is what probes used, per day and model. A probe
   belongs to no tier, so it is in no row of `rows`. `UsageReport.lost` is the
   part of both that calls make up which timed out, lost their connection or

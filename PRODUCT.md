@@ -238,7 +238,8 @@ exact model succeeds. A save probes only the tiers whose model changed, so a
 cap can be changed or a tier unmapped at once, also while a provider is
 failing. A save sends every tier, so it names the mapping it was made from: if
 the mapping was saved from somewhere else meanwhile, nothing is saved and the
-owner is told (`MAPPING_CHANGED`), instead of the older caps coming back.
+owner is told (`MAPPING_CHANGED`, or `BAD_REQUEST` when that happened while the
+models of this save were being probed), instead of the older caps coming back.
 Nothing picks "the first available model", and nothing follows a
 moving alias such as `jev-latest`. Cloudflare's Claude ids carry no snapshot
 date, so the id is the finest pin that exists there.
@@ -527,10 +528,11 @@ objective that does not say is treated as before the field existed.
 **Orders are stable.** A new order makes the addon fail the group's running
 one as `superseded`, so an order is sent only when it changes something. The
 rule commander leaves a group on its order while that order still has a point.
-It orders only groups without one: idle, finished, failed, or stale (the group
+It orders only groups without one: idle, finished, failed, stale (the group
 idle two minutes after the order, a move, attack or sweep older than sixteen
 minutes, one more than the addon's own deadline, or an order that names no
-objective, such as a sergeant's, older than five minutes). It gives up a kept
+objective, such as a sergeant's, older than five minutes), or stuck on the way
+("The rules send a squad that is stuck elsewhere", below). It gives up a kept
 order in four cases only: a garrison above the doctrine's share returns its newest
 defenders to the attack, a held objective threatened with nobody on it and
 nobody free calls the nearest attacker home or, with none it can call, takes a
@@ -618,10 +620,10 @@ squad goes is chosen when the answer is applied, by the game's last report:
 never one that attacks or is on its way to its post, unless it has not moved for
 two minutes, nor one the same answer gives an order. One per decision, and none
 when the reinforcement itself would be refused. When the game keeps the old
-squad, because a player is near it or a new one would not fit in its place
-(`ai_limit`), no new one comes and the general reads why. For five minutes it is
-then offered no other: each refusal is a call of the model, and near players
-every squad would be refused in turn. *Away decision, 2026-12-24.* Before it, a
+squad, because a player is near it and it can join no other, or a new one would
+not fit in its place (`ai_limit`), no new one comes and the general reads why.
+For five minutes it is then offered no other: each refusal is a call of the
+model, and near players every squad would be refused in turn. *Away decision, 2026-12-24.* Before it, a
 full cap of worn squads left the general without reinforcements for the rest of
 its grant. To undo it, let `squadToReplace` in `brain/replacement.ts` return
 nothing.
@@ -751,8 +753,11 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   base held, which options are control points, its live tasks with the squads'
   reported activity, how many bases it holds and which of them have enemies near
   or an enemy capture running, how many of the faction's players are in the
-  game, and its recent choices with the game's answers. It gets no enemy
-  positions. It has no task that defends a base.
+  game, and its recent choices with the game's answers. From an addon that
+  reports them it also sees how its last tasks ended, every control point and
+  whether the radio reaches it, the win rule with the faction's count, and the
+  seat's squads and supplies. It gets no enemy positions. It has no task that
+  defends a base.
 - It is asked early, about 10 s after its last call, when the options or the
   seat change, when a live task ends, and when the game refused its last choice.
   Options that change in steps are asked about once they have stood still for
@@ -815,11 +820,11 @@ kept of the match (the first plan, the last, and the most bases any tick showed
 since the first), so they cost nothing and need no grant at that moment. Nothing
 of it is sent while a match runs, also not after the owner's "End mission". A
 match the model decided nothing in has none. The addon draws the lines on the
-game's own end screen, under the game's sentence about who won, as "Your
-commander (Stavka AI)" for the seat's side and "Enemy commander (Stavka AI)" for
-the other; the screen stays for 60 s on the release server. The addon reads the
-lines from the one answer that took the game's result, so a Commander cannot
-make it show them earlier. **Not proven:** nobody has seen the block on a
+game's own end screen, under the game's sentence about who won, as "YOUR
+COMMANDER (STAVKA AI)" for the seat's side and "ENEMY COMMANDER (STAVKA AI)" for
+the other; the game loads the next match about 75 s after the end. The addon
+reads the lines from the one answer that took the game's result, so a Commander
+cannot make it show them earlier. **Not proven:** nobody has seen the block on a
 client; an offline run with two seats proves what is published and when. **Not
 built:** a squad session (Arland) is not asked for the result, so it gets none.
 
@@ -854,7 +859,7 @@ built:** a squad session (Arland) is not asked for the result, so it gets none.
 **Replay** lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
 fails without calling a provider. That is what `pnpm eval -- --replay` runs.
-Built differently from the plan: the ten session cases in
+Built differently from the plan: the twelve session cases in
 `services/commander/eval/fixtures/replay` are scripted, with answers written by
 hand. The engine side is real: five captured game sessions are replayed in
 `rule` mode. No case holds a real model's recorded answers yet.
@@ -941,7 +946,8 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
   in a native-seat epoch.
 - `commander_status` holds `mode` (`rule`, `llm` or `degraded`), `connected`,
   `decision_pending`, `active_groups` and `doctrine`, and optionally `intent`,
-  the HQ general's line for its side's players (section 8).
+  the HQ general's line for its side's players (section 8), and
+  `players_debrief`, the lines on the end screen (section 5.4).
 - `config_updates` may set `full_snapshot_interval`,
   `delta_movement_threshold_meters`, `contact_expiry_seconds` and
   `detection_range_meters`, and may ask for `capturable` with

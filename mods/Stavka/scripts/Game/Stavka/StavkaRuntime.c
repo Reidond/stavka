@@ -86,8 +86,8 @@ class StavkaRuntime
   bool reportOutcome;
   int endTick = -1;
   float endDeadline;
-  // Before the world goes: the game loads the next one 75 s after the end, and
-  // a public server ends the process after 60 (docs/release/server.md).
+  // Before the world goes: the game loads the next one 75 s after the end
+  // (docs/release/server.md).
   static const float END_SECONDS = 50;
   // How long the seat waits for a first grant before the game's AI commander
   // acts in it: time for players to join before the Commander is granted.

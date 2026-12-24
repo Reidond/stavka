@@ -57,7 +57,8 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   with `state` one of `connecting` (the bridge started), `connected` (the
   Commander accepted it and nothing since says it stopped), `stopped` (the
   addon gave up, after the HTTP status in `stopped_http_status` or for the
-  reason in `stopped_reason`; it stays stopped until the server restarts) and
+  reason in `stopped_reason`; it stays stopped until the next match in the same
+  process starts a new one, or the server restarts) and
   `unknown` (no bridge line of this process that the agent could read). It is
   `null` when the server is not running. The field was added in agent 0.3.0
   and is optional, as `addon_source` is, so that the reply of an older agent

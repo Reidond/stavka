@@ -97,7 +97,8 @@ says why ([server.md](server.md), "What the host agent needs").
 `#kick <id>`, `#ban create <id> <seconds>`, `#shutdown`. To restart, use the Host page.
 `#restart` reloads the match in the same process. Since #173 the commander should come
 back after it, as a new match (which needs a new grant unless the last one covers later
-missions), but that was only shown offline.
+missions). That was shown offline only. The next match after a played one was shown on a
+test server without players ([server.md](server.md), "After a match").
 
 **Problems**
 

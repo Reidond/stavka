@@ -42,9 +42,9 @@ export type ServerState = typeof ServerState.Type;
  * the current server process only. `connecting`: the bridge started and has
  * not connected yet. `connected`: the Commander accepted it and nothing since
  * says it stopped. `stopped`: the addon gave up and will not try again until
- * the server restarts. `unknown`: the log of this process has no bridge line
- * the agent can read (the addon is not loaded, has no profile, or the lines
- * left the part of the log the agent reads).
+ * the next match in the same process or a restart. `unknown`: the log of this
+ * process has no bridge line the agent can read (the addon is not loaded, has
+ * no profile, or the lines left the part of the log the agent reads).
  */
 export const BridgeState = Schema.Literals(["connecting", "connected", "stopped", "unknown"]);
 export type BridgeState = typeof BridgeState.Type;

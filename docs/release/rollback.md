@@ -137,8 +137,10 @@ ones stored and drop what they do not know. Nothing below is deleted.
   - `player_faction` in the profile is not read: players may join every side.
   - The HQ seat's squads are not kept awake. With a player on the server, squads
     far from every player stand still and take nothing.
-  - `intent` and `report_ended_tasks` are not read: no line of the general on
-    the map, no popups, and the general does not hear how its tasks ended.
+  - `intent`, `players_debrief`, `report_ended_tasks` and `report_hq_facts` are
+    not read: no line of the general on the map, no popups, no lines on the end
+    screen, and the general hears neither how its tasks ended nor the win rule
+    and what squads and supplies it has.
   - Direct squads: `max_active_units` is the profile's number, whatever the
     engine's AI limit holds, and no squad is refused at that limit.
 - **App.** The decisions, commands and matches pages and Forget, until it is

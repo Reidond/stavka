@@ -493,7 +493,7 @@ and `Fail`).
 | Keys the service has never accepted in this server process | `Bridge stopped after HTTP 401: the service refused api_key. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server. The service gives keys to its author's server only.` | Once; the bridge stops ("When the bridge stops" above). HTTP 403 names `access_client_id and access_client_secret` |
 | Keys the service refuses after it had accepted them | `Waiting: the service refused api_key (HTTP 401), which it had accepted before. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.` | Once for an outage. Then, if the keys are still refused after 10 minutes: `Bridge stopped after HTTP 401: the service refused api_key for 10 minutes. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server.` |
 | Any other HTTP 4xx but 408 and 429: a replayed epoch, a body the service refuses (but not one that was cut on its way, or a tick that was no valid message, below) | `Bridge stopped after HTTP 409: the service refused the request and would refuse it again. The game goes on without the AI commander. Restart the server to try again.` | Once; the bridge stops |
-| A service that does not answer: no reply within 25 s, HTTP 408, 429 or 5xx, a reply that is not understood, a server started with `-noBackend` | `Waiting: the service at https://stavka.sands.red does not answer (HTTP 503). The game goes on without new orders and the bridge keeps asking. $profile:stavka.json needs no change; check that this server reaches the internet and was not started with -noBackend.` Without an HTTP status it says `(no usable reply)` | Once for an outage, at its first failed request. Every failed request also says `Request failed; retry in 4 seconds.` |
+| A service that does not answer: no reply within 20 s, HTTP 408, 429 or 5xx, a reply that is not understood, a server started with `-noBackend` | `Waiting: the service at https://stavka.sands.red does not answer (HTTP 503). The game goes on without new orders and the bridge keeps asking. $profile:stavka.json needs no change; check that this server reaches the internet and was not started with -noBackend.` Without an HTTP status it says `(no usable reply)` | Once for an outage, at its first failed request. Every failed request also says `Request failed; retry in 4 seconds.` |
 | A body that was lost or cut on its way: HTTP 400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY` | `Server received an empty or cut body; retrying retained payload.` | Each time, three times at most, but a tick the Commander may have for as long as it takes (below). Then a connect or a map stops the bridge as above, and a cut tick is built again |
 | No valid tick to send, after a script error of the addon's own ("After a script error" above) | `No message to send: /api/tick tick 41 could not be built; the script error is above.` or, when the app could not read it, `Tick 41 was not a valid message and is built again; a script error may be above.` | Each time it happens. The tick is built again; the service is not to blame, so no `Waiting: ` line follows |
 
@@ -646,7 +646,7 @@ grant. A new grant in the same match takes the seat again; so does a switch back
 to `llm` under a grant that still runs.
 
 **When the Commander does not answer.** After three failed requests in a row
-(`HQ_FAILURES`; a reply late by 25 s is one, and so is a 401 or 403 for keys the
+(`HQ_FAILURES`; a reply late by 20 s is one, and so is a 401 or 403 for keys the
 service had accepted), about six seconds of quick errors, the seat is lent to
 the game's AI commander in the same way, so the faction is not left waiting. The
 bridge does not stop: it sends the same request again after 8, 16, 32 and then
@@ -1973,11 +1973,11 @@ to, and then the same drive order again. From the second try on it drives to a
 road in between (the nearest road point at least 20 m off, 40 and 60 m on
 later tries, and none with a live mine of the map within 4 m of the straight line
 to it), since its own way to the goal may lead back into the same place.
-These are the game's Move waypoints; but for the turn above nothing else moves
-the truck. Six tries, 12 s apart at least, within 10 minutes from the first,
-counted afresh once it is 60 m clear; then the delivery ends `stuck`. For the
-game a truck that stands in water or has no working gearbox is not a destroyed
-one, and would be sent again and again. So
+These are the game's Move waypoints; but for the turn and the change of places
+above nothing else moves the truck. Six tries, 12 s apart at least, within 10
+minutes from the first, counted afresh once it is 60 m clear; then the delivery
+ends `stuck`. For the game a truck that stands in water or has no working
+gearbox is not a destroyed one, and would be sent again and again. So
 one that ended `stuck` twice within 20 m of one place, for any reason, is left
 alone (`no_truck`: no Establish is offered) until it stands
 more than 20 m from there. Where the game's `STUCK` comes first all the same
@@ -2142,8 +2142,9 @@ move-failed event (`SCR_AIGroupUtilityComponent.GetOnMoveFailed`, as
 `SCR_ResupplyTaskSolver` observes it) is logged with its `EMoveError`, whether
 the failed vehicle is the truck, the truck's position and bearing and the
 goal; this file only adds and removes its own listener. Resume after a pause
-checks the driver and the leader again. Nobody is put in a seat by script and
-no unit is moved. Each try and each failure log the
+checks the driver and the leader again. Nobody is put in a seat by script but
+the soldier who moves over to the empty wheel (above), and no unit is moved on
+the way. Each try and each failure log the
 waypoint's seat allowance, the pilot seat's lock, reservation and doors,
 whether the AI may drive the truck, the group's known vehicles, the leader's
 seat and distance, the waypoint's completion gate with each member's
