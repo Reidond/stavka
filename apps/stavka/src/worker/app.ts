@@ -77,7 +77,13 @@ export const makeApp = (env: WorkerEnv, options: AppOptions = {}) => {
             troubles.length === 0
               ? Effect.void
               : Effect.fail(
-                  new Error(`Alarm: ${troubles.map((trouble) => trouble.message).join(" ")}`),
+                  new Error(
+                    `Alarm: ${troubles
+                      .map(({ message, so_far }) =>
+                        so_far === undefined ? message : `${message} ${so_far}.`,
+                      )
+                      .join(" ")}`,
+                  ),
                 ),
           ),
         ),

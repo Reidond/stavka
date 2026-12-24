@@ -212,10 +212,10 @@ export function ChecksPanel(props: {
               {runs.map((run) => (
                 <Fragment key={run.run_id}>
                   <tr aria-selected={selected === run.run_id}>
-                    <td className="whitespace-nowrap">
+                    <th scope="row" className="whitespace-nowrap">
                       <span className="font-mono text-xs text-fg">{run.run_id}</span>
                       <span className="block text-xs text-fg-subtle">{runScenario(run)}</span>
-                    </td>
+                    </th>
                     <td>
                       <Badge tone={checkTone[run.status]}>{run.status}</Badge>
                     </td>
@@ -234,6 +234,7 @@ export function ChecksPanel(props: {
                     <td className="cell-end">
                       <Button
                         size="sm"
+                        aria-label={`${selected === run.run_id ? "Hide" : "Show"} run ${run.run_id}`}
                         aria-expanded={selected === run.run_id}
                         onClick={() => setSelected(selected === run.run_id ? null : run.run_id)}
                       >

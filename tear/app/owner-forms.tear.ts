@@ -299,7 +299,8 @@ export default test<Act, State, { page: typeof page }>({
           said === null ||
           (look.text.includes(`${said.message} (${said.code})`) &&
             (act.op !== "save" || said.message.includes(OTHER_MODEL[act.tier]))),
-        failures: look.alerts.length > 0,
+        // A failed call's alert ends with its code; the End mission dialog has one of its own.
+        failures: look.alerts.some((said) => /\([A-Z_]+\)$/.test(said)),
       },
       "refusal-shown",
     ).toEqual({ refusal, shown: true, failures: refusal !== null });

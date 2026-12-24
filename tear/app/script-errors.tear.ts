@@ -71,9 +71,9 @@ const block = (whose: Whose): ReadonlyArray<string> => [
 ];
 const NOISE = "SCRIPT       : [Stavka] Snapshot acknowledged: tick=60";
 
-/** From the word on the page to the end of what it means for the match. */
+/** From the word on the page to the time of the last one. */
 const TOLD =
-  /((?:At least )?\d+ script errors? in the addon.*?happens in)|Script errors:?\s*(None[^\n]*?)(?=Container|\n)/s;
+  /(Script errors in the addon.*?so far, the last at .*?\d(?::\d\d){2})|Script errors:?\s*(None[^\n]*?)(?=Container|\n)/s;
 
 /** The Host page, opened anew. */
 const hostPage = async (trial: Trial): Promise<string> => {
@@ -213,12 +213,17 @@ const told = ({
   if (last === undefined) return partial ? "None in the part of the log the host read" : "None";
   const many = `${partial ? "At least " : ""}${seen.length} script error${seen.length === 1 ? "" : "s"}`;
   const at = new Date(last).toISOString().slice(13, 19);
-  return `${many} in the addon since the server started at ${at}: ${REASON} (${PLACES.addon}). The game goes on: an error ends only the function it happens in`;
+  return `Script errors in the addon since the server started. The last one: ${REASON} (${PLACES.addon}). The game goes on: an error ends only the function it happens in. ${many} so far, the last at ${at}`;
 };
 
-/** The same without the date and the hour, which are those of the reader's own place. */
+/**
+ * The same without the date and the hour, which are those of the reader's own
+ * place. On the page each of the three sentences stands in an element of its own.
+ */
 const plain = (text: string | null): string | null =>
-  text?.replace(/(started)[. ]*Last at [^:]*\d(:\d\d:\d\d)/, "$1 at $2") ?? null;
+  text
+    ?.replace(/(server started|happens in)[. ]*/g, "$1. ")
+    .replace(/(the last at )[^:]*(:\d\d:\d\d)$/, "$1$2") ?? null;
 
 const FRESH = { errors: [], seen: [], partial: false, unread: 0, minutes: 0 };
 

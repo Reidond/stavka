@@ -19,5 +19,9 @@ export const alarmView = (alarm: Alarm) => {
     troubles: troubles.map(({ message, since_ms }) =>
       since_ms === null ? message : `${message} (since ${clock(since_ms)})`,
     ),
+    /** How often what is counted has happened, for beside the troubles: they stay as it grows. Empty when nothing is. */
+    so_far: troubles
+      .flatMap(({ so_far }) => (so_far === undefined ? [] : [`${so_far}.`]))
+      .join(" "),
   };
 };

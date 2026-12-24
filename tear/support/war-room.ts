@@ -358,6 +358,8 @@ export interface Look {
   readonly stops: ReadonlyArray<string>;
   /** The texts the page's alerts have had since the last look, each once. */
   readonly alerts: ReadonlyArray<string>;
+  /** The texts of the page's status regions that came into a region already there: a screen reader says only those. */
+  readonly heard: ReadonlyArray<string>;
   /** The names of the elements in the war room's open tab, each once. */
   readonly panel: ReadonlyArray<string>;
 }

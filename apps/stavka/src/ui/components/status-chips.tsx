@@ -137,14 +137,21 @@ function HostChip() {
   );
 }
 
-/** Only while something is wrong: the Sessions page says what. */
+/**
+ * Only while something is wrong: the Sessions page says what. Its region is
+ * there without it, or a screen reader would not say that it came; empty, it
+ * takes back the gap between the chips.
+ */
 function AlarmChip() {
   const { view } = useAlarm();
-  if (view === undefined || view.troubles.length === 0) return null;
   return (
-    <Chip to="/" label="Alarm" tone="red" frame="bad" title={view.title}>
-      {view.troubles.length}
-    </Chip>
+    <span role="status" className="shrink-0 empty:-mr-2">
+      {view === undefined || view.troubles.length === 0 ? null : (
+        <Chip to="/" label="Alarm" tone="red" frame="bad" title={view.title}>
+          {view.troubles.length}
+        </Chip>
+      )}
+    </span>
   );
 }
 

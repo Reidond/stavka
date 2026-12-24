@@ -411,13 +411,15 @@ export function ModelsPage() {
                     <tbody>
                       {lines.map((row) => (
                         <tr key={`${row.day}/${row.tier}/${row.model}`}>
-                          <td className="font-mono whitespace-nowrap">{row.day}</td>
-                          <td className="font-mono">
+                          <th scope="row" className="font-mono whitespace-nowrap">
+                            {row.day}
+                          </th>
+                          <th scope="row" className="font-mono">
                             <span className="text-fg">{row.tier}</span>
                             <span className="block text-xs wrap-anywhere text-fg-subtle">
                               {row.model}
                             </span>
-                          </td>
+                          </th>
                           <td className="cell-end font-mono">{count(row.calls)}</td>
                           <td className="cell-end font-mono">{count(row.input_tokens)}</td>
                           <td className="cell-end font-mono">{count(row.output_tokens)}</td>

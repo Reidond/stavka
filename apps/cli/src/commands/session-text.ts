@@ -1,6 +1,7 @@
 import { ago, dateTime } from "@stavka/app/view/format";
 import {
   disconnectedNotice,
+  grantEnding,
   grantGoesOn,
   grantNotice,
   grantReachText,
@@ -39,8 +40,7 @@ export const tickText = (summary: SessionSummary, now: number): string =>
 
 /**
  * The AI grant as the pages show it: requests used of the budget, where it
- * stands, and the time it has left. The pages warn by colour of a grant about
- * to end; here a word does, unless the mission has ended and nothing runs on it.
+ * stands, and the time it has left.
  */
 export const grantText = (summary: SessionSummary, now: number): string => {
   const grant = summary.grant;
@@ -49,14 +49,8 @@ export const grantText = (summary: SessionSummary, now: number): string => {
   const standing = grantStanding(grant, now);
   if (grant.ended !== undefined) return `${used}, does not cover this mission`;
   if (standing === "expired") return `${used}, expired`;
-  const later = grantGoesOn(grant, now);
-  const word =
-    standing === "spent"
-      ? ", spent"
-      : standing === "ending" && (later || !summary.mission_ended)
-        ? ", about to end"
-        : "";
-  return `${used}${word}, ${timeLeft(grant.expires_at_ms - now)} left, until ${dateTime(grant.expires_at_ms)}${later ? ", later missions too" : ""}`;
+  const word = standing === "spent" ? standing : grantEnding(summary, now);
+  return `${used}${word === null ? "" : `, ${word}`}, ${timeLeft(grant.expires_at_ms - now)} left, until ${dateTime(grant.expires_at_ms)}${grantGoesOn(grant, now) ? ", later missions too" : ""}`;
 };
 
 /** Which missions the grant covers, as under the grant on the pages. */

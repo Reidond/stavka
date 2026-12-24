@@ -174,6 +174,7 @@ function AlarmLine({ view }: Pick<ReturnType<typeof useAlarm>, "view">) {
           {trouble}
         </span>
       ))}
+      ticking={view.so_far}
     />
   );
 }
@@ -258,8 +259,9 @@ function LiveSession(props: SessionProps) {
   const { summary, now } = props;
   const id = useId();
   return (
-    <article
-      // Two sides of one match have the same controls: each is read out with its side's name.
+    <section
+      // Two sides of one match have the same controls: each is read out with its side's name,
+      // and the keyboard stays with its side (`useKeptFocus`).
       aria-labelledby={`${id}-side ${id}-session`}
       className="overflow-hidden rounded-lg border border-line bg-panel"
     >
@@ -295,7 +297,7 @@ function LiveSession(props: SessionProps) {
         </div>
       )}
       <Facts {...props} />
-    </article>
+    </section>
   );
 }
 
