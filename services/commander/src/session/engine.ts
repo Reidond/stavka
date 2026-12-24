@@ -4059,10 +4059,6 @@ export const makeSessionEngine = Effect.gen(function* () {
     epoch === state.meta.mission_epoch ? Effect.succeed(matchOf(state)) : repo.findMatch(epoch);
 
   /**
-   * Why the owner cannot have a model write this debrief: only once, where no
-   * model's words are, of a match that is over and still on record.
-   */
-  /**
    * An interim debrief of a match that is over and went on after that text
    * was started: it is not of the whole match, whoever wrote it.
    */
@@ -4071,6 +4067,11 @@ export const makeSessionEngine = Effect.gen(function* () {
     doc.mission_epoch !== meta.mission_epoch &&
     (match.last_tick_at_ms ?? 0) > doc.started_at_ms;
 
+  /**
+   * Why the owner cannot have a model write this debrief: only once, of a
+   * match that is over and still on record, and only where no model's words
+   * are, or where they are an interim text the match outlived (`outlived`).
+   */
   const notRewritable = (
     state: State,
     doc: DebriefDoc | null,
