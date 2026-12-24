@@ -77,6 +77,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqErrors 1` | What one script error costs | `stavka-hq-errors-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
+| `-stavkaSmokeHqTogether 1` | Players at the task Stavka builds for | `stavka-hq-together-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
 | `-stavkaSmokeFrames match`, `stock` or `sites` | What Stavka costs the server's frames; a measurement, no verdict | `stavka-frames-result.json` |
 | `-stavkaSmokeHqPlayer 1` | A real player takes the role | `stavka-hq-player-smoke-result.json` |
@@ -821,6 +822,23 @@ other. With `visit` a player also takes the role and leaves it
 while the seat is lent, and the squad's lease must end at once. `-stavkaSmokeHqFaction US|USSR`
 (default US) and `-stavkaSmokeMinutes N` (default 40) are as in the other runs.
 The result is `<profile>/profile/stavka-hq-handback-smoke-result.json`.
+
+### Players at the same task
+
+`StavkaHqTogetherSmoke.c` (`-stavkaSmoke 1 -stavkaSmokeHqTogether 1`) checks what
+Stavka does when players work on the Establish task it builds for. It needs no
+client: each player is simulated with the calls the game makes for one, and the
+output says so. The head of the file has the details.
+
+| `-stavkaSmokeHqTogetherCase` | What happens | What must follow |
+|---|---|---|
+| `layout` | A player commander cancels the task of a paid, partly built layout; the same place is chosen again | The same layout is built, nothing is placed or charged; the finished HQ is its base's, and dismantled its refund is not sent to the truck |
+| `beside` | A player's HQ layout stands 60 m from the HQ point before the truck is there | Stavka places none, and the task stays until that layout is gone |
+| `task` | Somebody is on the task and the truck becomes a player's | The task stays; with nobody there it ends 600 s later |
+| `removed` | A player takes the paid layout down | The Commander hears nothing of lost supplies; they lie in a crate there |
+
+Without the case all four run in one match, about 45 minutes. A player who sits
+in the truck is not covered: that needs a client.
 
 **What a native run must show** (`-stavkaSmokeHqLogistics 1`, with
 `StavkaHqConstructionChecks`): options only after a negotiated connect and
