@@ -1194,7 +1194,9 @@ only the seat.
 the game stops every order, recruitment and build of that side in the same
 tick; nothing is undone or refunded, and the squads stay in the world as
 ordinary AI. When the player gives the role back under the same grant, Stavka
-goes on, and an Establish task the takeover left open is cancelled or built on.
+goes on, and an Establish task the takeover left open is cancelled or built on;
+after a hold of five minutes at most with nothing placed yet, the same truck and
+squad go on with it, and the model is told nothing.
 A base on which the player left a Seize task is offered to the model like any
 other; choosing it takes that task over, with the players assigned to it.
 A player in a squad or in the truck takes that squad or truck.

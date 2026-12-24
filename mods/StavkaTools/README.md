@@ -798,7 +798,13 @@ simulated (`SetFactionCommander` with an id no player has), offline:
 
 `-stavkaSmokeHqHandbackCase drive` takes the role only while the truck is on
 its way, `layout` only with a paid layout partly built; without it both run in
-one match. `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
+one match. After the drive takeover the same squad must go on with the same
+task; with `-stavkaSmokeHqHandbackHold N` the role is held for N seconds, not
+25, and past 300 s the task must be cancelled and another be offered. `hops`
+takes the role for 20 s (or that N) of every 120 from the task's 100th second
+on, until the base is built: the task Stavka made must be the one that is built, each visit
+may move the revision twice (taken, given back) and cost no recruitment, and no
+task may be reported cancelled. `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
 fixture answers `degraded`, then `llm` again, after 25 s or
 `-stavkaSmokeHqHandbackLent N`. For less than 300 s the same squad must go on
 with the same task. When the control really ends during the drive (a player, or

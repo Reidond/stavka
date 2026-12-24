@@ -2,8 +2,9 @@
 // enabled only by the authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqHandback 1
 //   [-stavkaSmokeHqFaction US|USSR]            (default US)
-//   [-stavkaSmokeHqHandbackCase drive|layout]  (default: both, in this order)
+//   [-stavkaSmokeHqHandbackCase drive|layout|hops]  (default: drive, then layout)
 //   [-stavkaSmokeHqHandbackBy outage|visit]    (default: a player takes the role)
+//   [-stavkaSmokeHqHandbackHold N]             (a player's hold in seconds, default 25; hops: 20)
 //   [-stavkaSmokeHqHandbackLent N]             (outage: seconds lent, default 25)
 //   [-stavkaSmokeMinutes N]                    (default 40; the wall on world time)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
@@ -17,11 +18,17 @@
 //   drive   the role is taken while the crewed truck is on its way and nothing
 //           is placed. Before it is given back a soldier is put on the task as
 //           its assignee (simulated, the game's own list): the task must be
-//           left alone. Once the assignee is off it, an Establish option must
-//           be offered again or the task be at work again.
+//           left alone. Once the assignee is off it, the same squad must go on
+//           with the same task: the player only visited the role. After a hold
+//           longer than 300 s (VISIT_SECONDS) the task must be
+//           cancelled instead, and an Establish option be offered again.
 //   layout  the role is taken with a paid layout partly built. Once it is
 //           back, the same layout must be worked on again and be built, with
 //           the one charge it had.
+//   hops    from 100 s after the task was made, the role is taken for 20 s of
+//           every 120, until the base is built. The task Stavka made must be
+//           the one that is built, and of each visit the Commander must hear
+//           the seat taken and given back and nothing else.
 // With `outage` the seat is not taken but lent: the fixture answers `degraded`
 // (SIMULATED: a Commander without a model) and then `llm` again; nobody is
 // assigned to the task. Lent for less than 300 s, the same squad goes on with the
@@ -51,11 +58,18 @@ class StavkaHqHandbackSmoke
   static const float LEFT_SECONDS = 60;
   // Lent for less than this, a delivery or a build goes on afterwards.
   static const float LENT_SECONDS = 300;
+  // A player who held the role no longer than this only visited it
+  // (StavkaHqConstruction.VISIT_SECONDS).
+  static const float VISIT_SECONDS = 300;
   static const float ASSIGNED_SECONDS = 15;
   // How long Stavka has to work on the task again or offer another one.
   static const float AGAIN_SECONDS = 180;
   // The truck is on its way once it covered this much.
   static const float UNDER_WAY = 20;
+  static const float HOP_HOLD = 20;
+  static const float HOP_PERIOD = 120;
+  // What a visit made the Commander hear is read this long after it.
+  static const float HEARD_SECONDS = 10;
   static const int CATALOG = 500;
 
   ref StavkaRuntime bridge;
@@ -70,6 +84,17 @@ class StavkaHqHandbackSmoke
   string crew;
   string visitFault;
   bool wentOn;
+  float takenAt;
+  // hops: the next visit, the visits so far, and what they left to say.
+  bool hopping;
+  float hopAt = -1;
+  bool roleHeld;
+  int hops;
+  float returnedAt = -1;
+  int revisionAt;
+  float goneAt = -1;
+  string heard;
+  bool hopsBuilt;
   ref array<string> results = {};
   ref array<string> unproven = {};
   bool failed;
@@ -118,14 +143,17 @@ class StavkaHqHandbackSmoke
     string named;
     if (System.GetCLIParam("stavkaSmokeHqHandbackCase", named))
     {
-      wantDrive = named != "layout";
-      wantLayout = named != "drive";
+      hopping = named == "hops";
+      wantDrive = named != "layout" && !hopping;
+      wantLayout = named != "drive" && !hopping;
     }
     string by;
     if (System.GetCLIParam("stavkaSmokeHqHandbackBy", by)) visit = by == "visit";
     outage = by == "outage" || visit;
     string lent;
     if (outage && System.GetCLIParam("stavkaSmokeHqHandbackLent", lent) && lent.ToInt() > 0) hold = lent.ToInt();
+    if (hopping) hold = HOP_HOLD;
+    if (!outage && System.GetCLIParam("stavkaSmokeHqHandbackHold", lent) && lent.ToInt() > 0) hold = lent.ToInt();
     StavkaConfig shared = new StavkaConfig();
     shared.enabled = true;
     shared.hqMode = true;
@@ -262,6 +290,7 @@ class StavkaHqHandbackSmoke
       return;
     }
     Read();
+    takenAt = now;
     SetCommander(FAKE_PLAYER_ID);
     Enter("held", now);
   }
@@ -412,6 +441,14 @@ class StavkaHqHandbackSmoke
       wentOn = true;
       Check(!crew.IsEmpty() && work.StartsWith(crew + " "), which + ": after " + hold.ToString() + " s lent the same squad goes on with the same task", "was " + crew + " for " + taskId + "; now: " + work);
     }
+    // A player's hold with nothing placed, once nobody is assigned to the task.
+    if (!outage && which == "drive" && !wentOn && (!work.IsEmpty() || !TaskLive()))
+    {
+      wentOn = true;
+      string held = Math.Round(phaseAt - takenAt).ToString() + " s";
+      if (phaseAt - takenAt < VISIT_SECONDS) Check(!crew.IsEmpty() && work.StartsWith(crew + " "), "drive: after a visit of " + held + " the same squad goes on with the same task", "was " + crew + " for " + taskId + "; now: " + work);
+      else Check(work.IsEmpty(), "drive: after " + held + ", longer than a visit, the task is cancelled", work);
+    }
     if (option && !TaskLive() && hq.InControl())
     {
       // The tick that says so follows the end.
@@ -520,6 +557,7 @@ class StavkaHqHandbackSmoke
     }
     StavkaHqBuild build = Build();
     if (!build) { Check(false, "construction keeps the build " + taskId); Finish("build gone"); return; }
+    if (hopping) { Hops(hq, build, now); return; }
     if (build.done && !build.placeAttempted && build.doneWhy == "cancelled" && !TaskLive())
     {
       // The delivery failed before anything was placed (a truck that got
@@ -539,6 +577,60 @@ class StavkaHqHandbackSmoke
     if (phase == "drive") { Drive(build, now); return; }
     if (phase == "site") { Site(build, now); return; }
     Built(build, now);
+  }
+
+  void Hops(StavkaHq hq, StavkaHqBuild build, float now)
+  {
+    if (hopAt < 0) hopAt = now + HOP_PERIOD - HOP_HOLD;
+    if (roleHeld)
+    {
+      if (now < hopAt + hold) return;
+      string changed = before.Changed(StavkaHqPlayerCounters.Read(engine));
+      if (!changed.IsEmpty()) heard += "visit " + hops.ToString() + ": while the role was held, " + changed + "; ";
+      SetCommander(SCR_Faction.AI_COMMANDER_ID);
+      roleHeld = false;
+      returnedAt = now;
+      hopAt += HOP_PERIOD;
+      return;
+    }
+    if (returnedAt >= 0 && now - returnedAt >= HEARD_SECONDS)
+    {
+      returnedAt = -1;
+      int moved = hq.revision - revisionAt;
+      int recruited = StavkaHqPlayerCounters.Read(engine).recruits - before.recruits;
+      Log("visit " + hops.ToString() + ": the revision moved by " + moved.ToString() + ", " + recruited.ToString() + " squad(s) recruited; " + taskId + " " + build.stage + ", at work: " + AtWork() + ".");
+      if (moved != 2) heard += "visit " + hops.ToString() + " moved the revision by " + moved.ToString() + "; ";
+      if (recruited != 0) heard += "visit " + hops.ToString() + " cost " + recruited.ToString() + " recruitment(s); ";
+    }
+    if (build.doneWhy == "placed_built")
+    {
+      hopsBuilt = true;
+      if (hops == 0) Unproven("hops: a visit while the base is being built", "it was built before the first one");
+      Check(true, "hops: the task Stavka made is built through the visits", taskId + " after " + hops.ToString() + " visit(s), " + Math.Round(now - startedAt).ToString() + " s into the run");
+      Check(heard.IsEmpty(), "hops: of each visit the Commander hears the seat taken and given back, and nothing else", hops.ToString() + " visit(s); " + heard);
+      Check(!wire.Saw("/api/tick", "\"outcome\":\"cancelled\""), "hops: no task was reported cancelled");
+      string why = StavkaHqConstructionChecks.Built(engine, taskId);
+      Check(why.IsEmpty(), "hops: the game made the base", why + " " + StavkaHqConstructionChecks.TaskOutcome(engine, taskId));
+      string paid = StavkaHqConstructionChecks.Paid(engine, taskId, CATALOG);
+      Check(paid.IsEmpty() && build.charges == 1, "hops: it was paid once", paid + build.charges.ToString() + " charge(s), " + build.charged.ToString());
+      Finish("the base was built through " + hops.ToString() + " visit(s)");
+      return;
+    }
+    if (!TaskLive())
+    {
+      // The game ends the task a moment before construction reads the base.
+      if (goneAt < 0) goneAt = now;
+      if (now - goneAt < HEARD_SECONDS) return;
+      Check(false, "hops: the task Stavka made lives until its base is built", taskId + " ended " + StavkaHqConstructionChecks.TaskOutcome(engine, taskId) + " after " + hops.ToString() + " visit(s): " + build.doneWhy + " (" + build.doneDetail + ")");
+      Finish("the task ended");
+      return;
+    }
+    if (now < hopAt) return;
+    hops++;
+    revisionAt = hq.revision;
+    before = StavkaHqPlayerCounters.Read(engine);
+    SetCommander(FAKE_PLAYER_ID);
+    roleHeld = true;
   }
 
   void Drive(StavkaHqBuild build, float now)
@@ -616,6 +708,7 @@ class StavkaHqHandbackSmoke
     done = true;
     if (wantDrive) Unproven("drive: the takeover with the truck on its way", why);
     if (wantLayout) Unproven("layout: the takeover with a paid layout under construction", why);
+    if (hopping && !failed && !hopsBuilt) Unproven("hops: the base is built through the visits", why + " after " + hops.ToString() + " visit(s)");
     string status = "passed";
     if (failed) status = "failed";
     else if (!unproven.IsEmpty()) status = "inconclusive";

@@ -1005,6 +1005,20 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.stage = "done";
   }
 
+  // The delivery a takeover ended, when the role is back: its squad waits, in
+  // nobody else's hands and with no enemy in sight, and its truck is still the
+  // side's free one (FindTruck: nobody in it, no player beside it or owning it,
+  // where it was stopped).
+  override string AsLeft(string faction, string taskId)
+  {
+    StavkaHqDelivery delivery = m_Deliveries.Get(Key(faction, taskId));
+    StavkaHqSquads squads = StavkaHqSquads.ForFaction(faction);
+    if (!delivery || !delivery.truck || !squads || !squads.Waits(delivery.squadId)) return "no_squad";
+    if (delivery.truck == FindTruck(faction)) return "";
+    if (Manned(delivery.truck) && !PlayerAboard(delivery.truck)) return ABOARD;
+    return "no_truck";
+  }
+
   // Why the run is not evidence (an unexplained refill), or "".
   static string Invalid()
   {

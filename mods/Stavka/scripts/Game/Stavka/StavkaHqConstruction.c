@@ -47,6 +47,7 @@
 class StavkaHqTruckSource
 {
   static const string AGAIN = "again";
+  static const string ABOARD = "crew_aboard";
 
   // Could a stock starter engineer truck no player holds, with a live or
   // recruitable worker group, bring `supplies` to placePos now? Cheap, no
@@ -89,6 +90,15 @@ class StavkaHqTruckSource
   {
     why = "";
     return true;
+  }
+
+  // After a player held the commander role: are the truck and the squad of the
+  // delivery that takeover ended still as it left them, free for the same task?
+  // "" when they are, ABOARD while its own crew is still getting out of the
+  // truck, otherwise why not.
+  string AsLeft(string faction, string taskId)
+  {
+    return "no_truck_source";
   }
 
   // While the truck is on its way (before OfferTruck): the vehicles assigned,
@@ -381,6 +391,11 @@ class StavkaHqConstruction
   // Clear ground around the spot itself, both sides.
   static const float WORK_SPOT_CLEAR = 1;
   static const float LAPSE_SECONDS = 10;
+  // A player who held the commander role no longer than this only visited it:
+  // a build with nothing placed goes on (GoesOn). As long as the Commander's
+  // own longest silence, so what it chose is no older than a choice it would
+  // still stand by.
+  static const float VISIT_SECONDS = 300;
   static const string LESSEE = "construction";
 
   protected static ref map<string, ref StavkaHqConstruction> s_Live;
@@ -395,6 +410,8 @@ class StavkaHqConstruction
   string faction;
   bool stopped;
   string stopReason;
+  // When a player last took the commander role; -1: none has.
+  float stoppedAt = -1;
   // Fail closed: after an unknown or partial charge, Stavka places nothing
   // more for this faction this match.
   bool placementDisabled;
@@ -1277,6 +1294,12 @@ class StavkaHqConstruction
       return;
     }
     Print("[Stavka] build " + faction + ": " + build.taskId + ": a player took its truck or crew; the task stays and another truck and crew are asked for.", LogLevel.NORMAL);
+    Afresh(build);
+  }
+
+  // The task stays and its delivery starts over: the source is asked again.
+  void Afresh(StavkaHqBuild build)
+  {
     RemoveOwnWaypoints(build);
     ReturnLease(build);
     build.crew = null;
@@ -3099,6 +3122,7 @@ class StavkaHqConstruction
     if (stopped) return;
     stopped = true;
     stopReason = why;
+    if (why == "player") stoppedAt = Now();
     foreach (StavkaHqBuild build : builds)
     {
       if (build.done) continue;
@@ -3124,9 +3148,10 @@ class StavkaHqConstruction
   // player would block every other for the rest of the match. So once the
   // live seat is Stavka's again, each such task that still lives is either
   // worked on again (a paid layout stands: same layout, no placement, no
-  // charge) or cancelled through the game (nothing of Stavka's stands, or it
-  // was given up), and the Commander chooses anew. One a player may be at
-  // work on is left alone for as long as that lasts.
+  // charge; or nothing was placed and the player only visited: GoesOn) or
+  // cancelled through the game (nothing of Stavka's stands, or it was given
+  // up), and the Commander chooses anew. One a player may be at work on is
+  // left alone for as long as that lasts.
   void TakeBack()
   {
     if (stopped || !SeatInControl()) return;
@@ -3141,6 +3166,7 @@ class StavkaHqConstruction
       // (MarkInvalid); only the task goes.
       bool over = build.closing || build.invalid;
       if (!over && (build.composition || build.madeBase)) { Reopen(build); continue; }
+      if (!over && GoesOn(build)) continue;
       build.takeBack = false;
       // Somebody removed the paid layout: not at that site again.
       if (build.payment == "paid") barred.Set(build.siteId, true);
@@ -3149,6 +3175,34 @@ class StavkaHqConstruction
       Print("[Stavka] build " + faction + ": " + build.taskId + " cancelled through the game: the seat is Stavka's and " + left + ".", LogLevel.NORMAL);
       Cancel(build, left);
     }
+  }
+
+  // A player held the role for VISIT_SECONDS at most and nothing was placed:
+  // the same task goes on. Only with the truck and the squad the takeover left,
+  // both still free (AsLeft: no player took, moved or ordered either), and at a
+  // site an HQ can still stand on; otherwise false, and the task is cancelled.
+  // A crew that is still getting out is waited for, within the same time.
+  // The task never ended, so nothing about it is told.
+  bool GoesOn(StavkaHqBuild build)
+  {
+    if (build.placeAttempted || !s_Source || stoppedAt < 0 || Now() - stoppedAt > VISIT_SECONDS) return false;
+    if (barred.Contains(build.siteId) || NoWay(build.placePos) || !LandRefusal(build.placePos).IsEmpty() || Obstructed(build.placePos)) return false;
+    string left = s_Source.AsLeft(faction, build.taskId);
+    if (left == StavkaHqTruckSource.ABOARD) { TakeBackWaits(build, "its crew is still getting out of the truck"); return true; }
+    if (!left.IsEmpty()) return false;
+    Print("[Stavka] build " + faction + ": " + build.taskId + " goes on: a player took the commander role " + Math.Round(Now() - stoppedAt).ToString() + " s ago and gave it back; its truck and squad are as Stavka left them.", LogLevel.NORMAL);
+    build.takeBack = false;
+    build.takeBackWait = "";
+    build.done = false;
+    build.doneWhy = "";
+    build.doneDetail = "";
+    Afresh(build);
+    // At once, before the squad is sent elsewhere. A refusal now is a player's
+    // doing (askedAgain): the task goes, and nothing is held against the site.
+    build.wantStarted = true;
+    s_Source.Want(faction, build.taskId, build.sitePos, build.placePos, build.suppliesRequired);
+    build.askedAgain = false;
+    return true;
   }
 
   // Logged once per reason.

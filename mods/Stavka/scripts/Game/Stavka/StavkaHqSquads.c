@@ -601,14 +601,7 @@ class StavkaHqSquads
   bool Excused(StavkaHqSquad squad)
   {
     if (!squad.group) return false;
-    SCR_AIGroupUtilityComponent utility = SCR_AIGroupUtilityComponent.Cast(squad.group.FindComponent(SCR_AIGroupUtilityComponent));
-    if (utility && utility.m_Perception)
-    {
-      foreach (SCR_AITargetInfo target : utility.m_Perception.m_aTargets)
-      {
-        if (target && target.m_eCategory == EAITargetInfoCategory.IDENTIFIED) return true;
-      }
-    }
+    if (Sees(squad)) return true;
     array<AIAgent> agents = {};
     squad.group.GetAgents(agents);
     foreach (AIAgent agent : agents)
@@ -617,6 +610,18 @@ class StavkaHqSquads
       if (agent.GetLOD() == AIAgent.GetMaxLOD()) return true;
       SCR_AIUtilityComponent soldier = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
       if (soldier && soldier.m_ThreatSystem && soldier.m_ThreatSystem.GetThreatMeasureWithoutInjuryFactor() >= UNDER_FIRE) return true;
+    }
+    return false;
+  }
+
+  // One of it sees an enemy, or saw one in the last 10 s.
+  bool Sees(StavkaHqSquad squad)
+  {
+    SCR_AIGroupUtilityComponent utility = SCR_AIGroupUtilityComponent.Cast(squad.group.FindComponent(SCR_AIGroupUtilityComponent));
+    if (!utility || !utility.m_Perception) return false;
+    foreach (SCR_AITargetInfo target : utility.m_Perception.m_aTargets)
+    {
+      if (target && target.m_eCategory == EAITargetInfoCategory.IDENTIFIED) return true;
     }
     return false;
   }
@@ -1828,6 +1833,16 @@ class StavkaHqSquads
       if (distance < bestDistance) { bestDistance = distance; best = squad; }
     }
     return best;
+  }
+
+  // The squad waits for a task or a lease as IdleNear would find it, also while
+  // the suspension that ended its lease is not lifted yet, and sees no enemy.
+  bool Waits(string squadId)
+  {
+    StavkaHqSquad squad = Find(squadId);
+    if (!squad || !squad.group || !squad.lessee.IsEmpty() || (squad.phase != "idle" && squad.phase != "suspended")) return false;
+    Track(squad);
+    return squad.alive > 0 && PlayerHold(squad).IsEmpty() && !OutsideOrder(squad) && !Sees(squad);
   }
 
   // Whether a worker can be had near `near` now, with nothing spent: an idle

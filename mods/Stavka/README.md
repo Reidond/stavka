@@ -1493,7 +1493,8 @@ the loss of the seat stopped, by what stands there:
 | --------------------------------------- | -------------------------------------------------------------------------------------- |
 | The game ended it during the hold       | Nothing                                                                                |
 | A player may be at work on it           | Leaves it alone and looks again every second (at a paid layout at most 240 s, above)   |
-| Nothing placed                          | Cancels it through the game; Establish options are listed again once the truck is free |
+| Nothing placed, after a visit           | Goes on with the same task, truck and squad, if both are as Stavka left them (below)   |
+| Nothing placed, otherwise               | Cancels it through the game; Establish options are listed again once the truck is free |
 | A paid layout stands                    | Leases a squad and builds the same layout on; nothing is placed or charged             |
 | The paid layout was given up            | Cancels the task; the layout stays                                                     |
 | The HQ is built, the task not ended yet | Waits for the game's own task end                                                      |
@@ -1508,6 +1509,30 @@ Stavka selected are looked at. While such a sign lasts the task keeps blocking
 other Establish options. The lease for a standing layout goes through the
 squads' usual gates, the nearest idle squad first; without a squad it is asked
 again. The release of the seat settles nothing: the task stays with the game.
+
+**A visit.** A player who held the role for 300 s at most
+(`StavkaHqConstruction.VISIT_SECONDS`) only visited it. Cancelling the task then
+would let anyone stop every build by taking the role for a moment every few
+minutes: a base takes four minutes and more. So with nothing placed the same
+task goes on (`GoesOn`): the truck source is asked again for the task, at once,
+and takes the same truck and the squad that stands beside it. A crew that is
+still getting out of the truck is waited for. The Commander is told nothing,
+since the task never ended, and no squad is recruited for it.
+While the role is held everything is as before: the lease ends, the crew gets
+out as its last order, the task stays with the game. The task is cancelled as
+before when any of this holds once the role is back:
+
+- the hold, or the time a player was at work on the task after it, went past
+  300 s. That is the Commander's own longest silence: a choice it made longer
+  ago it may no longer stand by, so it chooses anew;
+- the truck is not the side's free one any more (`StavkaHqLogistics.AsLeft`):
+  somebody is in it, a player is beside it or owns it, it was driven more than
+  50 m from where it was stopped, it is destroyed or its box is no longer fit;
+- the squad does not wait any more (`StavkaHqSquads.Waits`): none of it lives, a
+  player is in it or controls one of it, it holds an order that is not Stavka's,
+  or one of it sees an enemy;
+- the site is barred, lies beside a point no truck got to, or an HQ can no
+  longer stand there (water, a slope, something in the way).
 
 The former crew may still sit in the truck, which is then not free. An idle
 squad in a vehicle is therefore told to get out (the game's GetOutInstant
