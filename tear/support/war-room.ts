@@ -247,7 +247,9 @@ export class Edge {
         return;
       }
       if (link === "down") {
-        response.setHeader("date", new Date(Date.now() + this.aheadMs).toUTCString());
+        // No time: a tab whose clock runs faster would be set back by every answer.
+        // Bun sends its own `Date` unless there is one, and leaves out an empty one.
+        response.setHeader("date", "");
         response.writeHead(502, { "content-type": "text/html" });
         response.end("<html><body>error code: 502</body></html>");
         return;

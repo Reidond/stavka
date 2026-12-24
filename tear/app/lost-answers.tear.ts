@@ -2,8 +2,9 @@
 // "Actions on a mission" and "Live view"): a write has a time limit like a
 // read, 30 s, after which its controls can be used again; a write whose answer
 // was lost, by that limit, by a broken connection or because Cloudflare answered
-// in the deployment's place, may have been made and is not called failed; and an alert, which a screen reader reads out at every
-// change, does not change with the clock while nothing else does.
+// in the deployment's place, may have been made and is not called failed; and an
+// alert, which a screen reader reads out at every change, does not change with
+// the clock while nothing else does.
 //
 // The tab is the built client in happy-dom (`../support/owner-tab.ts`) with
 // its clock ten times as fast as the wall, so that its limits come in a test.
