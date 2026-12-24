@@ -112,7 +112,7 @@ class StavkaRuntime
   int tick;
   int generation;
   int failures;
-  // Answers in a row that say the pending body was lost or cut on its way.
+  // Answers that said the pending body was lost or cut on its way.
   int bodyFailures;
   // Whether a try of the pending request ended in any other way than such an
   // answer: the Commander may have it, although the bridge was not told.
@@ -303,7 +303,7 @@ class StavkaRuntime
       bool ticks = pendingPath == "/api/tick";
       int before = bodyFailures;
       // The Commander refuses a tick it has when it comes with other content,
-      // and that is final: such a tick is never built again for a cut body.
+      // and that is final: one it may have is never built again for a cut body.
       if (ticks && maybeTaken) before = 0;
       if (StavkaWire.RetryBody(status, body, pendingBody, before))
       {

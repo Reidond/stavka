@@ -134,9 +134,10 @@ export type CommandReceipt = typeof CommandReceipt.Type;
  * the faction's any more.
  *
  * `hq_*` reasons answer commands of an `hq_mode` epoch: the selection named
- * an older `revision` or came too late as above, its option is no longer legal in the game, a human
- * holds the commander seat, or the game's own task creation refused it;
- * `hq_mode_legacy_disabled` answers any squad command there.
+ * an older `revision` or came too late as above, its option is no longer legal
+ * in the game, a human holds the commander seat, or the game's own task
+ * creation refused it; `hq_mode_legacy_disabled` answers any squad command
+ * there.
  */
 export const KNOWN_FAILURE_REASONS = [
   "invalid_or_unsupported_command",

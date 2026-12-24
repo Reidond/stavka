@@ -15,9 +15,8 @@ Replies follow protocol v1 as decoded by StavkaWire.c.
 
 The `seize` plan reads the campaign's bases from the snapshots: it spawns two
 squads on the way from the commander's headquarters to the enemy base nearest
-it, as far out as the addon raises a squad, orders them to attack that base and
-ends a few ticks after it is reported `friendly`, or at the tick limit with
-`complete: false`.
+it, orders them to attack that base and ends a few ticks after it is reported
+`friendly`, or at the tick limit with `complete: false`.
 
 The `combat` plan attacks the same base with the opposition on (the profile's
 `opposition`, which only this plan turns on) the way the Commander's rules do

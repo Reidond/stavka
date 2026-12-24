@@ -21,8 +21,9 @@ export const RawGameBody = Schema.Uint8Array.pipe(
  * What the addon does with each status: 5xx, 408 and 429 are retried with the
  * identical body; any other 4xx stops the bridge until the operator fixes
  * configuration, except a 400 `EMPTY_REQUEST_BODY` or `MALFORMED_BODY`, retried
- * up to three times, a 401 or 403 for keys accepted before in the same server
- * process, retried for ten minutes first, and a tick that is still refused as
+ * up to three times (a tick the Commander may already have, until it arrives),
+ * a 401 or 403 for keys accepted before in the same server process, retried for
+ * ten minutes first, and any other tick that is still refused as
  * `MALFORMED_BODY`, or as `INVALID_MESSAGE`: the addon builds that tick again.
  */
 export const GameBadRequest = errorEnvelope(400, [
