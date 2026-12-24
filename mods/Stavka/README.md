@@ -1440,9 +1440,10 @@ the one nearest to an own base is listed.
 **No site left.** When every one of these points is turned down, steps of 800,
 700, 600 and 500 m are looked at too, on the line or turned up to 60 degrees: at
 a headquarters by the sea one point of 24 all around it at 900 m can take a
-base, and nine at the shorter steps. After those come the sites given up earlier
-("Stops" below). When there is none of them either, the log says so once, with
-the number of points and what turned them down (`no site for a new base: 270
+base, and nine at the shorter steps. After those come the sites given up earlier,
+and last those with no way by the roads around them ("Stops" below). When there
+is none of them either, the log says so once, with the number of points and what
+turned them down (`no site for a new base: 270
 points toward 5 control point(s): 1 given up after a failed build, …`), and once
 more when there is a site again.
 

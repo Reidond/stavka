@@ -1103,17 +1103,20 @@ class StavkaHqConstruction
       site.off = false;
       lifted++;
     }
+    string back = " site(s) or point(s) given up earlier are looked at again";
     if (lifted == 0 && s_Source)
     {
+      back = " site(s) with no way for a truck by the roads around them are offered, so that a drive tells";
       foreach (string refused, bool judged : barred)
       {
         s_Source.Doubt(known.Get(refused).position);
+        noRoad.Set(refused, true);
         lifted++;
       }
       barred.Clear();
     }
     if (lifted == 0) return false;
-    Print("[Stavka] build " + faction + ": no other site for a new base is left; " + lifted.ToString() + " site(s) or point(s) given up earlier are looked at again.", LogLevel.NORMAL);
+    Print("[Stavka] build " + faction + ": no other site for a new base is left; " + lifted.ToString() + back + ".", LogLevel.NORMAL);
     lookAt = 0;
     return true;
   }
