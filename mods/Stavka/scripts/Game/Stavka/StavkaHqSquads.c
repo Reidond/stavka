@@ -888,8 +888,9 @@ class StavkaHqSquads
       if (inControl) EndFlights(squad);
       // One soldier in the area is enough to arrive, and the others may never get
       // there. With nobody in the area of a base that is still to be taken, the
-      // squad is on its way again.
-      if (squad.phase == "holding" && !squad.taskId.IsEmpty() && OwnerOf(squad.target) != faction && Nearest(squad, squad.target.GetOwner().GetOrigin()) > SeizeRadius(squad.target))
+      // squad is on its way again. A base that is gone (its side took it down) ends
+      // the task, and Issue then has another for the squad.
+      if (squad.target && squad.phase == "holding" && !squad.taskId.IsEmpty() && OwnerOf(squad.target) != faction && Nearest(squad, squad.target.GetOwner().GetOrigin()) > SeizeRadius(squad.target))
       {
         squad.phase = "moving";
         squad.wentFrom = Middle(squad);

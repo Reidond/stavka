@@ -25,7 +25,9 @@
 //           soldiers' AI is switched off): one new order, then it leaves the task;
 //   pinned  an enemy squad stands between the squad and its base, and it gets no
 //           further (SIMULATED: nobody can be hurt, and both are put back when
-//           they leave their places): it fights, so it keeps its order.
+//           they leave their places): it fights, so it keeps its order;
+//   removed the base the squad has arrived at is taken down (SIMULATED: the call
+//           the game deletes a dismantled base with): the squad takes the other task.
 // The result is $profile:stavka-hq-drops-smoke-result.json.
 class StavkaHqDropsSmoke
 {
@@ -64,7 +66,7 @@ class StavkaHqDropsSmoke
   float startedAt = -1;
   float lastStep;
   // settle | control | squad | closer | same | back | other | ahead | follow |
-  // gone | stands | pinned
+  // gone | stands | pinned | removed
   string phase = "settle";
   float phaseAt;
   SCR_CampaignMilitaryBaseComponent first;
@@ -499,7 +501,7 @@ class StavkaHqDropsSmoke
       Enter("gone", now);
       return;
     }
-    if (phase == "gone" || phase == "stands")
+    if (phase == "gone" || phase == "stands" || phase == "removed")
     {
       if (waited < ANSWER_SECONDS) return;
       if (drops == 0)
@@ -515,6 +517,14 @@ class StavkaHqDropsSmoke
         if (squad.phase != "holding" && now - droppedAt < AHEAD_SECONDS) return;
         if (!Check(squad.phase == "holding" && squad.target == first && squad.waypoint != null, phase + ": the squad has arrived with one soldier", Say())) { Finish("not set up"); return; }
         standing = squad.waypoint;
+        if (phase == "removed")
+        {
+          Print("[StavkaHqDropsSmoke] SIMULATED: " + StavkaHqSquads.BaseLabel(first) + " is taken down.", LogLevel.NORMAL);
+          RplComponent.DeleteRplEntity(first.GetOwner(), false);
+          drops = 2;
+          droppedAt = now;
+          return;
+        }
         Put(executor.Position(squad));
         if (phase == "gone") squad.group.CompleteWaypoint(squad.waypoint);
         else { executor.StavkaMaySleep(true); StavkaHqLapseSmoke.Freeze(squad, true); }
@@ -531,6 +541,13 @@ class StavkaHqDropsSmoke
         Check(Going(firstTask), "gone: a squad with nobody at the base any more and no order goes on to it", after);
         Send(firstTask, first, 400, now);
         Enter("stands", now);
+        return;
+      }
+      if (phase == "removed")
+      {
+        if (!Going(secondTask) && since < ANSWER_SECONDS + ANSWER_SECONDS) return;
+        Check(!first && Going(secondTask), "removed: a squad whose base is gone takes the other open task", after);
+        Finish("complete");
         return;
       }
       if (drops == 2)
@@ -562,7 +579,15 @@ class StavkaHqDropsSmoke
     if (waited < PINNED_SECONDS && squad.taskId == firstTask) return;
     Check(seen * 2 > looks, "pinned: the squad has an enemy in sight", "in " + seen.ToString() + " of " + looks.ToString() + " looks, " + Math.Round(vector.DistanceXZ(place, enemyPlace)).ToString() + " m away");
     Check(squad.phase == "moving" && squad.taskId == firstTask, "pinned: a squad that fights where it stands keeps its task", "after " + Math.Round(waited).ToString() + " s;" + Say());
-    Finish("complete");
+    SCR_EntityHelper.DeleteEntityAndChildren(enemy);
+    // The second base may have been taken meanwhile; then any other will do.
+    if (!executor.LiveTask(secondTask))
+    {
+      second = Nearest(first);
+      if (second) secondTask = MakeTask(hq, second);
+    }
+    Send(firstTask, first, BEHIND_METRES, now);
+    Enter("removed", now);
   }
 
   void Finish(string why)

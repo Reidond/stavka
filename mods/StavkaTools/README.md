@@ -639,6 +639,8 @@ It checks that:
   dropped, the squad goes on to the base; when the order is still there and nobody
   walks (the soldiers' AI is switched off), it has one new order after 120 s and then
   leaves the task;
+- when the base it has arrived at is taken down (the game's own call for a dismantled
+  base), the squad takes the other open task;
 - a squad that an enemy squad pins on its way (nobody can be hurt, and both are put
   back when they leave their places) still has its task after 270 s. That a squad
   that only stands still leaves it is checked in the lapse run.
