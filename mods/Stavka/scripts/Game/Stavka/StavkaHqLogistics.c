@@ -795,11 +795,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     // A truck that waits to change places may be taken by a delivery as it
-    // stands. If that one fails and leaves it within STUCK_METRES of its place,
-    // it changes places after all, and only players within NEAR_METRES hold
-    // it then.
+    // stands. If that one ends stuck before the truck is clear of its place
+    // (StavkaHqTruckJam.FREE_METRES; seen: 32 m off, after four back-offs in
+    // the yard), it changes places after all, and only players within
+    // NEAR_METRES hold it then.
     float off = vector.DistanceXZ(berth.truck.GetOrigin(), berth.from);
-    bool failed = berth.waits && off <= STUCK_METRES && Failed(berth.truck);
+    bool failed = berth.waits && off <= StavkaHqTruckJam.FREE_METRES && Failed(berth.truck);
     if (Claimed(berth.truck))
     {
       if (!berth.waits) berth.done = true;
