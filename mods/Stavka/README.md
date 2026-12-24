@@ -260,8 +260,9 @@ What the bridge does about it:
   `INVALID_MESSAGE`), as with an empty text in it. Three failures in a row lend
   the seat, as for a Commander that does not answer; the log then says `HQ: no
   valid tick after 3 attempts` in place of `HQ: Commander unreachable`.
-- An order without an answer is answered `failed` (`hq_native_refused`) and is
-  not carried out again.
+- An order without an answer is answered `failed` and is not carried out again:
+  `script_error` for an order to a squad, `hq_native_refused` for the seat's,
+  since its general is told to choose another option after that one.
 
 The engine writes an error with its stack to `console.log` as `Virtual Machine
 Exception`; the addon cannot see or count them. It adds one line for each order
@@ -1850,8 +1851,13 @@ member of the squad at the wheel and the leader within 20 m of the truck but
 not in it, the driver becomes the squad's leader
 (`AIGroup.SetNewLeader`, as `SCR_AIGroup.SetNewConsciousLeader` calls it when a
 leader falls), the same get-in order completes on the leader, and the drive
-starts. Whoever is left outside follows on foot, as the fourth soldier always
-does.
+starts. When it is the driver who cannot get in, two of the squad sit in the cab
+beside an empty wheel; after 30 s of that one of them moves over to it, by the
+call with which the game's own AI changes seats
+(`CompartmentAccessComponent.GetInVehicle`, as in `SCR_AIChangeCompartment`),
+and the get-in order completes on the leader (`moves over to it from his seat`
+in the log). Whoever is left outside follows on foot, as the fourth soldier
+always does.
 
 Every new drive order (after boarding, a load, a replan, a stall's new move or
 a repark) needs a squad member at the wheel and the real group leader in this

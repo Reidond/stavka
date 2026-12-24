@@ -505,7 +505,8 @@ nothing, in one side at a time. It checks that:
   that bridge ticks on, and so does the other;
 - the same in the squads' timer and in construction's, which both sides share;
 - an order that ends in an error is answered `failed`, and the same order again
-  is not carried out again;
+  is not carried out again; the same for an order to a squad, on a registry of
+  its own as a direct-squad bridge has it;
 - an error in what a side is offered sends neither the other side's options nor
   a tick without any; one that cuts a tick off sends no older tick in its place;
   one that leaves an empty text in a tick has that tick refused; each costs that

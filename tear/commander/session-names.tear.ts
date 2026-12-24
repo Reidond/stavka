@@ -1,16 +1,23 @@
-// Pass 1. The owner's pages and commands name a session in a URL path, by its
+// Pass 2. The owner's pages and commands name a session in a URL path, by its
 // `session_id` and `faction`. A session starts only under names such a path
 // can hold (`packages/protocol/README.md`, "The session a game names"): at
-// most 100 characters, not `.` or `..`, no half of a surrogate pair.
+// most 100 characters, not `.` or `..`, no half of a surrogate pair. A connect
+// starts a session, and so does a tick that no connect went before.
 //
-// - named-as-the-rule-says: a connect that would start a session is accepted
-//   or refused (400) as the rule says.
-// - started-means-openable: the owner can open every session a connect started.
+// - named-as-the-rule-says: a connect or a tick that would start a session is
+//   accepted or refused (400) as the rule says.
+// - started-means-openable: the owner can open every session a connect or a
+//   tick started.
 // - existing-kept: a session that exists under another name keeps working.
-import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
+//
+// Known bug (#392): a tick starts a session under any name. The owner sees it
+// on the list and can neither open nor forget it.
+import { type Choice, choice, expect, host, knownBug, test } from "@anomaly/tear/mbt";
 
 import { FACTION, type Stack, stavka } from "../support/stack.ts";
 import { connect, errorCode, fullTick, group } from "../support/wire.ts";
+
+const ISSUE = "https://github.com/Reidond/stavka/issues/392";
 
 /** A name, made from the trial's own so that trials stay apart where the name allows it. */
 const NAMES = {
@@ -30,8 +37,15 @@ type Name = keyof typeof NAMES;
 const ALL = Object.keys(NAMES) as ReadonlyArray<Name>;
 
 type Send =
-  /** A connect that would start a session with this name as its id or as its faction. */
-  | { readonly op: "connect"; readonly name: Name; readonly where: "session" | "faction" }
+  /**
+   * A connect, or a tick that no connect went before, that would start a
+   * session with this name as its id or as its faction.
+   */
+  | {
+      readonly op: "connect" | "tick";
+      readonly name: Name;
+      readonly where: "session" | "faction";
+    }
   /** A tick starts a session of 101 characters, as before the rule; then its game connects. */
   | { readonly op: "existing" };
 
@@ -72,9 +86,19 @@ const game = host<Trial, Send, Answer, Record<string, never>>({
       return { status: reply.status, code: errorCode(reply), read: null };
     }
     const name = NAMES[sent.name].of(sent.where === "session" ? own : `${own}-f`);
-    const session = sent.where === "session" ? name : `${own}-${ALL.indexOf(sent.name)}`;
-    const faction = sent.where === "faction" ? name : FACTION;
-    const reply = await stack.game("connect", { ...connect(1), session_id: session, faction });
+    // The tick's session is another than the connect's of the same name, also
+    // where the name is the same in every trial: each of them starts one.
+    const other = sent.op === "tick" ? "t" : "";
+    const session = sent.where === "session" ? name : `${own}-${other}${ALL.indexOf(sent.name)}`;
+    const faction = sent.where === "faction" ? name : sent.op === "tick" ? `${own}-t` : FACTION;
+    const reply =
+      sent.op === "connect"
+        ? await stack.game("connect", { ...connect(1), session_id: session, faction })
+        : await stack.game("tick", {
+            ...fullTick({ epoch: 1, tickId: 0, groups: [{ ...group("g-alpha"), faction }] }),
+            session_id: session,
+            faction,
+          });
     const [inSession, inFaction] = [encoded(session), encoded(faction)];
     const read =
       inSession === null || inFaction === null
@@ -97,13 +121,15 @@ const game = host<Trial, Send, Answer, Record<string, never>>({
 
 export default test<Send, { done: string[] }, { game: typeof game }>({
   id: "commander-session-names",
-  maxSteps: 8,
+  maxSteps: 10,
   hosts: { game },
   state: () => ({ done: [] }),
   choices: (w): Choice<Send>[] =>
     [
-      ...ALL.flatMap((name) =>
-        (["session", "faction"] as const).map((where): Send => ({ op: "connect", name, where })),
+      ...(["connect", "tick"] as const).flatMap((op) =>
+        ALL.flatMap((name) =>
+          (["session", "faction"] as const).map((where): Send => ({ op, name, where })),
+        ),
       ),
       { op: "existing" } as const,
     ]
@@ -122,6 +148,9 @@ export default test<Send, { done: string[] }, { game: typeof game }>({
         code: null,
       });
       return;
+    }
+    if (action.op === "tick" && !NAMES[action.name].ok && answer.status === 200) {
+      knownBug("a-tick-starts-a-session-a-connect-refuses", { issue: ISSUE });
     }
     expect({ status: answer.status, code: answer.code }, "named-as-the-rule-says").toEqual(
       NAMES[action.name].ok ? { status: 200, code: null } : { status: 400, code: "BAD_REQUEST" },

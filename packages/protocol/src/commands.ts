@@ -127,6 +127,7 @@ export type CommandReceipt = typeof CommandReceipt.Type;
  * `ai_limit`: the engine's limit of active AI has no room for another squad;
  * `max_active_units` then says how many squads there can be.
  * `cannot_despawn_now`: a living player is near the squad to remove.
+ * `script_error`: an error in the addon's own script ended a squad command.
  *
  * `hq_*` reasons answer commands of an `hq_mode` epoch: the selection named
  * an older `revision`, its option is no longer legal in the game, a human
@@ -161,6 +162,7 @@ export const KNOWN_FAILURE_REASONS = [
   "group_destroyed",
   "order_timeout",
   "destination_not_reached",
+  "script_error",
   "hq_revision_stale",
   "hq_option_unavailable",
   "hq_seat_held_by_player",
