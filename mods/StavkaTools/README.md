@@ -860,7 +860,10 @@ the game leaves him at the wheel in no group, and the build must get the same
 truck again, with him out of it and a crew driving (four minutes). With `taken`
 he orders that soldier on along the road instead and, 120 m farther, out of the
 truck: it is the player's where it stands, and no delivery may take it back
-before the build gives it up (five minutes).
+before the build gives it up (five minutes). With `builder` he recruits a
+soldier who still walks to his place at the layout and orders him the other
+way: Stavka's walk for that soldier must have ended 2 s later, and he must
+follow the player (six minutes).
 
 ## Seize tasks a player commander leaves
 

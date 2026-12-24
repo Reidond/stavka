@@ -1381,7 +1381,11 @@ file is the disclosed adaptation, and the only one:
    `m<n> of the crew for <task> walks to a place of his own at the layout`.
    Whoever is within reach stands still with the game's wait
    (`SCR_AIWaitBehavior`) until the work or the walk ends: an idle soldier
-   goes back to the formation or into cover after 10 to 15 s.
+   goes back to the formation or into cover after 10 to 15 s. A soldier who
+   is no longer in the crew, as one a player recruited there, loses both
+   within a second (`Leavers`): he would walk on to his place against the
+   player's order. Logged:
+   `a soldier left the crew for <task>; his walk and his stay at the layout end`.
 
    Past half built, the stock layout sends nearby AI away after each action
    (its unsafe-area danger event), so that nobody stands where the finished

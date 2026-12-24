@@ -2487,6 +2487,7 @@ class StavkaHqConstruction
     if (progressed) Progress(build);
     if (present != build.contributors) Print("[Stavka] build " + faction + ": " + present.ToString() + " soldier(s) working on " + build.taskId + "; build " + Math.Round(buildValue).ToString() + "/" + layout.GetToBuildValue().ToString() + ".", LogLevel.NORMAL);
     build.contributors = present;
+    Leavers(build);
     if (build.moved) Join(build, contextPos, contextRadius, agents);
     // Return to the site: only when nobody is working, construction's own
     // waypoints are all done, and there was no real progress for
@@ -2834,6 +2835,35 @@ class StavkaHqConstruction
     if (!open && WayRound(build, leadAt, round) && Give(build, MOVE_WAYPOINT, round, 1, true)) Print("[Stavka] build " + faction + ": a vehicle stands between the crew and the work spot of " + build.taskId + "; it goes round it, " + Math.Round(vector.Distance(leadAt, round) + vector.Distance(round, build.workPos)).ToString() + " m.", LogLevel.NORMAL);
     build.actionsAtOrder = build.actions;
     return Give(build, MOVE_WAYPOINT, build.workPos, WORK_WAYPOINT_RADIUS);
+  }
+
+  // A soldier who is no longer in the crew, as one a player recruited (the
+  // crew keeps its lease): his walk to the layout and his stay there end, or
+  // he would go on with Stavka's walk against the player's order, up to
+  // JOIN_METRES far.
+  void Leavers(StavkaHqBuild build)
+  {
+    array<IEntity> gone = {};
+    foreach (IEntity walker, SCR_AIMoveIndividuallyBehavior walk : build.walks) if (walker && !InCrew(build, walker)) gone.Insert(walker);
+    foreach (IEntity worker, SCR_AIWaitBehavior stay : build.stays) if (worker && !InCrew(build, worker) && !gone.Contains(worker)) gone.Insert(worker);
+    foreach (IEntity soldier : gone)
+    {
+      SCR_AIMoveIndividuallyBehavior walked = build.walks.Get(soldier);
+      if (walked) walked.Fail();
+      SCR_AIWaitBehavior stayed = build.stays.Get(soldier);
+      if (stayed) stayed.Fail();
+      build.walks.Remove(soldier);
+      build.stays.Remove(soldier);
+      build.places.Remove(soldier);
+      build.joins.Remove(soldier);
+      Print("[Stavka] build " + faction + ": a soldier left the crew for " + build.taskId + "; his walk and his stay at the layout end.", LogLevel.NORMAL);
+    }
+  }
+
+  protected static bool InCrew(StavkaHqBuild build, IEntity soldier)
+  {
+    AIAgent agent = StavkaGroups.AgentOf(soldier);
+    return agent && build.crew && agent.GetParentGroup() == build.crew;
   }
 
   // The game ends the crew's walk as its leader stands on the work spot, and

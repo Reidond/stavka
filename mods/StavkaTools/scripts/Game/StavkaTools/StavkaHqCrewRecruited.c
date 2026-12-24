@@ -1,5 +1,5 @@
 // For the logistics run (StavkaHqLogisticsSmoke.c), the cases `recruited`,
-// `emptied`, `driver`, `letgo` and `taken`: a player recruits soldiers out of the crew that is on
+// `emptied`, `driver`, `letgo`, `taken` and `builder`: a player recruits soldiers out of the crew that is on
 // its way to the truck, or the one at the wheel on the road. No client is connected: the player is an id no client holds, and
 // the group, its slave group and the calls are those a client's Recruit command
 // ends in on the server (as in StavkaHqLimitsSmoke.c).
@@ -22,6 +22,12 @@
 //              orders him on along the road and, 120 m farther, out. The truck
 //              is the player's there: no delivery may take it back. The run
 //              ends when the build gives the truck up, or after 150 s.
+//   builder    at the layout, a soldier who still has 14 m or more of the walk
+//              to his place (`Join`), and the player orders him 60 m the other
+//              way. Stavka's walk for him must have ended 2 s later (not
+//              running, not the build's any more, he less than 3 m nearer his
+//              place), and after 20 s he must have come 10 m nearer the
+//              player's point. The run ends there.
 modded class StavkaHqLogistics
 {
   // Read-only evidence: a delivery has this truck.
@@ -50,6 +56,13 @@ class StavkaHqCrewRecruited
   static const float TAKEN_METRES = 120;
   static const float TAKEN_SECONDS = 50;
   static const float LEFT_SECONDS = 150;
+  // builder: the walk the soldier still has, when Stavka's walk has ended, and
+  // when he has followed the player's order that far.
+  static const float BUILDER_METRES = 14;
+  static const float BUILDER_SECONDS = 2;
+  static const float BUILDER_NEARER = 3;
+  static const float OBEYS_SECONDS = 20;
+  static const float OBEYS_METRES = 10;
 
   SCR_AIGroup playerGroup;
   ref array<SCR_ChimeraCharacter> taken = {};
@@ -70,6 +83,11 @@ class StavkaHqCrewRecruited
   vector homeAt, goal, leftAt;
   float outAt;
   bool claimedThen, back;
+  // builder: Stavka's walk he had, his place at the layout, and how far he
+  // stood from it and from the player's point.
+  ref SCR_AIMoveIndividuallyBehavior walkThen;
+  vector placeThen;
+  float toPlaceThen, toOrderThen;
 
   // While logistics has the lease, once a second. True: the run ended here.
   bool Step(notnull StavkaHqLogisticsSmoke smoke, float now)
@@ -233,6 +251,76 @@ class StavkaHqCrewRecruited
     smoke.CaseCheck(drives, "the truck whose driver the player let go is taken again and a crew drives it", state);
     smoke.CaseCheck(drives && !him.IsInVehicle(), "the soldier no group has is out of the truck its new crew drives", state);
     smoke.Finish("case " + smoke.caseName);
+  }
+
+  // builder, once a second while the crew is at the layout. True: the case
+  // has the run.
+  bool Builder(notnull StavkaHqLogisticsSmoke smoke, StavkaHqBuild build, float now)
+  {
+    StavkaHqSquads executor = StavkaHqSquads.ForFaction(smoke.engine);
+    if (stage == 0)
+    {
+      if (!executor || !build || !build.crew) return false;
+      SCR_ChimeraCharacter pick;
+      foreach (IEntity walker, SCR_AIMoveIndividuallyBehavior walk : build.walks)
+      {
+        SCR_ChimeraCharacter body = SCR_ChimeraCharacter.Cast(walker);
+        if (!body || !walk || StavkaGroups.AgentOf(body) == build.lead) continue;
+        if (walk.GetActionState() == EAIActionState.COMPLETED || walk.GetActionState() == EAIActionState.FAILED) continue;
+        if (vector.DistanceXZ(body.GetOrigin(), build.places.Get(walker)) < BUILDER_METRES) continue;
+        pick = body;
+        walkThen = walk;
+      }
+      foreach (StavkaHqSquad squad : executor.squads)
+      {
+        if (squad.id == smoke.squadId) crew = squad;
+      }
+      if (!pick || !crew) return false;
+      placeThen = build.places.Get(pick);
+      toPlaceThen = vector.DistanceXZ(pick.GetOrigin(), placeThen);
+      vector away = vector.Direction(placeThen, pick.GetOrigin());
+      away[1] = 0;
+      goal = pick.GetOrigin() + away.Normalized() * 60;
+      goal[1] = GetGame().GetWorld().GetSurfaceY(goal[0], goal[2]);
+      toOrderThen = vector.DistanceXZ(pick.GetOrigin(), goal);
+      smoke.caseTriggered = true;
+      smoke.caseAt = now;
+      takenAt = now;
+      stage = 1;
+      string scene = Math.Round(toPlaceThen).ToString() + " m before his place at the layout, Stavka's walk for him " + typename.EnumToString(EAIActionState, walkThen.GetActionState());
+      if (!smoke.CaseCheck(Recruit(pick), "a player recruits a soldier of the crew on his walk to the layout", scene))
+      {
+        smoke.caseClosed = true;
+        smoke.Finish("case builder: no recruitment");
+        return true;
+      }
+      Order(StavkaHqConstruction.MOVE_WAYPOINT, goal, 5);
+      return true;
+    }
+    if (!build || taken.IsEmpty() || !taken[0])
+    {
+      End(smoke, false, "the build and the recruited soldier stay");
+      return true;
+    }
+    SCR_ChimeraCharacter him = taken[0];
+    float toPlace = vector.DistanceXZ(him.GetOrigin(), placeThen);
+    float toOrder = vector.DistanceXZ(him.GetOrigin(), goal);
+    string state = Math.Round(now - takenAt).ToString() + " s after the recruitment: Stavka's walk for him " + typename.EnumToString(EAIActionState, walkThen.GetActionState()) + ", the build still holds it: " + build.walks.Contains(him).ToString();
+    state += "; to his place " + Math.Round(toPlaceThen).ToString() + " -> " + Math.Round(toPlace).ToString() + " m, to the player's point " + Math.Round(toOrderThen).ToString() + " -> " + Math.Round(toOrder).ToString() + " m";
+    if (stage == 1)
+    {
+      if (now - takenAt < BUILDER_SECONDS) return true;
+      stage = 2;
+      // The game shows a walk that was failed and taken off as EVALUATED.
+      bool ended = !build.walks.Contains(him) && walkThen.GetActionState() != EAIActionState.RUNNING && toPlaceThen - toPlace < BUILDER_NEARER;
+      smoke.CaseCheck(ended, "Stavka's walk for a soldier a player recruited ends within " + BUILDER_SECONDS.ToString() + " s: he comes no nearer to his place", state);
+      return true;
+    }
+    if (now - takenAt < OBEYS_SECONDS) return true;
+    smoke.caseClosed = true;
+    smoke.CaseCheck(toOrderThen - toOrder >= OBEYS_METRES, "he follows the player's order", state);
+    smoke.Finish("case builder");
+    return true;
   }
 
   // taken, after the player's order to drive on.
