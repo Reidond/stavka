@@ -445,6 +445,19 @@ class StavkaHqTruckJam
     stillAt = now;
   }
 
+  // The leg is over: what the truck jammed at on it is behind it.
+  void Forget()
+  {
+    tries = 0;
+  }
+
+  // Seconds in which the truck was not to move (it waits at a gate) are none
+  // of the time it has to get free.
+  void Waited(float seconds)
+  {
+    if (tries > 0) firstAt += seconds;
+  }
+
   // Once a second on a crewed drive: 0 fine, 1 jammed, 2 jammed again with
   // every try or its time spent. stuck: the game gave up on it here, so it is jammed.
   int Observe(vector position, float now, bool stuck)

@@ -13,7 +13,7 @@ modded class StavkaHqLogistics
   // The factions whose load got them.
   static ref array<string> s_StavkaBrought = {};
 
-  static void StavkaShorten(SCR_CampaignMilitaryBaseComponent home)
+  static void StavkaShorten(SCR_CampaignMilitaryBaseComponent home, string name)
   {
     array<IEntity> vehicles = {};
     home.StavkaStartingVehicles(vehicles);
@@ -24,7 +24,7 @@ modded class StavkaHqLogistics
       SCR_ResourceComponent.FindResourceComponent(provider.GetOwner()).GetContainer(EResourceType.SUPPLIES).SetResourceValue(SHORT_BOX);
     }
     home.AddSupplies(-SHORT_BASE);
-    Print(string.Format("[StavkaHqLogisticsSmoke] case %1: FORCED: the trucks of %2 hold at most %3, its headquarters %4.", s_StavkaBrings, home.GetFaction().GetFactionKey(), SHORT_BOX, home.GetSupplies()), LogLevel.WARNING);
+    Print(string.Format("[StavkaHqLogisticsSmoke] case %1: FORCED: the trucks of %2 hold at most %3, its headquarters %4.", name, home.GetFaction().GetFactionKey(), SHORT_BOX, home.GetSupplies()), LogLevel.WARNING);
   }
 
   override protected void Load(StavkaHqDelivery delivery)
