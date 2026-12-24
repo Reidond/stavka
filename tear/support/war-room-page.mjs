@@ -125,7 +125,7 @@ const cell = (label) => {
 const playerHeld = () => {
   const held = [];
   for (const row of window.document.querySelectorAll("tr")) {
-    const first = row.querySelector("td");
+    const first = row.querySelector('th[scope="row"], td');
     if (first !== null && row.textContent.includes("player-held")) {
       held.push(first.textContent.trim());
     }
@@ -217,11 +217,24 @@ const listen = () => {
     if (text !== "" && !said.includes(text)) said.push(text);
   }
 };
-new window.MutationObserver(listen).observe(window.document, {
-  subtree: true,
-  childList: true,
-  characterData: true,
-});
+
+/**
+ * The status regions of the page, each with its text and whether that came once
+ * the region was there: a screen reader says nothing of a region that came with it.
+ */
+const regions = new WeakMap();
+const statuses = () => [...window.document.querySelectorAll('[role="status"]')];
+const hear = () => {
+  for (const region of statuses()) {
+    const text = visibleText(region);
+    const known = regions.get(region);
+    if (known?.text !== text) regions.set(region, { text, came: known !== undefined });
+  }
+};
+new window.MutationObserver(() => {
+  listen();
+  hear();
+}).observe(window.document, { subtree: true, childList: true, characterData: true });
 
 /** The name of what the keyboard is on; `null` when it is nowhere. */
 const focusName = () => {
@@ -250,6 +263,10 @@ const look = () => {
     focus: focusName(),
     stops: stops().map(nameOf),
     alerts: said.splice(0),
+    heard: statuses()
+      .map((region) => regions.get(region))
+      .filter((region) => region?.came === true && region.text !== "")
+      .map((region) => region.text),
     panel: [
       ...new Set(
         [

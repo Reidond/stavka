@@ -64,7 +64,7 @@ export const hqEnded = (
 
 /** What a grant does once a native-seat mission has ended (the Commander keeps the mode at rule). */
 export const HQ_DEBRIEF_ONLY =
-  "The mission has ended and the commander seat is back with the game: this grant only pays for the debrief. LLM mode is not available, and no task is created.";
+  "The mission has ended and the commander seat is back with the game: this grant only pays for the debrief. AI mode is not available, and no task is created.";
 
 /**
  * The End mission dialog, on the page and in `stavka session end`. A
@@ -145,9 +145,9 @@ export const rulesDialog = (
     ? {
         action: "Switch to rules",
         title: `Switch ${session} · ${faction} to rules?`,
-        description: `The commander seat goes back to the game's own AI commander. Switching to LLM again, or a new grant, takes it back within a minute.${
+        description: `The commander seat goes back to the game's own AI commander. Switching to AI again, or a new grant, takes it back within a minute.${
           grantGoesOn(summary.grant, now)
-            ? " The later missions of this grant start with rules too, until you switch to LLM in one."
+            ? " The later missions of this grant start with rules too, until you switch to AI in one."
             : ""
         }`,
       }
@@ -180,6 +180,21 @@ export const grantStanding = (grant: Grant, now: number): "live" | "ending" | Gr
 /** The grant also covers the next mission that starts, as it stands now. */
 export const grantGoesOn = (grant: Grant | null, now: number): boolean =>
   grant?.later_missions === true && ["live", "ending"].includes(grantStanding(grant, now));
+
+/**
+ * What is said of a grant that is about to end, on the pages and in the CLI;
+ * `null` for any other. Once the mission has ended nothing runs on a grant for
+ * it alone, and its end is no news.
+ */
+export const grantEnding = (
+  summary: Pick<SessionSummary, "grant" | "mission_ended">,
+  now: number,
+): string | null =>
+  summary.grant !== null &&
+  grantStanding(summary.grant, now) === "ending" &&
+  (!summary.mission_ended || grantGoesOn(summary.grant, now))
+    ? "about to end"
+    : null;
 
 /** The missions a grant covers: the choice of the grant dialog, and `--later-missions` of the CLI. */
 export const GRANT_REACH = [
@@ -566,7 +581,7 @@ export const hqControl = (
     };
   if (summary.mode === "llm")
     return {
-      word: "LLM",
+      word: "AI",
       text: "Stavka can create HQ tasks.",
       detail: null,
       tone: "accent",
@@ -588,7 +603,7 @@ export const hqControl = (
     return {
       word: "WAITING",
       text: "The mission started with rules, as you last chose; nothing is selected.",
-      detail: "Switch to LLM to let the model take the seat.",
+      detail: "Switch to AI to let the model take the seat.",
       tone: "muted",
     };
   if (hqEpochGranted(detail))
@@ -649,7 +664,7 @@ export const squadControl = (
     return { word: "LAST KNOWN", text: "Disconnected; not live.", detail: null, tone: "muted" };
   switch (summary.mode) {
     case "llm":
-      return { word: "LLM", text: "The model general commands.", detail: null, tone: "accent" };
+      return { word: "AI", text: "The model general commands.", detail: null, tone: "accent" };
     case "rule":
       return { word: "RULES", text: "The rule commander commands.", detail: null, tone: "plain" };
     case "degraded":
@@ -677,7 +692,7 @@ export const playersLine = (count: { readonly friendly: number; readonly enemy: 
     : `${playersText(count)} ${count.friendly + count.enemy === 1 ? "player" : "players"}`;
 
 /** The owner's mode in words, shown beside who holds a native seat. */
-export const modeWord = { llm: "LLM", rule: "Rules", degraded: "Degraded" } as const;
+export const modeWord = { llm: "AI", rule: "Rules", degraded: "Degraded" } as const;
 
 /**
  * The commander seat in words; `live` false (ended, disconnected) reads it as
@@ -1221,7 +1236,10 @@ export interface PauseNotice {
   readonly text: string;
   /** What holds while the notice stands. */
   readonly lasting: string;
-  /** When the paused path is tried again, counted down: it changes every second. Empty when nothing is. */
+  /**
+   * What changes while it stands: when the paused path is tried again, counted
+   * down, or when the last tick or refusal came. Empty when nothing does.
+   */
   readonly retry: string;
   /** When the paused path is tried again, for a tooltip with the wall-clock time; `null` when no time decides. */
   readonly until_ms: number | null;
@@ -1294,14 +1312,16 @@ export const refusalNotice = (summary: Pick<SessionSummary, "refusal">): PauseNo
             : "If it is refused again, install the build of the addon that fits this deployment."
         }`
   }`;
+  // The addon builds a tick again, and every refusal of it has a new time.
+  const last = `The game was last refused at ${dateTime(refusal.refused_at_ms)}.`;
   return {
     kind: "refused",
     tone: "error",
-    title: `The game was refused at ${dateTime(refusal.refused_at_ms)}`,
+    title: "The game was refused",
     reason: null,
-    text: lasting,
+    text: `${lasting} ${last}`,
     lasting,
-    retry: "",
+    retry: last,
     until_ms: null,
     action: { label: "Open Host", opens: "host" },
   };
@@ -1372,7 +1392,7 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
           ? summary.hq_mode === true
             ? HQ_LENT
             : "The rule commander has the session."
-          : "The session is back in LLM mode on probation.",
+          : "The session is back in AI mode on probation.",
         retry(degraded, now, "The general's tier"),
         adviceOf(degraded),
       ),

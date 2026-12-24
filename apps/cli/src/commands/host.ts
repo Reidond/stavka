@@ -91,7 +91,9 @@ const serverText = (server: ServerStatus, now: number): string => {
       : null,
     ...bridge.stops.map(({ title, explanation }) => `${title}. ${explanation}`),
     restarts === null ? null : `${restarts.title}. ${restarts.text}`,
-    errors === null || errors.note === null ? null : `${errors.note.title}. ${errors.note.text}`,
+    errors === null || errors.note === null
+      ? null
+      : `${errors.note.title}. ${errors.note.text} ${errors.note.so_far}`,
   );
 };
 

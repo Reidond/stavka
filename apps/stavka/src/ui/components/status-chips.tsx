@@ -137,14 +137,21 @@ function HostChip() {
   );
 }
 
-/** Only while something is wrong: the Sessions page says what. */
+/**
+ * Only while something is wrong: the Sessions page says what. Its region is
+ * there without it, or a screen reader would not say that it came; empty, it
+ * takes back the gap between the chips.
+ */
 function AlarmChip() {
   const { view } = useAlarm();
-  if (view === undefined || view.troubles.length === 0) return null;
   return (
-    <Chip to="/" label="Alarm" tone="red" frame="bad" title={view.title}>
-      {view.troubles.length}
-    </Chip>
+    <span role="status" className="shrink-0 empty:-mr-2">
+      {view === undefined || view.troubles.length === 0 ? null : (
+        <Chip to="/" label="Alarm" tone="red" frame="bad" title={view.title}>
+          {view.troubles.length}
+        </Chip>
+      )}
+    </span>
   );
 }
 
@@ -173,11 +180,11 @@ export function StatusChips({ host }: { readonly host: boolean }) {
         label="Sessions"
         tone={sessionsFailed ? "neutral" : degraded > 0 ? "orange" : llm > 0 ? "accent" : "neutral"}
         frame={degraded > 0 && !sessionsFailed ? "warn" : "quiet"}
-        title="Connected sessions whose mission has not ended, and how many the LLM commands"
+        title="Connected sessions whose mission has not ended, and how many the AI commands"
       >
         {sessionsFailed
           ? "—"
-          : `${live.length} live · ${llm} LLM${degraded > 0 ? ` · ${degraded} degraded` : ""}`}
+          : `${live.length} live · ${llm} AI${degraded > 0 ? ` · ${degraded} degraded` : ""}`}
       </Chip>
       {host ? <HostChip /> : null}
       <Chip

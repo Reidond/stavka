@@ -56,7 +56,7 @@ export default test<Query, undefined, { cli: typeof cli }>({
     const lines = text.stdout.split("\n");
     for (const id of results[query]) {
       const row = lines.find((line) => line.includes(`  ${id}  `)) ?? "";
-      expect(row.includes("last mode LLM"), "last-mode-when-not-live").toEqual(id !== SESSION);
+      expect(row.includes("last mode AI"), "last-mode-when-not-live").toEqual(id !== SESSION);
     }
     const groups = text.stdout.trim().split("\n\n");
     const ids = [SESSION, "offline", "finished"];

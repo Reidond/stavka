@@ -1165,7 +1165,7 @@ export const sessionRevoke = define({
 export const sessionMode = define({
   path: ["session", "mode"],
   page: "Session",
-  control: "the Switch to LLM and Switch to rules buttons (also on the Sessions page)",
+  control: "the Switch to AI and Switch to rules buttons (also on the Sessions page)",
   summary: "Switch who commands: the model general (llm) or the rule commander (rule)",
   details: [
     'Switching to llm needs an AI grant: without one the answer is GRANT_REQUIRED, as the button is disabled with "Grant AI first".',

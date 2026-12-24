@@ -25,6 +25,7 @@ export const alarm = define({
         return blocks(
           `${view.title}.${view.note === null ? "" : ` ${view.note}`}`,
           view.troubles.length === 0 ? null : view.troubles.map((line) => `- ${line}`).join("\n"),
+          view.so_far === "" ? null : view.so_far,
         );
       });
     }),

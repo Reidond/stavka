@@ -107,7 +107,12 @@ function ServerPanel(props: {
           <Banner tone="warn" title={restarts.title} description={restarts.text} />
         )}
         {errors === null || errors.note === null ? null : (
-          <Banner tone="warn" title={errors.note.title} description={errors.note.text} />
+          <Banner
+            tone="warn"
+            title={errors.note.title}
+            description={errors.note.text}
+            ticking={errors.note.so_far}
+          />
         )}
         <dl className="m-0 grid grid-cols-2 gap-x-5 gap-y-3">
           <Fact label="State">{server.state}</Fact>
@@ -333,12 +338,12 @@ function InstallPanel(props: {
             <tbody>
               {list.builds.map((build) => (
                 <tr key={build.build}>
-                  <td>
+                  <th scope="row">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs wrap-anywhere text-fg">{build.build}</span>
                       {build.installed ? <Badge tone="green">installed</Badge> : null}
                     </span>
-                  </td>
+                  </th>
                   <td className="whitespace-nowrap" title={dateTime(build.created_at_ms)}>
                     {ago(build.created_at_ms, props.now)}
                   </td>
@@ -443,15 +448,18 @@ export function HostPage() {
   return (
     <>
       <PageHeader title="Host" aside={<span>Status read {ago(status.updatedAt, now)}</span>}>
-        {current === undefined ? null : current.reachable ? (
-          <Badge tone={serverTone[current.server.state]} dot>
-            server {current.server.state}
-          </Badge>
-        ) : (
-          <Badge tone="red" dot>
-            host unreachable
-          </Badge>
-        )}
+        {/* A start, stop or restart takes up to two minutes: a screen reader says when it is done. */}
+        <span role="status" className="inline-flex">
+          {current === undefined ? null : current.reachable ? (
+            <Badge tone={serverTone[current.server.state]} dot>
+              server {current.server.state}
+            </Badge>
+          ) : (
+            <Badge tone="red" dot>
+              host unreachable
+            </Badge>
+          )}
+        </span>
       </PageHeader>
       <div className={hostLayout.grid}>
         <div className={current?.reachable === false ? unreachableColumn : column}>

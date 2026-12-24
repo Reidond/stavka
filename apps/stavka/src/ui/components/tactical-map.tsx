@@ -104,6 +104,13 @@ const markerKey = (marker: MapSelection): string => `${marker.kind}/${marker.id}
 export const coordinates = (position: WorldPosition): string =>
   `${position[0].toFixed(0)} E, ${position[2].toFixed(0)} N`;
 
+/** To the nearest 100 m, for a marker's name: that is read out again when it changes, and a contact moves. */
+const near = ([east, height, north]: WorldPosition): string =>
+  coordinates([Math.round(east / 100) * 100, height, Math.round(north / 100) * 100]);
+
+/** How a contact nobody sees any more is drawn; its edge keeps 3:1 against the ground. */
+const FADED = 0.6;
+
 const float = "absolute rounded-sm border border-line-strong bg-panel/95 text-xs";
 
 function Inspector(props: {
@@ -153,7 +160,7 @@ function Marker(props: {
       render={
         <g
           transform={`translate(${props.at.x} ${props.at.y})`}
-          opacity={props.faded === true ? 0.45 : 1}
+          opacity={props.faded === true ? FADED : 1}
         />
       }
     >
@@ -216,6 +223,7 @@ export function TacticalMap(props: {
     selection?.kind === "group" ? groups.find((g) => g.id === selection.id) : undefined;
   const chosenHold = chosenGroup === undefined ? null : playerHold(chosenGroup);
   const heldCount = groups.filter((group) => playerHold(group) !== null).length;
+  const staleCount = contacts.filter((contact) => contact.confidence === "stale").length;
   const chosenObjective =
     selection?.kind === "objective" ? objectives.find((o) => o.id === selection.id) : undefined;
   const chosenContact =
@@ -321,6 +329,14 @@ export function TacticalMap(props: {
         </svg>
         Contacts {contacts.length}
       </span>
+      {staleCount === 0 ? null : (
+        <span className="flex items-center gap-1.5">
+          <svg aria-hidden viewBox="0 0 10 10" className="size-2.5 fill-contact">
+            <path d="M5 0 L10 10 L0 10 Z" opacity={FADED} />
+          </svg>
+          Stale {staleCount}
+        </span>
+      )}
       <span className="font-mono text-fg-subtle">Grid {view.gridStep} m</span>
     </>
   );
@@ -371,7 +387,7 @@ export function TacticalMap(props: {
                 key={objective.id}
                 of={{ kind: "objective", id: objective.id }}
                 at={at}
-                name={`Objective ${name}`}
+                name={`Objective ${name}, ${near(objective.position)}`}
                 find={objective.name}
               >
                 <title>{name}</title>
@@ -410,7 +426,7 @@ export function TacticalMap(props: {
                 key={contact.id}
                 of={{ kind: "contact", id: contact.id }}
                 at={at}
-                name={`Contact ${contact.id}, ${contact.type} × ${contact.estimated_count}, ${contact.confidence}`}
+                name={`Contact ${contact.id}, ${contact.type} × ${contact.estimated_count}, ${contact.confidence}, ${near(contact.last_known_position)}`}
                 find={contact.id}
                 faded={contact.confidence === "stale"}
               >

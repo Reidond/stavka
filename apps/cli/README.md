@@ -90,8 +90,8 @@ and 409, anything else), read from the contract itself.
   each one that changed, until the mission ends. With `--json` it prints one decision per line, and a
   decision that changed is printed again whole: the last line with an `id` is how it stands. Who
   commands and whether the game is connected is said on stderr when it changes, in the words of the
-  war room: `LLM`, `RULES` or `DEGRADED`, and on a native commander seat `PLAYER` while a human holds
-  it, else `LLM`, `GAME AI` or `WAITING`; `LAST KNOWN` while the game is gone and `ENDED` once the
+  war room: `AI`, `RULES` or `DEGRADED`, and on a native commander seat `PLAYER` while a human holds
+  it, else `AI`, `GAME AI` or `WAITING`; `LAST KNOWN` while the game is gone and `ENDED` once the
   mission is over. When nobody reads its stdout any more it ends at the next decision it would print.
 - `host check` and `host install` read the host until the check or the install has ended.
 

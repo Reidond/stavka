@@ -30,7 +30,7 @@ An action that ends something in the running mission is confirmed in a dialog: `
 `End mission` and, on a native seat, `Switch to rules`, which gives the seat back to the game. A
 grant and `End mission` name the epoch of the mission their dialog was opened for, so when the
 mission restarts while the dialog is open the Commander refuses them (`STALE_EPOCH`) and the new
-mission is not touched. A revoke and a mode switch name no epoch. `Switch to LLM` waits for a grant that still has time and budget. An ended
+mission is not touched. A revoke and a mode switch name no epoch. `Switch to AI` waits for a grant that still has time and budget. An ended
 squad session has no actions; an ended native seat keeps its grant for the debrief.
 
 The grant dialog asks what the grant covers: `This mission only`, chosen each time it opens, or
@@ -219,7 +219,8 @@ rules: the Commander records that switch only for a grant that covers later miss
 
 A trouble's `name` is what a program may match on. Its `message` is for the owner and says a reached
 spend cap or a rejected key in the words of the war room's notices (`pauseCause` in
-`src/ui/pause-view.ts`).
+`src/ui/pause-view.ts`). How many script errors there were is in `so_far`, beside the message, which
+stays the same while they go on.
 
 ### An e-mail when nobody looks
 
@@ -291,14 +292,18 @@ answers carry (`serverNow` in `src/ui/format.ts`), on the page and in the CLI: t
 may be minutes off.
 
 A value that has not been read is shown as unknown or as being read, never as zero or empty. Text
-that changes with the clock ("again in 5 s") stands outside the alert it belongs to (`ticking` of
-the kit's `Banner`), so a screen reader reads an alert out once, not every second.
+that changes with the clock or a count ("again in 5 s", "3 script errors so far") stands outside the
+alert it belongs to (`ticking` of the kit's `Banner`), so a screen reader reads an alert out once, not
+every second. It also reads out that the alarm came, on every page but Sessions, which has the alert;
+that a grant is about to end; and, on the Host page, the server's new state. A `role="status"` is read
+out only when text comes into it later, so each of these is on the page before it has any.
 
 ## Pages
 
 Each page names itself in the browser tab's title, a war room by its side and session. Following a
 link leaves the keyboard on the link, or on the page's content when the link went away with the
-page it was on. Every control has an accessible name, the markers of the map included.
+page it was on. Every control has an accessible name, the markers of the map included; that of an
+objective or a contact says where it is, to the nearest 100 m.
 
 The war room is worked without a mouse. The map, the groups, the decisions and the commands are each
 one stop for Tab, so a press or two leads past any of them however long it is. Inside, the up and

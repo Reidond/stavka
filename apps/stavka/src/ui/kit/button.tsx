@@ -13,7 +13,11 @@ const variants: Record<Variant, string> = {
   ghost: "border-transparent bg-transparent text-fg-muted hover:bg-hover hover:text-fg",
 };
 
-const sizes = { sm: "h-6 px-2", md: "h-7 px-2.5" } as const;
+/** Under a finger every button is as tall as one needs. */
+const sizes = {
+  sm: "h-6 px-2 pointer-coarse:h-10",
+  md: "h-7 px-2.5 pointer-coarse:h-10",
+} as const;
 
 export function Spinner() {
   return (

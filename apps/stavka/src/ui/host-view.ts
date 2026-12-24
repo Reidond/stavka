@@ -18,7 +18,8 @@ import {
   restartsTitle,
   runScenario,
   scenarioOf,
-  scriptErrorsTitle,
+  SCRIPT_ERRORS,
+  scriptErrorsSoFar,
   scriptErrorText,
   type ServerState,
   type ServerStatus,
@@ -244,8 +245,8 @@ export const bridgeView = (server: ServerStatus): BridgeView => {
 /** What the Host page says about the errors in the addon's scripts. */
 export interface ScriptErrorsView {
   readonly label: string;
-  /** `null` while there was none. */
-  readonly note: { readonly title: string; readonly text: string } | null;
+  /** `null` while there was none. `so_far`: how many and when, which every further one changes. */
+  readonly note: { readonly title: string; readonly text: string; readonly so_far: string } | null;
 }
 
 /** `null` when the host does not say: the server is not running, or the agent is older than 0.7.0. */
@@ -259,8 +260,9 @@ export const scriptErrorsView = (server: ServerStatus): ScriptErrorsView | null 
   return {
     label: `${partial ? "At least " : ""}${errors.count}`,
     note: {
-      title: scriptErrorsTitle(errors),
-      text: `Last at ${dateTime(last.at_ms)}: ${scriptErrorText(last)}`,
+      title: SCRIPT_ERRORS,
+      text: `The last one: ${scriptErrorText(last)}`,
+      so_far: `${scriptErrorsSoFar(errors)}, the last at ${dateTime(last.at_ms)}.`,
     },
   };
 };

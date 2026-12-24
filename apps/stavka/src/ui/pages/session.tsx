@@ -775,7 +775,7 @@ function Cell(props: {
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col justify-center gap-0.5 border-r border-line px-3.5 py-2",
+        "flex min-w-0 flex-col justify-center gap-0.5 border-b border-line px-3.5 py-2 lg:min-w-min lg:border-b-0 lg:not-last:border-r",
         props.className,
       )}
     >
@@ -792,7 +792,7 @@ function Cell(props: {
 function LiveCell(props: { readonly view: LiveView; readonly onReconnect: () => void }) {
   const { view } = props;
   return (
-    <Cell label="View" className="max-w-80">
+    <Cell label="View" className="lg:max-w-80">
       <span className="flex items-center gap-2">
         <Badge tone={view.tone} dot>
           {view.word}
@@ -844,8 +844,9 @@ function ControlStrip(props: {
       aria-label="Control"
       className="flex shrink-0 flex-col overflow-hidden rounded-md border border-line bg-panel xl:flex-row"
     >
-      <dl className="m-0 flex min-w-0 flex-1 flex-wrap">
-        <Cell label="In control" className="max-w-72">
+      {/* One row where the cells fit; below that a plain grid with horizontal rules only. */}
+      <dl className="m-0 -mb-px grid min-w-0 flex-1 grid-cols-1 sm:grid-cols-2 lg:mb-0 lg:flex">
+        <Cell label="In control" className="lg:max-w-72">
           <span
             // Control passes without anyone at the page: a screen reader says to whom.
             role="status"
@@ -898,12 +899,11 @@ function ControlStrip(props: {
             </span>
           </Cell>
         )}
-        <Cell label="AI grant" className="border-r-0">
+        <Cell label="AI grant">
           <GrantSummary summary={summary} now={props.now} />
         </Cell>
       </dl>
-      {/* On a phone the buttons are as tall as a finger needs; a dialog they open keeps its own sizes. */}
-      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line px-3 py-2 xl:flex-col xl:items-end xl:justify-center xl:border-t-0 xl:border-l max-sm:[&_button:not([role=dialog]_*)]:h-10 max-sm:[&_button:not([role=dialog]_*)]:px-3">
+      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line px-3 py-2 xl:flex-col xl:items-end xl:justify-center xl:border-t-0 xl:border-l">
         {over ? null : (
           <SessionControls
             summary={summary}
@@ -961,7 +961,7 @@ function Roster(props: {
                 className="cursor-pointer hover:bg-hover"
                 onClick={() => props.onSelect(chosen ? null : { kind: "group", id: group.id })}
               >
-                <td>
+                <th scope="row">
                   <RowButton
                     aria-pressed={chosen}
                     className={cn(
@@ -971,7 +971,7 @@ function Roster(props: {
                   >
                     {group.id}
                   </RowButton>
-                </td>
+                </th>
                 <td>{group.template}</td>
                 <td>
                   <span className="flex w-24 flex-col gap-1 font-mono">
@@ -1154,7 +1154,9 @@ const Workspace = memo(function Workspace(props: {
           if (next !== null) setTab(next);
         }}
         className={cn(
-          "flex h-[85dvh] min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel lg:h-auto",
+          // Lower than the page's pane also on a phone and zoomed in: a finger or a wheel
+          // finds the page beside it, whose controls are above, however long its list is.
+          "flex h-[60dvh] min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel lg:h-auto",
           map ? null : "lg:mx-auto lg:w-full lg:max-w-5xl lg:flex-1",
         )}
       >

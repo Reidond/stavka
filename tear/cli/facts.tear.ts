@@ -127,7 +127,7 @@ const CASES: Readonly<Record<string, Case>> = {
       },
     }),
     says: ["Inference rejected the key for this tier"],
-    never: ["back in LLM mode"],
+    never: ["back in AI mode"],
   },
   "the end of a mission without a grant": {
     on: "stderr",
@@ -192,7 +192,7 @@ const CASES: Readonly<Record<string, Case>> = {
   "a refused game that has been silent since": {
     args: ["session", "show", ...ONE],
     told: answer(S, { summary: { refusal: REFUSAL, connected: false } }),
-    says: ["The game was refused at", "Restart the game server"],
+    says: ["The game was last refused at", "Restart the game server"],
     never: ["stopped sending ticks"],
   },
   "a refused game whose grant ran out": {
@@ -200,7 +200,7 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(S, {
       summary: { refusal: REFUSAL, mode: "rule", grant: { requests_used: 500 } },
     }),
-    says: ["The game was refused at", "Restart the game server"],
+    says: ["The game was last refused at", "Restart the game server"],
     never: ["The AI is not playing", "commander has the session"],
   },
   "a refused game in the list": {

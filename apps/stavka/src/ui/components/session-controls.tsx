@@ -16,6 +16,7 @@ import {
   grantAcknowledgesSquads,
   grantActionLabel,
   grantDialog,
+  grantEnding,
   grantHint,
   grantNotice,
   GRANT_REACH,
@@ -37,7 +38,7 @@ import {
 } from "../session-view";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
-  if (props.mode === "llm") return <Badge tone="accent">LLM</Badge>;
+  if (props.mode === "llm") return <Badge tone="accent">AI</Badge>;
   if (props.mode === "degraded") return <Badge tone="orange">Degraded</Badge>;
   return <Badge tone="neutral">Rules</Badge>;
 }
@@ -91,33 +92,34 @@ export function PauseNotices(props: {
   }
   return (
     <div className="flex shrink-0 flex-col gap-2">
-      {notices.map((notice) => (
-        // The Commander's own word for the cause stays a hover away.
-        <div key={notice.kind} title={notice.reason ?? undefined}>
-          <Banner
-            tone={notice.tone === "error" ? "error" : "warn"}
-            title={notice.title}
-            {...(props.room === true || notice.kind === "refused"
-              ? { description: notice.lasting }
-              : {})}
-            ticking={props.room === true ? `${notice.retry}${retryAt(notice.until_ms)}` : ""}
-            action={
-              notice.action.opens !== "grant" ? (
-                <RouteLink
-                  to={`/${notice.action.opens}`}
-                  className="font-medium text-fg underline underline-offset-2"
-                >
-                  {notice.action.label}
-                </RouteLink>
-              ) : (
-                <Button size="sm" variant="primary" onClick={() => props.onRenew?.()}>
-                  {notice.action.label}
-                </Button>
-              )
-            }
-          />
-        </div>
-      ))}
+      {notices.map((notice) => {
+        const whole = props.room === true || notice.kind === "refused";
+        return (
+          // The Commander's own word for the cause stays a hover away.
+          <div key={notice.kind} title={notice.reason ?? undefined}>
+            <Banner
+              tone={notice.tone === "error" ? "error" : "warn"}
+              title={notice.title}
+              {...(whole ? { description: notice.lasting } : {})}
+              ticking={whole ? `${notice.retry}${retryAt(notice.until_ms)}` : ""}
+              action={
+                notice.action.opens !== "grant" ? (
+                  <RouteLink
+                    to={`/${notice.action.opens}`}
+                    className="font-medium text-fg underline underline-offset-2"
+                  >
+                    {notice.action.label}
+                  </RouteLink>
+                ) : (
+                  <Button size="sm" variant="primary" onClick={() => props.onRenew?.()}>
+                    {notice.action.label}
+                  </Button>
+                )
+              }
+            />
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -169,12 +171,14 @@ export function ConnectionBadge(props: { readonly summary: SessionSummary }) {
 /**
  * The AI grant: requests used of the budget, as numbers and a bar, the time it
  * has left, and the missions it covers. A grant that is spent, expired or about
- * to end is in the warning colour, and says which.
+ * to end is in the warning colour, and says which; the last is also read out
+ * when it comes to that.
  */
 export function GrantSummary(props: { readonly summary: SessionSummary; readonly now: number }) {
   const grant = props.summary.grant;
   if (grant === null) return <span className="text-fg-subtle">Not granted</span>;
   const standing = grantStanding(grant, props.now);
+  const ending = grantEnding(props.summary, props.now);
   // Once the mission has ended nothing runs on a grant for it alone: its end is no news.
   const warn =
     standing !== "live" && (!props.summary.mission_ended || grant.later_missions === true);
@@ -204,6 +208,7 @@ export function GrantSummary(props: { readonly summary: SessionSummary; readonly
         }
       />
       <span className={warn ? "max-w-72 text-xs" : "max-w-72 text-xs text-fg-muted"}>
+        <span role="status">{ending === null ? "" : `The grant is ${ending}. `}</span>
         {grantReachText(grant, props.now)}
       </span>
     </span>
@@ -321,7 +326,7 @@ export function SessionControls(props: {
             title={blocked ?? undefined}
             onClick={() => void setMode.run("llm")}
           >
-            Switch to LLM
+            Switch to AI
           </Button>
         ) : rules !== null ? (
           <ConfirmAction
