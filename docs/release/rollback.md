@@ -82,6 +82,24 @@ so.
 A rollback loses no session. An older Commander and inference read what newer
 ones stored and drop what they do not know. Nothing below is deleted.
 
+- **Addon, back to `6c9e3fc`**, on the game server's next start. Besides the
+  squads that vanish beside players (above), with the Workers of today (read in
+  both addons, not run):
+  - A refused key (401 or 403) stops the bridge at once, until the next mission
+    starts. The newer addon asks again for ten minutes first.
+  - A grant that ends stops the HQ bridge: the seat goes back to the game's own
+    commander, and a new grant in the same match does nothing. The newer addon
+    lends the seat and goes on asking.
+  - A tick that a script error cut off stops the bridge ("Empty protocol
+    envelope"). The newer addon builds the tick again (#369) and answers the
+    order as failed (#412).
+  - `player_faction` in the profile is not read: players may join every side.
+  - The HQ seat's squads are not kept awake. With a player on the server, squads
+    far from every player stand still and take nothing.
+  - `intent` and `report_ended_tasks` are not read: no line of the general on
+    the map, no popups, and the general does not hear how its tasks ended.
+  - Direct squads: `max_active_units` is the profile's number, whatever the
+    engine's AI limit holds, and no squad is refused at that limit.
 - **App.** The decisions, commands and matches pages and Forget, until it is
   forward again.
 - **Commander.** A grant for later missions: it ends with the running mission.
