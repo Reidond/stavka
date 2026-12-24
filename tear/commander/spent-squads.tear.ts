@@ -3,9 +3,10 @@
 // it. Once they fill the cap they are worn down, an enemy comes near or into
 // the base (which then reads `contested`, seen by a squad or not, for two
 // minutes and more), a player takes a squad, the game refuses to remove one
-// because a player would see it, or has no room for another in the place of one
-// that left. A worn squad goes when none of that stands against it, and never
-// otherwise. That a player is in the game does not: where they are only the
+// because a player would see it, fails at it, or has no room for another in the
+// place of one that left. A worn squad goes when none of that stands against it,
+// and never otherwise. An order that reached the game too late is no refusal:
+// the squad may go at the next look. That a player is in the game does not: where they are only the
 // game knows.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
@@ -26,6 +27,9 @@ const LATER_MOST = 4;
 
 type Enemy = "seen" | "unseen" | null;
 
+/** What a squad that is to go is answered with (`packages/protocol/README.md`); null: it goes. */
+type Refusal = "cannot_despawn_now" | "script_error" | "order_too_old" | null;
+
 type Act =
   | { readonly op: "tick" }
   /** The next report comes `LATER_SECONDS` after the last. */
@@ -38,8 +42,8 @@ type Act =
   | { readonly op: "player"; readonly inGame: boolean }
   /** A player takes the weakest squad, and gives it back. */
   | { readonly op: "hold"; readonly squad: string | null }
-  /** The game refuses to remove a squad, or no longer. */
-  | { readonly op: "refuse"; readonly refuses: boolean }
+  /** From now on the game answers so when a squad is to go. */
+  | { readonly op: "refuse"; readonly refusal: Refusal }
   /** The game has room for the squads there are and no more, or for the whole cap. */
   | { readonly op: "crowd"; readonly crowded: boolean };
 
@@ -49,7 +53,7 @@ interface State {
   enemy: Enemy;
   inGame: boolean;
   held: string | null;
-  refuses: boolean;
+  refusal: Refusal;
   crowded: boolean;
   /** How often the clock was moved. */
   later: number;
@@ -94,7 +98,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     enemy: null,
     inGame: false,
     held: null,
-    refuses: false,
+    refusal: null,
     crowded: false,
     later: 0,
     awaited: false,
@@ -123,7 +127,13 @@ export default test<Act, State, { stavka: typeof stack }>({
         : [choice<Act>({ op: "enemy", enemy: null }, 3)]),
       choice<Act>({ op: "player", inGame: !state.inGame }, 1),
       choice<Act>({ op: "hold", squad: state.held === null ? (weakest?.id ?? null) : null }, 1),
-      choice<Act>({ op: "refuse", refuses: !state.refuses }, 2),
+      ...(state.refusal === null
+        ? [
+            choice<Act>({ op: "refuse", refusal: "cannot_despawn_now" }, 1),
+            choice<Act>({ op: "refuse", refusal: "script_error" }, 1),
+            choice<Act>({ op: "refuse", refusal: "order_too_old" }, 2),
+          ]
+        : [choice<Act>({ op: "refuse", refusal: null }, 2)]),
       choice<Act>({ op: "crowd", crowded: !state.crowded }, state.crowded ? 1 : 3),
     ];
   },
@@ -137,7 +147,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (action.op === "enemy") state.enemy = action.enemy;
     if (action.op === "player") state.inGame = action.inGame;
     if (action.op === "hold") state.held = action.squad;
-    if (action.op === "refuse") state.refuses = action.refuses;
+    if (action.op === "refuse") state.refusal = action.refusal;
     if (action.op === "crowd") state.crowded = action.crowded;
     // The game carries out what has reached it.
     const receipts: Receipt[] = [];
@@ -153,9 +163,10 @@ export default test<Act, State, { stavka: typeof stack }>({
         });
         state.awaited = false;
         receipts.push({ command_id, status: "completed" });
-      } else if (state.refuses || squad === state.held) {
-        state.refused.push(squad);
-        receipts.push({ command_id, status: "failed", reason: "cannot_despawn_now" });
+      } else if (state.refusal !== null || squad === state.held) {
+        const reason = state.refusal ?? "cannot_despawn_now";
+        if (reason !== "order_too_old") state.refused.push(squad);
+        receipts.push({ command_id, status: "failed", reason });
       } else {
         state.squads = state.squads.filter(({ id }) => id !== squad);
         state.awaited = true;
