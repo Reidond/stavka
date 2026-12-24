@@ -37,7 +37,9 @@ export default test<Act, State, { stavka: typeof stack }>({
   services: ["llm"],
   state: () => ({ game: newGame(), lost: "no", looked: false }),
   choices(w): Choice<Act>[] {
-    const { game, lost } = w.state;
+    const { game, lost, looked } = w.state;
+    // The debrief is closed, and nobody writes to it any more.
+    if (looked) return [];
     if (game.acked === null) return [choice<Act>({ op: "tick" })];
     const { grant: shown, mission_ended: over } = (w.snapshots.stavka.detail as Detail).summary;
     const load = choice<Act>({ op: "load" });
