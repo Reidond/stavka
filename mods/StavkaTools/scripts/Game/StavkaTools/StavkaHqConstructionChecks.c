@@ -142,8 +142,9 @@ class StavkaHqConstructionChecks
 
   // The game made a base from this HQ: a new base of the faction near the
   // HQ point, with the game's relay range and two-way HQ traffic. Says
-  // nothing about the task; see TaskCompleted.
-  static string BaseBuilt(string engineFaction, string taskId)
+  // nothing about the task; see TaskCompleted. With `hears` it is enough that
+  // it hears the HQ, as the game asks before it lets a base be ordered.
+  static string BaseBuilt(string engineFaction, string taskId, bool hears = false)
   {
     StavkaHqBuild build = Build(engineFaction, taskId);
     if (!build) return "no build " + taskId;
@@ -152,6 +153,7 @@ class StavkaHqConstructionChecks
     if (!base) return taskId + " has no base the game made";
     if (base.GetRadioRange() <= 1) return "base radio range " + base.GetRadioRange().ToString();
     SCR_CampaignFaction own = SCR_CampaignFaction.Cast(GetGame().GetFactionManager().GetFactionByKey(engineFaction));
+    if (hears && own && base.IsHQRadioTrafficPossible(own)) return "";
     if (!own || !base.IsHQRadioTrafficPossible(own, SCR_ERadioCoverageStatus.BOTH_WAYS)) return "base has no two-way HQ radio";
     return "";
   }

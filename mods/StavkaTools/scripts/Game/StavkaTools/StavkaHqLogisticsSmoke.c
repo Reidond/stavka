@@ -665,7 +665,7 @@ class StavkaHqLogisticsSmoke
           Holds(StavkaHqConstructionChecks.ActivityIs(engine, taskId, 1, working, "building", 1), engine + ": while building, the activity is the crew, " + working.ToString() + " living members, building, one vehicle");
         }
       }
-      if (!StavkaHqConstructionChecks.BaseBuilt(engine, taskId).IsEmpty())
+      if (!StavkaHqConstructionChecks.BaseBuilt(engine, taskId, Depot()).IsEmpty())
       {
         Late(now, BUILT_SECONDS, engine + ": the soldiers build the HQ and the game makes its base");
         return;
@@ -680,14 +680,17 @@ class StavkaHqLogisticsSmoke
       bool returned = executor3 && executor3.Lessee(squadId).IsEmpty();
       SCR_CampaignMilitaryBaseComponent made = build.madeBase;
       bool registered = made && made.GetFaction() && made.GetFaction().GetFactionKey() == engine && made.IsInitialized();
-      string baseWhy = StavkaHqConstructionChecks.BaseBuilt(engine, taskId);
+      // The depot may lie farther off than the new base's own radio reaches.
+      string baseWhy = StavkaHqConstructionChecks.BaseBuilt(engine, taskId, Depot());
+      string radio = "HQ radio both ways";
+      if (Depot()) radio = "it hears the HQ";
       string hqWhy = StavkaHqConstructionChecks.HqRecorded(engine, taskId);
       string outcome = StavkaHqConstructionChecks.TaskOutcome(engine, taskId);
       string doneWhy = StavkaHqConstructionChecks.Outcome(engine, taskId);
       // A bounded wait after positive built evidence, then the verdicts.
       bool settled = returned && registered && baseWhy.IsEmpty() && hqWhy.IsEmpty() && outcome != "unobserved" && !doneWhy.IsEmpty();
       if (!settled && now - phaseAt <= SETTLE_BUILT_SECONDS) return;
-      Holds(baseWhy, engine + ": the game made a new base of the faction, relay above 1, HQ radio both ways");
+      Holds(baseWhy, engine + ": the game made a new base of the faction, relay above 1, " + radio);
       Holds(hqWhy, engine + ": the game's Establish task " + taskId + " holds the layout as its HQ");
       Check(registered, engine + ": the new base is registered and the faction's", BaseName(made));
       Print("[StavkaHqLogisticsSmoke] " + taskId + " outcome as the game set it: " + outcome + ".", LogLevel.NORMAL);
@@ -703,6 +706,12 @@ class StavkaHqLogisticsSmoke
       Expansion();
       if (firstTruck && !Wrecked(firstTruck)) Check(!CountedDown(firstTruck), engine + ": the game does not count the truck of " + taskId + " down for its clean-up");
       float left = wall - (now - startedAt);
+      if (caseName == "bought")
+      {
+        caseTriggered = true;
+        caseClosed = true;
+        CaseCheck(firstTruck && firstTruck == depotTruck, "the base is built with the bought truck");
+      }
       if (caseName == "left")
       {
         caseClosed = true;
