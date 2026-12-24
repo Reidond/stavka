@@ -16,6 +16,8 @@ import {
   MAX_LOG_LINES,
   runScenario,
   scenarioOf,
+  scriptErrorsTitle,
+  scriptErrorText,
   type ServerState,
   type ServerStatus,
   Slug,
@@ -23,7 +25,7 @@ import {
 import { Schema } from "effect";
 
 import type { HostUnreachableReason } from "../api";
-import { latency, span } from "./format";
+import { dateTime, latency, span } from "./format";
 
 type Tone = "green" | "red" | "orange" | "neutral";
 
@@ -220,6 +222,30 @@ export const bridgeView = (server: ServerStatus): BridgeView => {
         explanation: `${bridgeStopCause(status)}${said} ${stay} stopped until the server is restarted.`,
       };
     }),
+  };
+};
+
+/** What the Host page says about the errors in the addon's scripts. */
+export interface ScriptErrorsView {
+  readonly label: string;
+  /** `null` while there was none. */
+  readonly note: { readonly title: string; readonly text: string } | null;
+}
+
+/** `null` when the host does not say: the server is not running, or the agent is older than 0.7.0. */
+export const scriptErrorsView = (server: ServerStatus): ScriptErrorsView | null => {
+  const errors = server.script_errors;
+  if (errors === undefined || errors === null) return null;
+  const { last, partial } = errors;
+  if (last === null) {
+    return { label: partial ? "None in the part of the log the host read" : "None", note: null };
+  }
+  return {
+    label: `${partial ? "At least " : ""}${errors.count}`,
+    note: {
+      title: scriptErrorsTitle(errors),
+      text: `Last at ${dateTime(last.at_ms)}: ${scriptErrorText(last)}`,
+    },
   };
 };
 

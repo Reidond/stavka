@@ -78,6 +78,31 @@ export const BridgeSide = Schema.Struct({
 export type BridgeSide = typeof BridgeSide.Type;
 
 /**
+ * The errors in the addon's own scripts (`scripts/Game/Stavka/`) that the
+ * current server process wrote to its log. The engine ends the function an
+ * error happens in and the game goes on. Of the log it holds the engine's
+ * reason and the place in the script, never a line as it stands there, which
+ * may name a player.
+ */
+export const ScriptErrors = Schema.Struct({
+  count: Natural,
+  /** The agent did not read the whole log, so there may have been more. */
+  partial: Schema.Boolean,
+  /** The newest one; `null` when there was none. */
+  last: Schema.NullOr(
+    Schema.Struct({
+      /** When it got into the log, which can be a couple of minutes late, as for a bridge line. */
+      at_ms: Schema.NullOr(EpochMs),
+      reason: Message,
+      /** The innermost line of the addon's own scripts on its stack. */
+      file: Message,
+      line: Natural,
+    }),
+  ),
+});
+export type ScriptErrors = typeof ScriptErrors.Type;
+
+/**
  * Where the game server loads the addon from: `build`, the build installed on
  * the host, or `workshop`, the published addon its server configuration names,
  * which the game downloads itself. The agent installs nothing on the second.
@@ -117,6 +142,11 @@ export const ServerStatus = Schema.Struct({
    * of an agent older than 0.6.0 still decodes.
    */
   bridges: Schema.optionalKey(Schema.NullOr(Schema.Array(BridgeSide))),
+  /**
+   * `null` when the server is not running. Optional so that the reply of an
+   * agent older than 0.7.0 still decodes; its callers then say nothing of them.
+   */
+  script_errors: Schema.optionalKey(Schema.NullOr(ScriptErrors)),
   checked_at_ms: EpochMs,
 });
 export type ServerStatus = typeof ServerStatus.Type;

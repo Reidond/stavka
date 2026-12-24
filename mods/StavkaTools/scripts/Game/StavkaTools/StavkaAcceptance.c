@@ -41,6 +41,7 @@ modded class StavkaRuntime
 modded class SCR_BaseGameMode
 {
   protected ref StavkaSmoke m_StavkaSmoke;
+  protected ref StavkaFramesRun m_StavkaFramesRun;
   protected ref StavkaTrials m_StavkaTrials;
   protected ref StavkaCoreSmoke m_StavkaCoreSmoke;
   protected ref StavkaOffSmoke m_StavkaOffSmoke;
@@ -95,6 +96,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeMatches none|grant`: two matches in this
     // process (StavkaMatchesSmoke.c); super has started the bridge.
     if (StavkaSmokeRequested() && StavkaMatchesSmoke.Requested()) { m_StavkaMatchesSmoke = new StavkaMatchesSmoke(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeFrames match|stock|sites`: what Stavka costs
+    // the frames (StavkaFramesRun.c).
+    if (StavkaSmokeRequested() && StavkaFramesRun.Requested()) { m_StavkaFramesRun = new StavkaFramesRun(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeEvening MINUTES`: matches one after the other
     // for hours (StavkaEvening.c); super has started the bridges.
     if (StavkaSmokeRequested() && StavkaEvening.Requested()) { m_StavkaEvening = new StavkaEvening(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
@@ -186,6 +190,7 @@ modded class SCR_BaseGameMode
     }
     if (m_StavkaReporter) m_StavkaReporter.Update();
     if (m_StavkaSmoke) m_StavkaSmoke.Update(timeSlice);
+    if (m_StavkaFramesRun) m_StavkaFramesRun.Update(timeSlice);
     if (m_StavkaMatchesSmoke) m_StavkaMatchesSmoke.Update();
     if (m_StavkaEvening) m_StavkaEvening.Update();
     if (m_StavkaHqSmoke) m_StavkaHqSmoke.Update(timeSlice);
