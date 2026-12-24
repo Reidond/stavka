@@ -3,7 +3,8 @@
 // parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqRecruit 1 [-stavkaSmokeHqFaction US|USSR]
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
-// credentials, model or players; about six minutes.
+// credentials, model or players; about six minutes. A build's crew is asked for
+// as construction does it for a paid layout (SIMULATED: there is no build).
 //
 // The seat is a real bridge (StavkaRuntime) that declares hq_squads; only its
 // transport is the acceptance fixture. The side gets the control point nearest
@@ -28,7 +29,8 @@ class StavkaHqRecruitSmoke
   // the base: beside them, and still at the base.
   static const float CLEAR_METRES = 20;
   static const float SPAWN_METRES = 130;
-  static const float WALL_SECONDS = 10 * 60;
+  static const float WALL_SECONDS = 12 * 60;
+  static const string CREW_TASK = "recruit-smoke-build";
   static const int FAKE_PLAYER_ID = 4247;
   // Pays a fire team, but not also the soldiers a player may want there.
   static const int SHORT = 500;
@@ -48,10 +50,11 @@ class StavkaHqRecruitSmoke
   bool done;
   float startedAt = -1;
   float lastStep;
-  // settle | control | reach | poor | rich | march
+  // settle | control | reach | poor | rich | march | crew
   string phase = "settle";
   float phaseAt;
   int paid;
+  int refused;
   StavkaHqSquad marcher;
   vector marchFrom;
   // The squad recruited at the HQ, and where it stood up.
@@ -336,6 +339,25 @@ class StavkaHqRecruitSmoke
       if (first) March(first, firstFrom, home, "so do those of the squad recruited at the HQ");
       Words();
       Choices();
+      // One more task near the control point, which can pay for a squad. The HQ
+      // cannot, and a crew for a truck beside it is not raised so far away.
+      target = Nearest(point, false);
+      if (!target || !MakeTask(hq)) { Unproven("a crew that is refused holds up no squad", "no second base to seize"); Finish("no second task"); return; }
+      point.SetSupplies(point.GetSuppliesMax());
+      Enter("crew", now);
+      refused = executor.refusedRes;
+      waited = 0;
+    }
+    if (phase == "crew")
+    {
+      home.SetSupplies(0);
+      string why;
+      string crew = executor.Lease("the run", home.GetOwner().GetOrigin(), CREW_TASK, why);
+      if (crew.IsEmpty() && executor.recruits == paid && waited < RECRUIT_SECONDS) return;
+      string third = "no squad in " + Math.Round(waited).ToString() + " s";
+      if (executor.recruits > paid) third = "at " + executor.ledger[executor.ledger.Count() - 1].payer + " after " + Math.Round(waited).ToString() + " s";
+      Check(crew.IsEmpty() && executor.recruits > paid && executor.ledger[executor.ledger.Count() - 1].payer == StavkaHqSquads.BaseLabel(point), "a crew nobody can pay, asked for every second, holds up no squad for a Seize task", third + "; the crew: " + crew + why);
+      Check(executor.refusedRes - refused == 1, "and the crew itself is refused once a minute", (executor.refusedRes - refused).ToString() + " refusals");
       StavkaHq.Handler().SetFactionCommander(hq.OwnFaction(), FAKE_PLAYER_ID);
       Check(StavkaHqSeatView.ReportFor(hq.OwnFaction()).IsEmpty(), "nothing is told while a player commands the side", StavkaHqSeatView.ReportFor(hq.OwnFaction()));
       Finish("complete");
@@ -402,5 +424,15 @@ class StavkaHqRecruitSmoke
       file.Close();
     }
     Print("[StavkaHqRecruitSmoke] DONE " + status + " (" + why + ")", LogLevel.NORMAL);
+  }
+}
+
+// The run's own build has no task of the game.
+modded class StavkaHqSquads
+{
+  override bool LiveEstablish(string taskId, out string why)
+  {
+    if (taskId == StavkaHqRecruitSmoke.CREW_TASK) return true;
+    return super.LiveEstablish(taskId, why);
   }
 }

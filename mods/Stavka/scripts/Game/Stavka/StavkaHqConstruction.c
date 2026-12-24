@@ -1380,7 +1380,7 @@ class StavkaHqConstruction
     if (!build.leaseHeld) return;
     build.leaseHeld = false;
     StavkaHqSquads squads = StavkaHqSquads.ForFaction(faction);
-    if (squads) squads.Return(build.squadId, LESSEE);
+    if (squads) squads.Return(build.squadId, LESSEE, build.madeBase);
   }
 
   // The squads layer ended a lease (a player took the squad, the seat was

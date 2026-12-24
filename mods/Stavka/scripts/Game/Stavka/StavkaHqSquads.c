@@ -46,6 +46,8 @@
 //   Stavka selected (Lease): idle first, recruited through the same gates and
 //   price otherwise. A lease ends by the lessee's Return, once, or by the
 //   game (GetOnLeaseEnded): a player, a suspension, a release, the squad lost.
+// - The squad that built a base stays free for a moment for the control point
+//   that base brought into reach (Await): nobody is nearer to it.
 
 class StavkaHqSquad
 {
@@ -84,8 +86,9 @@ class StavkaHqSquad
   bool dropped;
   float dropDistance;
   string dropReason;
-  // Since when it holds its target.
+  // Since when it holds its target, and when it last had the order to.
   float heldSince;
+  float holdGivenAt;
   // moving | holding: what a suspension interrupted, "" when nothing.
   string interrupted;
   // A task this squad gave up on, and until when.
@@ -111,6 +114,11 @@ class StavkaHqSquad
   // Who holds it on lease (phase leased) and for which Establish task.
   string lessee;
   string leaseTask;
+  // The base it just built, the control point that base brought into reach, or
+  // null, and until when it stays free for that point's task (Await).
+  SCR_CampaignMilitaryBaseComponent built;
+  SCR_CampaignMilitaryBaseComponent opened;
+  float openedUntil;
   // Its soldiers that Stavka keeps awake (StayAwake), and the permanent LOD
   // each had before.
   ref map<AIAgent, int> awake = new map<AIAgent, int>();
@@ -190,6 +198,9 @@ class StavkaHqSquads
   static const float RECRUIT_SECONDS = 15;
   static const float REFUSED_SECONDS = 60;
   static const int SQUADS_PER_TASK = 2;
+  // Fewer live soldiers do not take up one of these two places: a last survivor
+  // would keep a whole squad away.
+  static const int PLACE_SOLDIERS = 2;
   // One task's recruitments: its two squads and one replacement of each. Then
   // none for as long as a side must hold its control points to win
   // (m_fVictoryTimer 900); squads that are free still go there.
@@ -216,6 +227,9 @@ class StavkaHqSquads
   // A squad holds a base at least this long after it was taken: the game
   // sends the defenders that are left to take it back.
   static const float HOLD_SECONDS = 300;
+  // A squad that did not get to the base it is to hold has the order again after
+  // this.
+  static const float HOLD_AGAIN_SECONDS = 60;
   // A task no squad is on for this long, a refused recruitment long, may draw
   // a squad from a base it holds.
   static const float UNMANNED_SECONDS = 60;
@@ -224,6 +238,10 @@ class StavkaHqSquads
   // long. Not measured towards the base: the way there may lead round a bay. The
   // middle of the squad, not one soldier: one may be left behind.
   static const float STILL_METRES = 10;
+  // A squad that built a base stays free this long for the task of the control
+  // point the base brought into reach, with at least this many soldiers.
+  static const float OPENED_SECONDS = 30;
+  static const int OPENED_SOLDIERS = 3;
   static const float STUCK_SECONDS = 120;
   // The threat the game counts for a soldier who is shot at, aimed at or near an
   // explosion, from where it calls them alerted (SCR_AIThreatSystem).
@@ -290,9 +308,11 @@ class StavkaHqSquads
   bool stopped;
   int sequence;
   float nextRecruit;
-  // After a refused recruitment for a Seize task, the next try for one. A
-  // build's crew does not wait for it.
+  // After a refused recruitment for a Seize task, the next try for one, and
+  // after a refused crew the next try for a crew. Neither waits for the other:
+  // the base that cannot pay a crew need not be the one that pays a squad.
   float nextSeize;
+  float nextCrew;
   string lastRefusal;
   float lastCapacity;
   string printedCapacity;
@@ -886,6 +906,17 @@ class StavkaHqSquads
         continue;
       }
       if (inControl) EndFlights(squad);
+      // One soldier in the area is enough to arrive, and the others may never get
+      // there. With nobody in the area of a base that is still to be taken, the
+      // squad is on its way again. A base that is gone (its side took it down) ends
+      // the task, and Issue then has another for the squad.
+      if (squad.target && squad.phase == "holding" && !squad.taskId.IsEmpty() && OwnerOf(squad.target) != faction && Nearest(squad, squad.target.GetOwner().GetOrigin()) > SeizeRadius(squad.target))
+      {
+        squad.phase = "moving";
+        squad.wentFrom = Middle(squad);
+        squad.lastProgressAt = now;
+        Log(squad.id + " has nobody in " + BaseLabel(squad.target) + "'s seizing area any more; it is on its way again.");
+      }
       if (squad.phase != "moving" || !squad.target) continue;
       float distance = vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin());
       vector middle = Middle(squad);
@@ -938,12 +969,14 @@ class StavkaHqSquads
     return null;
   }
 
-  int SquadsOn(string taskId)
+  // The squads on the task with at least `soldiers` alive, or whose soldiers are
+  // still to come.
+  int SquadsOn(string taskId, int soldiers = 0)
   {
     int count;
     foreach (StavkaHqSquad squad : squads)
     {
-      if (squad.taskId == taskId && (squad.phase == "moving" || squad.phase == "holding")) count++;
+      if (squad.taskId == taskId && (squad.phase == "moving" || squad.phase == "holding") && (!squad.everAlive || squad.alive >= soldiers)) count++;
     }
     return count;
   }
@@ -962,7 +995,7 @@ class StavkaHqSquads
     {
       if (!task.live || task.verdict != "can_capture") continue;
       if (taskId == squad.bannedTask && now < squad.bannedUntil) continue;
-      int count = SquadsOn(taskId);
+      int count = SquadsOn(taskId, PLACE_SOLDIERS);
       if (count >= SQUADS_PER_TASK) continue;
       float distance = vector.DistanceXZ(from, task.base.GetOwner().GetOrigin());
       bool point = task.base.IsControlPoint();
@@ -1012,14 +1045,13 @@ class StavkaHqSquads
       if (squad.phase == "holding" && squad.taskId.IsEmpty() && OwnerOf(squad.target) != faction)
         Idle(squad, BaseLabel(squad.target) + " is not " + faction + "'s any more");
     }
-    int waiting = Waiting();
     StavkaHqTask unmanned;
     StavkaHqSquad spare;
     foreach (string taskId, StavkaHqTask task : tasks)
     {
       if (!task.live || task.verdict != "can_capture" || SquadsOn(taskId) > 0) { task.unmannedSince = -1; continue; }
       if (task.unmannedSince < 0) task.unmannedSince = now;
-      if (waiting > 0 || now - task.unmannedSince < UNMANNED_SECONDS) continue;
+      if (Waiting(taskId, now) > 0 || now - task.unmannedSince < UNMANNED_SECONDS) continue;
       if (unmanned && (unmanned.base.IsControlPoint() || !task.base.IsControlPoint())) continue;
       StavkaHqSquad found = Spare(task, now);
       if (!found) continue;
@@ -1049,10 +1081,77 @@ class StavkaHqSquads
     }
   }
 
+  // A new base may bring a control point into reach: it lies in the base's own
+  // radio range and in that of no other base of the network. Its task comes some
+  // seconds later, and nobody is nearer than the squad that built the base, unless
+  // another one is free there: so it takes no other task and no lease until then.
+  void Await(StavkaHqSquad squad, SCR_CampaignMilitaryBaseComponent built)
+  {
+    SCR_CampaignFaction own = OwnFaction();
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    if (!own || !campaign || !campaign.GetBaseManager()) return;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases);
+    squad.opened = null;
+    float nearest = float.MAX;
+    foreach (SCR_CampaignMilitaryBaseComponent point : bases)
+    {
+      if (!point || !point.IsInitialized() || !point.IsControlPoint()) continue;
+      vector there = point.GetOwner().GetOrigin();
+      float distance = vector.DistanceXZ(Position(squad), there);
+      if (distance >= nearest || vector.DistanceXZ(built.GetOwner().GetOrigin(), there) > built.GetRadioRange()) continue;
+      bool before = false;
+      foreach (SCR_CampaignMilitaryBaseComponent held : bases)
+      {
+        if (!held || held == built || !held.IsInitialized() || held.GetCampaignFaction() != own || !held.IsHQRadioTrafficPossible(own)) continue;
+        if (vector.DistanceXZ(held.GetOwner().GetOrigin(), there) <= held.GetRadioRange()) before = true;
+      }
+      if (before) continue;
+      nearest = distance;
+      squad.opened = point;
+    }
+    if (!squad.opened) return;
+    foreach (StavkaHqSquad other : squads)
+    {
+      if (other != squad && other.phase == "idle" && other.alive > 0 && vector.DistanceXZ(Position(other), squad.opened.GetOwner().GetOrigin()) < nearest) { squad.opened = null; return; }
+    }
+    squad.built = built;
+    squad.openedUntil = Now() + OPENED_SECONDS;
+    if (Awaits(squad)) Log(squad.id + " stays free up to " + OPENED_SECONDS.ToString() + " s for " + BaseLabel(squad.opened) + ", " + Math.Round(nearest).ToString() + " m away: the base it built brought it into reach.");
+  }
+
+  // Whether the squad stays free for that control point now. Once it does not,
+  // that is over.
+  bool Awaits(StavkaHqSquad squad)
+  {
+    if (!squad.opened) return false;
+    if (squad.phase == "idle" && squad.alive >= OPENED_SOLDIERS && Now() < squad.openedUntil && OwnerOf(squad.built) == faction && OwnerOf(squad.opened) != faction && CaptureVerdict(squad.opened) == "can_capture") return true;
+    squad.opened = null;
+    return false;
+  }
+
+  // The task it stays free for is there: it takes it before anybody else does.
+  void TakeOpened(float now)
+  {
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (!Awaits(squad)) continue;
+      foreach (string taskId, StavkaHqTask task : tasks)
+      {
+        if (!task.live || task.base != squad.opened) continue;
+        if (GetOut(squad, now)) break;
+        squad.opened = null;
+        if (SquadsOn(taskId, PLACE_SOLDIERS) < SQUADS_PER_TASK) Seize(squad, taskId, now, false);
+        break;
+      }
+    }
+  }
+
   // Orders, from what was observed, only in control and only for a task that
   // is live now.
   void Issue(StavkaHq hq, float now)
   {
+    TakeOpened(now);
     foreach (StavkaHqSquad squad : squads)
     {
       if (!InControl(hq)) return;
@@ -1092,13 +1191,29 @@ class StavkaHqSquads
       }
       if (squad.phase == "idle" && squad.alive > 0)
       {
-        if (GetOut(squad, now)) continue;
+        if (GetOut(squad, now) || Awaits(squad)) continue;
         string next = NeediestTask(squad, now);
         if (!next.IsEmpty()) Seize(squad, next, now, false);
       }
     }
     Turn(now);
     Release(now);
+    HoldAgain(now);
+  }
+
+  // The task may end while a squad is still far away, and it then holds the base
+  // from there. When its walk fails, the game completes the order all the same.
+  void HoldAgain(float now)
+  {
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.phase != "holding" || !squad.taskId.IsEmpty() || !squad.target || now - squad.holdGivenAt < HOLD_AGAIN_SECONDS || HasOwnWaypoint(squad)) continue;
+      if (Nearest(squad, squad.target.GetOwner().GetOrigin()) <= SeizeRadius(squad.target)) continue;
+      float since = squad.heldSince;
+      Log(squad.id + " did not get to " + BaseLabel(squad.target) + ", " + Math.Round(vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin())).ToString() + " m away; it has the order again.");
+      Hold(squad, squad.target, now);
+      squad.heldSince = since;
+    }
   }
 
   // The way to a task ended before the base: the engine dropped the waypoint, or
@@ -1392,6 +1507,7 @@ class StavkaHqSquads
     squad.target = base;
     squad.phase = "holding";
     squad.heldSince = now;
+    squad.holdGivenAt = now;
     Log(squad.id + " holds " + BaseLabel(base) + ".");
   }
 
@@ -1626,12 +1742,15 @@ class StavkaHqSquads
     Log("no recruitment: " + why + ".");
   }
 
-  int Waiting()
+  // The squads free for any task: not one that stays free for its control point.
+  // With a task, nor one that gave up on it lately.
+  int Waiting(string taskId = "", float now = 0)
   {
     int count;
     foreach (StavkaHqSquad squad : squads)
     {
-      if (squad.phase == "idle" && squad.alive > 0) count++;
+      if (squad.phase != "idle" || squad.alive == 0 || Awaits(squad)) continue;
+      if (taskId.IsEmpty() || taskId != squad.bannedTask || now >= squad.bannedUntil) count++;
     }
     return count;
   }
@@ -1654,11 +1773,10 @@ class StavkaHqSquads
   StavkaHqTask ShortOfSquads(float now)
   {
     StavkaHqTask wanted;
-    int waiting = Waiting();
     foreach (string id, StavkaHqTask task : tasks)
     {
       if (!task.live || task.verdict != "can_capture") continue;
-      if (now < task.restUntil || SquadsOn(id) + waiting >= SQUADS_PER_TASK) continue;
+      if (now < task.restUntil || SquadsOn(id, PLACE_SOLDIERS) + Waiting(id, now) >= SQUADS_PER_TASK) continue;
       if (task.base.IsControlPoint()) return task;
       if (!wanted) wanted = task;
     }
@@ -1863,7 +1981,8 @@ class StavkaHqSquads
 
   // The idle squad nearest `near` that may be leased, or null. Membership
   // and player precedence are read again now, not from the last tick, so a
-  // squad a player took since is never lent. Never the squad `avoid`.
+  // squad a player took since is never lent. Never the squad `avoid`, nor one
+  // that stays free for a control point (Await).
   StavkaHqSquad IdleNear(vector near, string avoid = "")
   {
     StavkaHqSquad best;
@@ -1872,7 +1991,7 @@ class StavkaHqSquads
     {
       if (squad.phase != "idle" || !squad.group || !squad.lessee.IsEmpty() || squad.id == avoid) continue;
       Track(squad);
-      if (squad.alive <= 0 || !PlayerHold(squad).IsEmpty() || OutsideOrder(squad)) continue;
+      if (squad.alive <= 0 || !PlayerHold(squad).IsEmpty() || OutsideOrder(squad) || Awaits(squad)) continue;
       float distance = vector.DistanceXZ(Position(squad), near);
       if (distance < bestDistance) { bestDistance = distance; best = squad; }
     }
@@ -1889,7 +2008,8 @@ class StavkaHqSquads
     why = LeaseGate();
     if (!why.IsEmpty()) return false;
     if (IdleNear(near)) return true;
-    if (Now() < nextRecruit) { why = "the next recruitment is in " + Math.Ceil(nextRecruit - Now()).ToString() + " s"; return false; }
+    float next = Math.Max(nextRecruit, nextCrew);
+    if (Now() < next) { why = "the next recruitment is in " + Math.Ceil(next - Now()).ToString() + " s"; return false; }
     string kind;
     SCR_EntityCatalogEntry entry;
     bool bootstrap;
@@ -1924,7 +2044,8 @@ class StavkaHqSquads
     StavkaHqSquad squad = IdleNear(near, avoid);
     if (!squad)
     {
-      if (now < nextRecruit) { why = "the next recruitment is in " + Math.Ceil(nextRecruit - now).ToString() + " s"; return ""; }
+      float next = Math.Max(nextRecruit, nextCrew);
+      if (now < next) { why = "the next recruitment is in " + Math.Ceil(next - now).ToString() + " s"; return ""; }
       string kind;
       SCR_EntityCatalogEntry entry;
       int cost;
@@ -1932,7 +2053,7 @@ class StavkaHqSquads
       bool bootstrap;
       vector at;
       SCR_ResourceConsumer consumer;
-      if (!Recruitable(near, true, why, kind, entry, cost, source, bootstrap, at, consumer)) { Refuse(why, kind == "capacity"); nextRecruit = now + REFUSED_SECONDS; return ""; }
+      if (!Recruitable(near, true, why, kind, entry, cost, source, bootstrap, at, consumer)) { Refuse(why, kind == "capacity"); nextCrew = now + REFUSED_SECONDS; return ""; }
       squad = Hire(establishTaskId, entry, cost, source, bootstrap, at, consumer, now);
       if (!squad) { why = "the squad could not be recruited"; return ""; }
     }
@@ -1977,8 +2098,9 @@ class StavkaHqSquads
   }
 
   // The lessee gives the squad back, exactly once; it waits for a task. A
-  // second Return, or one by anyone else, changes nothing.
-  bool Return(string squadId, string lessee)
+  // second Return, or one by anyone else, changes nothing. `built`: the base it
+  // made meanwhile, or null.
+  bool Return(string squadId, string lessee, SCR_CampaignMilitaryBaseComponent built = null)
   {
     StavkaHqSquad squad = Find(squadId);
     string why;
@@ -1991,6 +2113,7 @@ class StavkaHqSquads
     // A loan that got too long: the lessee may see it before Suspend does.
     if (suspended) squad.phase = "suspended";
     Log(squad.id + " is returned by " + lessee + "; it waits for a task.");
+    if (built && squad.phase == "idle") Await(squad, built);
     return true;
   }
 
@@ -2110,6 +2233,7 @@ class StavkaHqSquads
         if (squad.waypoint) cleared++;
         ClearOwn(squad);
         squad.interrupted = "";
+        squad.opened = null;
         if (squad.phase == "moving" || squad.phase == "holding") squad.interrupted = squad.phase;
         if (squad.phase != "player" && squad.phase != "lost" && squad.phase != "outside") squad.phase = "suspended";
       }

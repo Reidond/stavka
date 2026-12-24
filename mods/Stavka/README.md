@@ -1166,6 +1166,19 @@ change, the task's completion and the victory.
   With an empty truck it would keep 970, and an HQ that holds 1000 could never
   pay a squad; so it keeps at most what a full store has left after one squad
   (700 of 1000).
+- **The builders take their control point.** A new base may bring a control point
+  into reach: one in that base's own radio range and in that of no other base of
+  the side. The Seize task for it is made some seconds later. The squad that built
+  the base stands about 1 km from the point, so it stays free for that task for up
+  to 30 s (`StavkaHqSquads.Await`): it takes no other task and no lease meanwhile.
+  - Only with at least three soldiers, and only if no other free squad is nearer
+    to the point.
+  - It ends at once when a player takes or orders the squad, when Stavka loses
+    control of the seat, and when the new base is lost.
+  - The next build takes another squad, or recruits its crew as it does with no
+    free squad. If it can do neither, no Establish task is offered until the 30 s
+    are over.
+  - If no task comes in time, the squad takes what is there, as any other.
 - **Four squads per task.** A task gets its two squads and one replacement of
   each. Then none is recruited for it for 900 s, the time a side has to hold its
   control points to win. A squad that is free still goes there.
@@ -1212,7 +1225,8 @@ change, the task's completion and the victory.
   - `CanRequestAI`, the size of the requester's group.
   In their place: at most one recruitment per faction every 15 s (60 s after
   a refusal), and at most two squads per task. A refused squad for a Seize task
-  does not make a build's crew wait.
+  does not make a build's crew wait, nor a refused crew a squad: another base may
+  pay it.
 - **Bases AI cannot take.** A base whose seizing component requires a player
   (`m_bCapturingRequiresPlayer`; on Everon HQC only Saules) gets no squad and
   no spending. Its options carry `"squads":"cannot_capture"`, and are listed
@@ -1221,8 +1235,10 @@ change, the task's completion and the victory.
   takes a live task on a control point before any other, then the task with the
   fewest squads, then the nearest. The next squad is recruited for a control
   point first as well. One that has its two squads holds nobody back from other
-  tasks. A squad on its way to another base turns to a control point that opens
-  meanwhile (a build brings it into reach), but only to one nearer than its base.
+  tasks. A squad with one soldier left goes on, but is not one of the two: another
+  is sent beside it. A squad on its way to another base turns to a control point
+  that opens meanwhile (a build brings it into reach), but only to one nearer than
+  its base.
 - **Orders only while in control, for live tasks.** Each second it first
   observes members, waypoints, owners and tasks, then, only if in control,
   gives orders.
@@ -1234,9 +1250,9 @@ change, the task's completion and the victory.
     by the game, is not counted, gives no position and takes no task. Stavka
     never pulls them back.
   - A soldier a player recruits is that player's. The others keep their task,
-    and no squad is recruited in their place. Only a crew on lease stops: its
-    lease ends, and the others wait for a task. The game leaves a soldier the
-    player lets go without a group, and Stavka does not take them back.
+    and while two are left no squad is recruited in their place. Only a crew on
+    lease stops: its lease ends, and the others wait for a task. The game leaves a
+    soldier the player lets go without a group, and Stavka does not take them back.
   - A squad with no live soldier left in its group is lost: it takes no task
     and holds no capacity. If the game puts a soldier back in the group, the
     squad works again.
@@ -1248,7 +1264,9 @@ change, the task's completion and the victory.
   player or an outside order, or while Stavka is not in control.
 - **Arrived.** The game completes a move waypoint when any one member is
   there. The squad has then arrived, also when the others are far behind: it
-  gets its Defend waypoint, and they follow.
+  gets its Defend waypoint, and they follow. When nobody is in the area any more
+  and the base is not taken yet (the one who was there died, say), the squad is on
+  its way again: the next two rules hold for it.
 - **Dropped waypoints.** A waypoint the engine drops with nobody in the seizing
   area (the `EMoveError` is logged) is given again, up to three times: to the
   base's own position, to the side of the area the squad comes from, and to the
@@ -1257,12 +1275,17 @@ change, the task's completion and the victory.
   back and to one side, the next time to the other, until its leader is 10 m
   away, at most 15 s. A squad that got more than 10 m closer to the base since
   has its three tries again. After the last one it leaves that task for 300 s,
-  or for 60 s when no other task is open for it.
+  or for 60 s when no other task is open for it. Meanwhile it does not count as free
+  for that task, so another squad is recruited for it or leaves its base for it.
 - **Standing still.** A squad whose middle gets no further than 10 m in 120 s has
   one new order, after a step aside, and then leaves the task in the same way,
   so another squad may have it. The time in which it fights does not count (one
   of it sees an enemy, or is under fire). One that stands still inside the seizing
   area holds there.
+- **A garrison that is not there yet.** When a base is taken while the squad is
+  still on its way, that squad holds it all the same, and walks on. When the engine
+  drops that order before anybody is in the seizing area, the squad has it again, at
+  most once a minute.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same
     tick.
@@ -1312,8 +1335,9 @@ stopped one, with its counters.
   counts it for no Seize task, and still watches it for player precedence.
 - `Transfer(squadId, from, to)` hands a lease on in one step, with no callback
   in between.
-- `Return(squadId, lessee)` gives the squad back exactly once, and it waits
-  for a task. A second Return, or one by anyone else, changes nothing and logs
+- `Return(squadId, lessee, built)` gives the squad back exactly once, and it waits
+  for a task. `built` is the base it made meanwhile, or `null` ("The builders take
+  their control point"). A second Return, or one by anyone else, changes nothing and logs
   `[Stavka] HQ squads <F>: Return of <squadId> by <lessee> refused: …`
   (a WARNING).
 - `GetOnLeaseEnded()` is invoked with (faction, squad id, lessee, why) when the
@@ -1354,6 +1378,7 @@ stopped one, with its counters.
 [Stavka] HQ squads US: recruited sq-US-1 ({84E5BBAB25EA23E5}Prefabs/Groups/BLUFOR/Group_US_FireTeam.et) at its HQ #AR-Campaign_MapLocation_MOB for task US_SeizeCampaignMilitaryBase_54; catalog price 300, supplies 1000 -> 700.
 [Stavka] HQ squads US: sq-US-1 moves on #AR-Campaign_MapLocation_Pier_Laruns for task US_SeizeCampaignMilitaryBase_54, 313 m away (from <...> to <...>, on navmesh).
 [Stavka] HQ squads US: sq-US-1 holds #AR-Campaign_MapLocation_Pier_Laruns.
+[Stavka] HQ squads US: sq-US-2 stays free up to 30 s for #AR-Campaign_MapLocation_PowerPlant, 990 m away: the base it built brought it into reach.
 [Stavka] HQ squads USSR: no recruitment: no held base can raise a squad for 300 supplies; #AR-Campaign_MapLocation_MOB has 700 and keeps 470.
 [Stavka] Capacity v1 f=US live=2 chars=8 tasks=1 assigned=2 moving=2 stuck=0 reached=0 captures=0 spawn_fail=0 refused_res=0 refused_cap=0 lost=0 wp_drop=0 orders=2 lag_ms=0
 ```

@@ -74,6 +74,8 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
 | `-stavkaSmokeHqLapse 1` | What squads do when the seat is lost and back | `stavka-hq-lapse-smoke-result.json` |
 | `-stavkaSmokeHqDrops 1` | What a squad does whose waypoint goes too early | `stavka-hq-drops-smoke-result.json` |
+| `-stavkaSmokeHqBuilder 1` | What the squad does that built a base | `stavka-hq-builder-smoke-result.json` |
+| `-stavkaSmokeHqWorn 1` | Squads that cannot do their task any more | `stavka-hq-worn-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
@@ -703,7 +705,7 @@ The crew that leaves its truck is checked in the handback run (case `drive`).
 ## A waypoint that goes before the squad is there
 
 `-stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about twelve minutes, with no
+`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about seventeen minutes, with no
 player. The seat's own code recruits one squad. A failed move is simulated with
 the call and the reason the game uses for one; the last case is the game's own.
 It checks that:
@@ -716,6 +718,12 @@ It checks that:
 - when one soldier stands at the waypoint and the others are 200 m behind, the
   game completes the waypoint, the squad has arrived, and the others follow into
   the seizing area;
+- when that one soldier is no longer there (the run moves him back) and the order is
+  dropped, the squad goes on to the base; when the order is still there and nobody
+  walks (the soldiers' AI is switched off), it has one new order after 120 s and then
+  leaves the task;
+- when the base it has arrived at is taken down (the game's own call for a dismantled
+  base), the squad takes the other open task;
 - a squad that an enemy squad pins on its way (nobody can be hurt, and both are put
   back when they leave their places) still has its task after 270 s. That a squad
   that only stands still leaves it is checked in the lapse run.
@@ -724,6 +732,38 @@ There is no case for a squad on its way whose AI the engine has switched off. Th
 seat wakes its squads every second (`StavkaHqSquads.StayAwake`), also when the
 engine's AI limit is full (measured: 16 sleeping soldiers, all awake within a
 second under a limit of 4), so none stays that way.
+
+## The squad that built a base
+
+`-stavkaSmoke 1 -stavkaSmokeHqBuilder 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqBuilderSmoke.c` on Conflict HQ Commander, about seven minutes, with no
+player; start it with `-stavkaReportStart US_5370_11064,USSR_2740_4040`. The fixture
+selects one Establish option, and the seat builds that base for real. A base that is
+no control point has a Seize task meanwhile. It checks that:
+
+- the squad that built the base stays free for the control point the base brought
+  into reach, for a lease too, and takes its task the moment there is one;
+- without such a task it takes the other one after 30 s;
+- it takes the other one at once after a takeover by a player (an id no player has),
+  after an order somebody else gave it, and when the new base is lost;
+- it does not stay when another free squad is nearer to the point, nor with fewer
+  than three soldiers.
+
+For all but the first, the run gives the squad back itself, with the real base.
+
+## Squads that cannot do their task any more
+
+`-stavkaSmoke 1 -stavkaSmokeHqWorn 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqWornSmoke.c` on Conflict HQ Commander, about five minutes, with no player.
+The seat's own code recruits two squads for the only task. It checks that:
+
+- with one soldier left in each (the run kills the others) a squad is recruited for
+  the task;
+- when one of two whole squads gives up on the task, another is recruited for it at
+  once, not when that one may try again;
+- a squad that holds a base it has not reached has the order again within a minute
+  after its walk failed (the game's own call), and has held the base for as long as
+  before.
 
 ## Where squads are recruited after the first control point
 
@@ -745,7 +785,9 @@ made on the base nearest that point. The seat's own code recruits. It checks tha
   it cost and what the base has left; the other side's players read nothing of
   it, and nobody does while a player commands;
 - the game's own barracks sells no squad;
-- a refusal for supplies names every base that was asked.
+- a refusal for supplies names every base that was asked;
+- a build's crew nobody can pay, asked for every second, is refused once a minute
+  and holds up no squad for a Seize task that the control point can pay.
 
 ## Where squads stand up at every base
 
