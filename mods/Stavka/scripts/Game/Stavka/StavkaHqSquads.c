@@ -596,8 +596,6 @@ class StavkaHqSquads
 
   // It fights: one of it sees an enemy, or saw one in the last 10 s (the game's
   // SCR_AIGroupPerception), or is under fire. Not a wound: that threat stays.
-  // Or the engine has switched one of it off because nobody is near (AIAgent:
-  // the maximum LOD).
   bool Excused(StavkaHqSquad squad)
   {
     if (!squad.group) return false;
@@ -614,7 +612,6 @@ class StavkaHqSquads
     foreach (AIAgent agent : agents)
     {
       if (!agent) continue;
-      if (agent.GetLOD() == AIAgent.GetMaxLOD()) return true;
       SCR_AIUtilityComponent soldier = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
       if (soldier && soldier.m_ThreatSystem && soldier.m_ThreatSystem.GetThreatMeasureWithoutInjuryFactor() >= UNDER_FIRE) return true;
     }
