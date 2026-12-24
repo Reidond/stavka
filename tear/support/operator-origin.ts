@@ -25,8 +25,9 @@ export interface Seen {
  * fixed answer: each entry once, in order, the last one from then on. Either
  * the fixed answer with some fields changed (`but`; the entries of a list are
  * each made from the fixed list's first; `{ ago_ms }` is the time that long
- * before the answer), a refusal in the error envelope, a redirect, or the page
- * with this status that Cloudflare sends while the deployment does not answer.
+ * before the answer, `{ days_ago }` the UTC day so many before that of the
+ * answer), a refusal in the error envelope, a redirect, or the page with this
+ * status that Cloudflare sends while the deployment does not answer.
  */
 export interface Told {
   /** `<method> <path>`. */
@@ -50,6 +51,9 @@ const changed = (fixed: unknown, but: unknown): unknown => {
   }
   if (!isRecord(but)) return but;
   if (typeof but["ago_ms"] === "number") return Date.now() - but["ago_ms"];
+  if (typeof but["days_ago"] === "number") {
+    return new Date(Date.now() - but["days_ago"] * 86_400_000).toISOString().slice(0, 10);
+  }
   const out = isRecord(fixed) ? { ...fixed } : {};
   for (const [key, value] of Object.entries(but)) out[key] = changed(out[key], value);
   return out;
