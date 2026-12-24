@@ -2666,7 +2666,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       delivery.why = "no_driver";
       if (delivery.noDriver < NO_DRIVER_SECONDS) return;
       delivery.noDriver = 0;
-      if (delivery.putOut == delivery.orders && delivery.jam.Spent(delivery.truck.GetOrigin(), now))
+      if (delivery.putOut == delivery.orders && delivery.jam.Spent(delivery.truck.GetOrigin(), distance, now))
       {
         Jammed(delivery, distance);
         return;
@@ -2708,6 +2708,14 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // truck (STUCK). The crew is getting out then: the back-off waits for the
     // drive after the new boarding.
     bool stuck = delivery.putOut >= 0 && delivery.putOut != delivery.orders;
+    // But not a truck that already stands where it is offered or loaded from:
+    // backed off, it would leave the place that three seconds of standing
+    // make an arrival of.
+    if (stuck && InPlace(delivery))
+    {
+      delivery.putOut = -1;
+      stuck = false;
+    }
     if (stuck || (delivery.putOut < 0 && distance > NEAR_SITE && !Starting(delivery, now)))
     {
       if (!stuck && !delivery.departed && !delivery.repeated)
@@ -2717,7 +2725,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
         return;
       }
       delivery.putOut = -1;
-      int jammed = delivery.jam.Observe(delivery.truck.GetOrigin(), now, stuck);
+      int jammed = delivery.jam.Observe(delivery.truck.GetOrigin(), distance, now, stuck);
       if (jammed == 1)
       {
         BackOff(delivery, distance);
@@ -2797,6 +2805,16 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     Print(string.Format("[Stavka] Logistics: %1 task %2: no progress at %3 m with a squad driver at the wheel; one new move.", delivery.faction, delivery.taskId, Math.Round(distance)), LogLevel.WARNING);
     DriveTo(delivery, delivery.stage, delivery.target, delivery.targetRadius);
+  }
+
+  // The truck stands in the parking band of its site, or within the radius of
+  // the base it loads at.
+  protected static bool InPlace(StavkaHqDelivery delivery)
+  {
+    if (delivery.stage == "to_load") return delivery.loadBase && vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.target) <= delivery.loadBase.GetRadius();
+    if (delivery.stage != "to_site") return false;
+    float fromPoint = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.placePos);
+    return fromPoint >= PARK_MIN && fromPoint <= PARK_RADIUS;
   }
 
   protected void Jammed(StavkaHqDelivery delivery, float distance)

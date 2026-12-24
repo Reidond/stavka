@@ -1715,7 +1715,8 @@ road in between (the nearest road point at least 20 m off, 40 and 60 m on
 later tries), since its own way to the goal may lead back into the same place.
 These are the game's Move waypoints; but for the turn above nothing else moves
 the truck. Six tries, 12 s apart at least, within 10 minutes from the first,
-counted afresh once it is 60 m clear; then the delivery ends `stuck`. For the
+counted afresh once it is 60 m clear and nearer to its goal than where it
+first jammed; then the delivery ends `stuck`. For the
 game a truck that stands in water or has no working gearbox is not a destroyed
 one, and would be sent again and again. So
 one that ended `stuck` twice within 20 m of one place, for any reason, is left
@@ -1726,8 +1727,11 @@ goal, where a truck may turn on the spot for half a minute and is not backed off
 for that), it counts as a jam: the crew boards again, and the truck backs off
 before anything else. Such a boarding is not the one new boarding of a crew that left the truck (below);
 the six tries and the 10 minutes bound it, and once they are spent the crew is
-not sent back in. Those count afresh 60 m from the first jam, and a back-off by
-the road may lead that far and then back into the same place. So the boardings
+not sent back in. A truck that the game gives up on where it already stands in
+the parking band of its site, or within the radius of the base it loads at, is
+not backed off: three seconds of standing there are its arrival. A back-off by
+the road may bring the truck 60 m off and nearer to the goal, and the way on
+still lead back into the same place. So the boardings
 after the game's `STUCK` are counted by themselves as well: six of them, and
 10 minutes from the first, and afresh only when the game gives up on the truck
 more than 60 m from that first place and nearer to the goal. Then the delivery

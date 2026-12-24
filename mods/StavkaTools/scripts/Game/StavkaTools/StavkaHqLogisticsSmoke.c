@@ -1354,9 +1354,9 @@ class StavkaHqLogisticsSmoke
       Print(string.Format("[StavkaHqLogisticsSmoke] case loop: FORCED: the truck is moved to %1 with its crew in it (jam tries %2).", to, tries), LogLevel.WARNING);
       return;
     }
-    // There the tries of the first place are forgotten; then the game gives up
-    // on it again.
-    if (tries > 0 && now - caseAt <= LOOP_WAIT) return;
+    // Time for the product to see the truck there; then the game gives up on
+    // it again.
+    if (now - caseAt <= 5) return;
     LoopOut(vehicle, group, now);
   }
 

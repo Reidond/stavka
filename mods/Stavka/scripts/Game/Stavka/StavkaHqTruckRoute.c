@@ -414,7 +414,10 @@ class StavkaHqTruckJam
   // And the longest it keeps its squad and its site at one place: a crew the
   // game puts out each time may need minutes to board again.
   static const float HELD_SECONDS = 600;
-  // This far from where it first jammed, the truck is free again.
+  // This far from where it first jammed, and nearer to its goal than there,
+  // the truck is free again (Clear). Not by the distance alone: from the second
+  // try on it drives to a road up to ROAD_REACH off by itself, and the way on
+  // may lead back into the same place.
   static const float FREE_METRES = 60;
   // Within the driver's own limit for reversing (seen: it backs up to a point
   // 15 m behind, and turns round, or tries to, for one at 25 m).
@@ -432,6 +435,8 @@ class StavkaHqTruckJam
   float triedAt = -1;
   vector first;
   float firstAt;
+  // How far from the goal the truck was there.
+  float firstGoal;
   int tries;
   // How often the game gave up on the truck and put its crew out (PutOut), the
   // drive order of the last time, and where, when and how far from the goal
@@ -494,9 +499,9 @@ class StavkaHqTruckJam
 
   // Once a second on a crewed drive: 0 fine, 1 jammed, 2 jammed again with
   // every try or its time spent. stuck: the game gave up on it here, so it is jammed.
-  int Observe(vector position, float now, bool stuck)
+  int Observe(vector position, float goal, float now, bool stuck)
   {
-    if (tries > 0 && vector.DistanceXZ(position, first) > FREE_METRES) tries = 0;
+    if (tries > 0 && Clear(position, goal)) tries = 0;
     if (stillAt < 0 || vector.DistanceXZ(position, still) > STILL_METRES)
     {
       still = position;
@@ -511,21 +516,28 @@ class StavkaHqTruckJam
     if (tries > 0 && now - triedAt < TRY_SECONDS) return 0;
     Restart(position, now);
     triedAt = now;
-    if (Spent(position, now)) return 2;
+    if (Spent(position, goal, now)) return 2;
     if (tries == 0)
     {
       first = position;
       firstAt = now;
+      firstGoal = goal;
     }
     tries++;
     return 1;
   }
 
   // Jammed there once more, it is given up.
-  bool Spent(vector position, float now)
+  bool Spent(vector position, float goal, float now)
   {
-    if (tries == 0 || vector.DistanceXZ(position, first) > FREE_METRES) return false;
+    if (tries == 0 || Clear(position, goal)) return false;
     return tries >= TRIES || now - firstAt >= HELD_SECONDS;
+  }
+
+  // The truck got on from where it first jammed.
+  bool Clear(vector position, float goal)
+  {
+    return vector.DistanceXZ(position, first) > FREE_METRES && goal < firstGoal;
   }
 
   // The point to back off to: straight behind, or up to 30 degrees to either
