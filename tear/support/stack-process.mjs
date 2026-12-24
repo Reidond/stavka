@@ -195,9 +195,11 @@ const inferenceWorker = (() => {
  * `fails` rejects each call at once and `hangs` after 7 s. A session and its
  * faction with `row` after them are its own calls to the list of sessions.
  *
- * The view (`/__control/work`) says how many calls, alarms and pieces of
- * background work run, how many of them wait for the inference Worker, how many
- * have ended, and which alarms are set. It changes nothing of what they do.
+ * The view (`/__control/work`) stands where Cloudflare's runtime meets the
+ * objects: it counts what crosses their bindings, their storage's transactions
+ * and alarms, `waitUntil` and the timers, and knows no method and no field of
+ * the Commander. It changes nothing of what they do, and it only says when a
+ * test may look (`Stack.quiet`), never what it finds.
  */
 const commanderWorker = (() => {
   const { scriptPath, ...worker } = commander.worker;
@@ -224,6 +226,17 @@ const commanderWorker = (() => {
       return [session_id, faction, "row"];
     };
     const sessions = new Map();
+    const newWork = (before) => ({
+      calls: 0,
+      alarms: 0,
+      background: 0,
+      decide: 0,
+      classify: 0,
+      // An eviction ends the work of a session; its alarm stays set.
+      ended: before?.ended ?? 0,
+      alarm: before?.alarm ?? null,
+    });
+    const outside = newWork();
     const during = async (work, kind, run) => {
       work[kind] += 1;
       try {
@@ -233,15 +246,36 @@ const commanderWorker = (() => {
         if (kind === "alarms" || kind === "background") work.ended += 1;
       }
     };
+    const counted = (work, namespace) => ({
+      idFromName: (name) => namespace.idFromName(name),
+      get: (id) =>
+        new Proxy(namespace.get(id), {
+          get: (object, name) => (...args) => during(work, "calls", () => object[name](...args)),
+        }),
+    });
+    const timers = new Map();
+    const { setTimeout, clearTimeout } = globalThis;
+    globalThis.setTimeout = (run, ms = 0, ...args) => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        outside.ended += 1;
+        run(...args);
+      }, ms);
+      timers.set(timer, { setAt: Date.now(), at: Date.now() + ms });
+      return timer;
+    };
+    globalThis.clearTimeout = (timer) => {
+      timers.delete(timer);
+      clearTimeout(timer);
+    };
     export class ${session.class_name} extends Session {
       #work;
       constructor(ctx, env) {
         const id = String(ctx.id);
-        const work = { calls: 0, alarms: 0, background: 0, decide: 0, classify: 0 };
-        // An eviction ends the work of a session; its alarm stays set.
-        work.ended = sessions.get(id)?.ended ?? 0;
-        work.alarm = sessions.get(id)?.alarm ?? null;
+        const work = newWork(sessions.get(id));
         sessions.set(id, work);
+        const transaction = ctx.storage.transaction.bind(ctx.storage);
+        ctx.storage.transaction = (run) => during(work, "calls", () => transaction(run));
         const setAlarm = ctx.storage.setAlarm.bind(ctx.storage);
         ctx.storage.setAlarm = (at) => {
           work.alarm = { setAt: Date.now(), at: Number(at) };
@@ -256,11 +290,8 @@ const commanderWorker = (() => {
             return during(work, kind, () => env.INFERENCE.fetch(input, init));
           },
         };
-        super(ctx, { ...env, INFERENCE, REGISTRY: over(env.REGISTRY, rowOf) });
+        super(ctx, { ...env, INFERENCE, REGISTRY: over(counted(work, env.REGISTRY), rowOf) });
         this.#work = work;
-      }
-      invoke(call) {
-        return during(this.#work, "calls", () => super.invoke(call));
       }
       alarm() {
         this.#work.alarm = null;
@@ -269,7 +300,10 @@ const commanderWorker = (() => {
     }
     export class Work extends WorkerEntrypoint {
       fetch() {
-        return Response.json([...sessions.values()]);
+        return Response.json({
+          work: [outside, ...sessions.values()],
+          timers: [...timers.values()],
+        });
       }
     }
     export default {
@@ -279,8 +313,9 @@ const commanderWorker = (() => {
           broken = JSON.parse(said);
           return new Response(null, { status: 204 });
         }
-        const objects = { SESSION: over(env.SESSION), REGISTRY: over(env.REGISTRY) };
-        return worker.fetch(request, { ...env, ...objects }, context);
+        const SESSION = over(counted(outside, env.SESSION));
+        const REGISTRY = over(counted(outside, env.REGISTRY));
+        return worker.fetch(request, { ...env, SESSION, REGISTRY }, context);
       },
     };`;
   return {
@@ -536,9 +571,7 @@ const control = createServer((request, response) => {
     return void miniflare
       .unsafeGetDirectURL(commander.config.name, "Work")
       .then((url) => fetch(url))
-      .then(async (sessions) =>
-        json(response, 200, { sessions: await sessions.json(), held: held() }),
-      )
+      .then(async (view) => json(response, 200, { ...(await view.json()), held: held() }))
       .catch((cause) => json(response, 500, { error: String(cause) }));
   }
   if (scriptControl(url, request, response, readBody, json)) return;

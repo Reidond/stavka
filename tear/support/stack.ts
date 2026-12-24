@@ -125,9 +125,20 @@ const QUIET_LIMIT_MS = 5_000;
 /** The time a call takes at most from here to the test's fake service, and an answer back. */
 const HELD_MS = 150;
 
-/** One session's work, as `stack-process.mjs` counts it. */
-interface SessionWork {
-  /** Calls, alarms and background work that run, and the last two that have ended. */
+/** When something is set to run, and when that was set, in the stack's time. */
+interface Later {
+  readonly setAt: number;
+  readonly at: number;
+}
+/** A timer that is this late does not come: it went with the request that set it. */
+const GONE_MS = 100;
+
+/** The work of one session, or of what is in front of them, as `stack-process.mjs` counts it. */
+interface Counted {
+  /**
+   * Calls to an object or its storage, alarms and background work that run; and
+   * how many of the last two, or timers, have ended.
+   */
   readonly calls: number;
   readonly alarms: number;
   readonly background: number;
@@ -135,8 +146,7 @@ interface SessionWork {
   /** Requests to the inference Worker that wait: of background work, and of an alarm. */
   readonly decide: number;
   readonly classify: number;
-  /** The alarm that is set, in the stack's time. */
-  readonly alarm: { readonly setAt: number; readonly at: number } | null;
+  readonly alarm: Later | null;
 }
 
 /** That of all sessions together. */
@@ -146,8 +156,8 @@ interface Work {
   readonly asked: number;
   /** Something runs that does not wait for the test. */
   readonly busy: boolean;
-  /** When the next alarm comes; `null` while none is set. */
-  readonly alarmInMs: number | null;
+  /** When the next alarm or timer comes; `null` while none is set. */
+  readonly nextInMs: number | null;
 }
 
 /** What a wait of `Stack.quiet` ended on. */
@@ -552,35 +562,36 @@ export class Stack {
   /** What the Commander's sessions have under way (`stack-process.mjs`). */
   async #work(): Promise<Work> {
     const response = await fetch(`${this.info.controlUrl}/__control/work`);
-    const { sessions, held } = (await response.json()) as {
-      sessions: ReadonlyArray<SessionWork>;
+    const { work, timers, held } = (await response.json()) as {
+      work: ReadonlyArray<Counted>;
+      timers: ReadonlyArray<Later>;
       held: ReadonlyArray<number>;
     };
     const now = this.now();
-    const alarms = sessions.flatMap(({ alarm }) => {
-      if (alarm === null) return [];
-      // An alarm comes after the real time it was set for, wherever the clock is moved to.
-      const passed = now - alarm.setAt - (this.clock?.movedSince(alarm.setAt) ?? 0);
-      return [alarm.at - alarm.setAt - passed];
-    });
-    const asked = sessions.reduce((sum, { decide, classify }) => sum + decide + classify, 0);
+    // Both come after the real time they were set for, wherever the clock is moved to.
+    const inMs = ({ setAt, at }: Later): number => at - now + (this.clock?.movedSince(setAt) ?? 0);
+    const next = [
+      ...work.flatMap(({ alarm }) => (alarm === null ? [] : [inMs(alarm)])),
+      ...timers.map(inMs).filter((ms) => ms > -GONE_MS),
+    ];
+    const asked = work.reduce((sum, { decide, classify }) => sum + decide + classify, 0);
     return {
-      ended: sessions.reduce((sum, session) => sum + session.ended, 0),
+      ended: work.reduce((sum, { ended }) => sum + ended, 0),
       asked,
       busy:
-        sessions.some(
+        work.some(
           ({ calls, background, decide, alarms, classify }) =>
             calls > 0 || background > decide || (alarms > 0 && classify === 0),
         ) || asked > held.filter((ms) => ms >= HELD_MS).length,
-      alarmInMs: alarms.length === 0 ? null : Math.min(...alarms),
+      nextInMs: next.length === 0 ? null : Math.min(...next),
     };
   }
 
   /**
    * Waits until the Commander is at rest: nothing it has under way can change
-   * what `read` returns, and no alarm comes within `WINDOW_MS` of the last
-   * change. It works on Durable Object alarms at least 250 ms apart, so that
-   * is a whole period with nothing new. A model call that only the test can
+   * what `read` returns, and no alarm or timer comes within `WINDOW_MS` of the
+   * last change. It works on Durable Object alarms at least 250 ms apart, so
+   * that is a whole period with nothing new. A model call that only the test can
    * answer is no work, but one a test has just answered is.
    *
    * `before`: the last rest, when nothing was sent since.
@@ -592,7 +603,7 @@ export class Stack {
       const work = await this.#work();
       const now = Date.now();
       const until = since + WINDOW_MS;
-      const soon = work.alarmInMs !== null && now + work.alarmInMs < until;
+      const soon = work.nextInMs !== null && now + work.nextInMs < until;
       if (ended === -1) ended = work.ended;
       if (work.ended !== ended || (last === null && (work.busy || soon))) {
         const next = await read();
@@ -612,7 +623,7 @@ export class Stack {
       } else if (work.asked > 0 && now - started < HELD_MS) {
         await sleep(HELD_MS - (now - started));
       } else if (soon) {
-        await sleep(Math.max(5, work.alarmInMs ?? 0));
+        await sleep(Math.max(5, work.nextInMs ?? 0));
       } else break;
     }
     return { since, ended, last };
