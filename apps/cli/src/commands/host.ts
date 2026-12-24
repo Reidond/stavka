@@ -88,7 +88,9 @@ const serverText = (server: ServerStatus, now: number): string => {
       ? "There is no game server container on the host. The host agent starts and stops the container but never creates it; the host's own unit does. Start, stop, restart and install need it."
       : null,
     ...bridge.stops.map(({ title, explanation }) => `${title}. ${explanation}`),
-    errors === null || errors.note === null ? null : `${errors.note.title}. ${errors.note.text}`,
+    errors === null || errors.note === null
+      ? null
+      : `${errors.note.title}. ${errors.note.text} ${errors.note.so_far}`,
   );
 };
 

@@ -185,6 +185,21 @@ export const grantStanding = (grant: Grant, now: number): "live" | "ending" | Gr
 export const grantGoesOn = (grant: Grant | null, now: number): boolean =>
   grant?.later_missions === true && ["live", "ending"].includes(grantStanding(grant, now));
 
+/**
+ * What is said of a grant that is about to end, on the pages and in the CLI;
+ * `null` for any other. Once the mission has ended nothing runs on a grant for
+ * it alone, and its end is no news.
+ */
+export const grantEnding = (
+  summary: Pick<SessionSummary, "grant" | "mission_ended">,
+  now: number,
+): string | null =>
+  summary.grant !== null &&
+  grantStanding(summary.grant, now) === "ending" &&
+  (!summary.mission_ended || grantGoesOn(summary.grant, now))
+    ? "about to end"
+    : null;
+
 /** The missions a grant covers: the choice of the grant dialog, and `--later-missions` of the CLI. */
 export const GRANT_REACH = [
   { value: "this", label: "This mission only" },
@@ -1225,7 +1240,10 @@ export interface PauseNotice {
   readonly text: string;
   /** What holds while the notice stands. */
   readonly lasting: string;
-  /** When the paused path is tried again, counted down: it changes every second. Empty when nothing is. */
+  /**
+   * What changes while it stands: when the paused path is tried again, counted
+   * down, or when the last tick or refusal came. Empty when nothing does.
+   */
   readonly retry: string;
   /** When the paused path is tried again, for a tooltip with the wall-clock time; `null` when no time decides. */
   readonly until_ms: number | null;
@@ -1298,14 +1316,16 @@ export const refusalNotice = (summary: Pick<SessionSummary, "refusal">): PauseNo
             : "If it is refused again, install the build of the addon that fits this deployment."
         }`
   }`;
+  // The addon builds a tick again, and every refusal of it has a new time.
+  const last = `The game was last refused at ${dateTime(refusal.refused_at_ms)}.`;
   return {
     kind: "refused",
     tone: "error",
-    title: `The game was refused at ${dateTime(refusal.refused_at_ms)}`,
+    title: "The game was refused",
     reason: null,
-    text: lasting,
+    text: `${lasting} ${last}`,
     lasting,
-    retry: "",
+    retry: last,
     until_ms: null,
     action: { label: "Open Host", opens: "host" },
   };

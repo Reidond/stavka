@@ -2,7 +2,8 @@ import type { SessionSummary } from "@stavka/commander-api";
 import {
   bridgeStopMessage,
   bridgeStops,
-  scriptErrorsTitle,
+  SCRIPT_ERRORS,
+  scriptErrorsSoFar,
   scriptErrorText,
   type ServerStatus,
 } from "@stavka/host-api";
@@ -98,7 +99,12 @@ const scriptTroubles = (server: ServerStatus): ReadonlyArray<Trouble> => {
   if (errors == null || last?.at_ms == null) return [];
   return server.checked_at_ms - last.at_ms > SCRIPT_ERROR_NEWS_MS
     ? []
-    : [about("scripts", `${scriptErrorsTitle(errors)}. The last one: ${scriptErrorText(last)}`)];
+    : [
+        {
+          ...about("scripts", `${SCRIPT_ERRORS}. The last one: ${scriptErrorText(last)}`),
+          so_far: scriptErrorsSoFar(errors),
+        },
+      ];
 };
 
 const hostTroubles = Effect.gen(function* () {

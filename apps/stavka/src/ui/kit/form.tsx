@@ -177,6 +177,6 @@ export function Segmented<Value extends string>(props: {
   );
 }
 
-/** How a segment looks; tabs in a panel header share it. */
+/** How a segment looks; tabs in a panel header share it. The ring is what shows the chosen one (3:1 at least). */
 export const segment =
-  "inline-flex h-5.5 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-2 font-sans text-sm font-medium whitespace-nowrap text-fg-muted hover:text-fg data-checked:bg-hover data-checked:text-fg data-checked:inset-ring data-checked:inset-ring-line-strong data-selected:bg-hover data-selected:text-fg data-selected:inset-ring data-selected:inset-ring-line-strong";
+  "inline-flex h-5.5 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-2 font-sans text-sm font-medium whitespace-nowrap text-fg-muted hover:text-fg data-checked:bg-hover data-checked:text-fg data-checked:inset-ring data-checked:inset-ring-fg-subtle data-selected:bg-hover data-selected:text-fg data-selected:inset-ring data-selected:inset-ring-fg-subtle";

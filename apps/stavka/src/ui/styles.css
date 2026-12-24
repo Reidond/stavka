@@ -140,17 +140,22 @@
     text-transform: uppercase;
     white-space: nowrap;
   }
-  .data-table tbody td {
+  .data-table tbody :is(th, td) {
     padding: 7px 10px;
     border-bottom: 1px solid var(--color-line);
+    font-weight: inherit;
     vertical-align: middle;
     text-align: left;
   }
-  .data-table tbody tr:last-child td {
+  .data-table tbody tr:last-child :is(th, td) {
     border-bottom: 0;
   }
-  .data-table tbody tr[aria-selected="true"] td {
+  /* The fill alone is hard to tell from the panel: the edge marks the chosen row. */
+  .data-table tbody tr[aria-selected="true"] :is(th, td) {
     background: var(--color-raised);
+  }
+  .data-table tbody tr[aria-selected="true"] > :first-child {
+    box-shadow: inset 2px 0 0 var(--color-accent);
   }
   .data-table .cell-end {
     text-align: right;

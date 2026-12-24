@@ -220,7 +220,8 @@ rules: the Commander records that switch only for a grant that covers later miss
 
 A trouble's `name` is what a program may match on. Its `message` is for the owner and says a reached
 spend cap or a rejected key in the words of the war room's notices (`pauseCause` in
-`src/ui/pause-view.ts`).
+`src/ui/pause-view.ts`). How many script errors there were is in `so_far`, beside the message, which
+stays the same while they go on.
 
 ### An e-mail when nobody looks
 
@@ -290,14 +291,18 @@ answers carry (`serverNow` in `src/ui/format.ts`), on the page and in the CLI: t
 may be minutes off.
 
 A value that has not been read is shown as unknown or as being read, never as zero or empty. Text
-that changes with the clock ("again in 5 s") stands outside the alert it belongs to (`ticking` of
-the kit's `Banner`), so a screen reader reads an alert out once, not every second.
+that changes with the clock or a count ("again in 5 s", "3 script errors so far") stands outside the
+alert it belongs to (`ticking` of the kit's `Banner`), so a screen reader reads an alert out once, not
+every second. It also reads out that the alarm came, on every page but Sessions, which has the alert;
+that a grant is about to end; and, on the Host page, the server's new state. A `role="status"` is read
+out only when text comes into it later, so each of these is on the page before it has any.
 
 ## Pages
 
 Each page names itself in the browser tab's title, a war room by its side and session. Following a
 link leaves the keyboard on the link, or on the page's content when the link went away with the
-page it was on. Every control has an accessible name, the markers of the map included.
+page it was on. Every control has an accessible name, the markers of the map included; that of an
+objective or a contact says where it is, to the nearest 100 m.
 
 A fact, a reason or an instruction the owner may need is never only in a tooltip, which a touch
 screen does not show and a screen reader may leave out. A tooltip repeats what the page has in words,

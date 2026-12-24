@@ -901,8 +901,7 @@ function ControlStrip(props: {
           <GrantSummary summary={summary} now={props.now} />
         </Cell>
       </dl>
-      {/* On a phone the buttons are as tall as a finger needs; a dialog they open keeps its own sizes. */}
-      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line px-3 py-2 xl:flex-col xl:items-end xl:justify-center xl:border-t-0 xl:border-l max-sm:[&_button:not([role=dialog]_*)]:h-10 max-sm:[&_button:not([role=dialog]_*)]:px-3">
+      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line px-3 py-2 xl:flex-col xl:items-end xl:justify-center xl:border-t-0 xl:border-l">
         {over ? null : (
           <SessionControls
             summary={summary}
@@ -960,7 +959,7 @@ function Roster(props: {
                 className="cursor-pointer hover:bg-hover"
                 onClick={() => props.onSelect(chosen ? null : { kind: "group", id: group.id })}
               >
-                <td>
+                <th scope="row">
                   <RowButton
                     aria-pressed={chosen}
                     className={cn(
@@ -970,7 +969,7 @@ function Roster(props: {
                   >
                     {group.id}
                   </RowButton>
-                </td>
+                </th>
                 <td>{group.template}</td>
                 <td>
                   <span className="flex w-24 flex-col gap-1 font-mono">
@@ -1154,7 +1153,9 @@ const Workspace = memo(function Workspace(props: {
           if (next !== null) setTab(next);
         }}
         className={cn(
-          "flex h-[85dvh] min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel lg:h-auto",
+          // Lower than the page's pane also on a phone and zoomed in: a finger or a wheel
+          // finds the page beside it, whose controls are above, however long its list is.
+          "flex h-[60dvh] min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel lg:h-auto",
           map ? null : "lg:mx-auto lg:w-full lg:max-w-5xl lg:flex-1",
         )}
       >

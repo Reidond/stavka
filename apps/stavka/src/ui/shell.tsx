@@ -133,7 +133,7 @@ export function Shell() {
           })}
         </nav>
         {me.data === undefined || route.page === "sessions" ? null : (
-          <div className="order-last flex w-full gap-2 overflow-x-auto xl:order-0 xl:w-auto xl:flex-1 xl:justify-end-safe">
+          <div className="order-last flex w-full items-center gap-2 overflow-x-auto xl:order-0 xl:w-auto xl:flex-1 xl:justify-end-safe">
             <StatusChips host={route.page !== "host"} />
           </div>
         )}

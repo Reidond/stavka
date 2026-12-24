@@ -52,8 +52,10 @@ const bannerTones: Record<BannerTone, string> = {
 
 /**
  * A message that stays in place: what happened first, then what it means. It
- * is read out when it appears and when its title or description changes, so
- * text that changes with the clock ("again in 5 s") goes in `ticking`.
+ * is read out when its title or description changes, so text that changes with
+ * the clock or a count ("again in 5 s") goes in `ticking`. A warning or an
+ * error is also read out when it appears; the others only when they come into a
+ * region that is there already, which then does it instead (`inRegion`).
  */
 export function Banner(props: {
   readonly tone?: BannerTone;
@@ -61,8 +63,10 @@ export function Banner(props: {
   readonly description?: ReactNode;
   readonly ticking?: string;
   readonly action?: ReactNode;
+  readonly inRegion?: boolean;
 }) {
   const tone = props.tone ?? "neutral";
+  const role = tone === "error" || tone === "warn" ? "alert" : "status";
   return (
     <div
       className={cn(
@@ -71,7 +75,7 @@ export function Banner(props: {
       )}
     >
       <div className="min-w-0 flex-1">
-        <div role={tone === "error" ? "alert" : "status"}>
+        <div role={props.inRegion === true ? undefined : role}>
           <strong className="block font-semibold text-fg">{props.title}</strong>
           {props.description === undefined ? null : (
             <span className="block wrap-anywhere text-fg-muted">{props.description}</span>
