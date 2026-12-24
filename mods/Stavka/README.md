@@ -1645,9 +1645,13 @@ its road planner leaves the road at the point nearest the goal even when a
 cliff lies between: the drive then ends `UNREACHABLE` at its foot
 (`StavkaHqTruckRoute.c`). So before a site is offered, `Way()` reads the
 trucks' navmesh (`BTRlike`) around it once: 160 m each way in 4 m cells,
-joined from the road cells outwards wherever a navmesh ray is clear. A site
+joined from the road cells outwards wherever a navmesh ray is clear. That
+navmesh goes on over the ground of a lake, but the driver AI stops at the shore,
+so what is under water does not count. Nor does a place that some road joins, but
+not the one nearest to it (that road runs on a ledge, behind a hedge, across the
+water): there the driver AI leaves the road, and there the drive ends. A site
 is refused when a road is near but under a tenth of the ring a truck parks on
-(12 to 28 m from the point) joins it, or when that ring has no navmesh. With
+(12 to 28 m from the point) counts, or when that ring has no navmesh. With
 no road in that square nothing is known, and construction lists the site only
 when it has no other: such drives go cross-country, and in the lab runs trucks
 from the headquarters never reached two of five such sites. This can refuse a
@@ -1656,7 +1660,7 @@ the lab runs). The reading takes 12 to 57 ms per site and is spread over frames,
 2 ms in each (all of it in one frame was the longest regular frame of a match);
 one site at a time, one a second at most. The verdict is logged: `a truck can get to`, `no way for a truck to` or `no
 road near to tell if a truck can get to` `the site at grid <grid>: <n> of <m>
-parking cells on the vehicle navmesh join a road ...`.
+parking cells on the vehicle navmesh join the road nearest to them ...`.
 
 The game gives out that navmesh only through a truck. A side that has none yet
 and would buy one is offered its sites unread. The site of its delivery is then
@@ -1694,7 +1698,7 @@ where on the ring the truck may park. The spot 20 m from
 the point on the truck's own side can lie on a ledge although the rest of the
 ring joins a road: every drive to one such site ended `UNREACHABLE`, at the
 foot of the ledge or hundreds of metres before it. The truck then makes for
-the nearest place that joins a road, 16 to 24 m from the point, to within 4 m
+the nearest place that its road joins, 16 to 24 m from the point, to within 4 m
 as with a second parking approach, and the log
 says so: `no way for the truck to <spot>, 20 m from the HQ point on its own
 side; it parks at <place>`.
@@ -1703,6 +1707,12 @@ When the game still reports `UNREACHABLE` for the current drive order (matched
 as a `STUCK` is, below), the delivery ends at that second: `unreachable` on
 the way to the site, `stuck` on the way to a load. The game orders the crew out
 as it reports it, so another try from there would cost a whole boarding first.
+It may also report it for the squad as a whole, naming no vehicle, and end the
+drive order each time after about 4 s, before the truck has started. The third
+order in a row that ends so, with the truck on the spot (`REFUSALS`), ends the
+delivery the same way. One alone does not: the next order has often got there,
+also when it was a soldier left behind who had no way, as from then on he
+follows as one of the crew (below).
 
 **The way out.** The game spawns every starting vehicle facing north, wherever
 its place is, and a truck that delivered stands as it parked. Turning round

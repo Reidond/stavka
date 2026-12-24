@@ -84,7 +84,10 @@ class StavkaHqMoveFailedWatch
     // UNREACHABLE of the same current drive order is recorded the same way:
     // the game's path finding has no way to the point. Watch acts on it.
     if (moveResult != EMoveError.STUCK && moveResult != EMoveError.UNREACHABLE) return;
-    if (!truck || vehicleUsed != truck || !isWaypointRelated) return;
+    if (!truck || !isWaypointRelated) return;
+    // The same said of the squad as a whole: no vehicle is named.
+    if (moveResult == EMoveError.UNREACHABLE && !vehicleUsed && vector.DistanceXZ(moveLocation, delivery.issuedPoint) <= 1) delivery.refusedOrder = delivery.orders;
+    if (vehicleUsed != truck) return;
     if (delivery.stage != "to_site" && delivery.stage != "to_load") return;
     float now = StavkaHqSquads.Now();
     if (delivery.issuedAt < 0 || now <= delivery.issuedAt) return;
@@ -203,6 +206,11 @@ class StavkaHqDelivery
   int putOut = -1;
   // The drive order the game reported UNREACHABLE for this truck (-1: none).
   int unreachableOrder = -1;
+  // The same for the squad as a whole, how many orders in a row the game
+  // ended so with the truck on one spot, and that spot.
+  int refusedOrder = -1;
+  int refusals;
+  vector refusedAt;
   // Is the crewed truck getting anywhere at all on its way.
   ref StavkaHqTruckJam jam = new StavkaHqTruckJam();
   // The truck waits for a soldier at a gate; where, and the seconds it has
@@ -447,6 +455,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // A truck that ended stuck this often within STUCK_METRES of one place (say
   // in water, without a gearbox) is left alone until it has moved.
   static const int STUCK_TIMES = 2;
+  // So many drive orders in a row that the game ended at once, having found no
+  // way (UNREACHABLE), are its answer for the goal.
+  static const int REFUSALS = 3;
   static const float STUCK_METRES = 20;
   // An empty truck this far off its way (the cosine, about 45 degrees) is
   // turned before the crew boards, unless it leans as far, and it needs this
@@ -2725,6 +2736,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return delivery.stopped >= STOPPED_SECONDS;
   }
 
+  protected void Unreachable(StavkaHqDelivery delivery, float distance)
+  {
+    string code = "unreachable";
+    if (delivery.stage != "to_site") code = "stuck";
+    string way = string.Format("the game found no way for the truck to the goal, %1 m short of it and %2 m below it", Math.Round(distance), Math.Round(delivery.target[1] - delivery.truck.GetOrigin()[1]));
+    Halt(delivery, way);
+    Unavailable(delivery, code, way);
+  }
+
   // A drive that stops getting closer gets one new move, then is given up.
   protected void Watch(StavkaHqDelivery delivery)
   {
@@ -2734,11 +2754,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // it says so: the squad and the truck are freed at once, for another site.
     if (delivery.unreachableOrder >= 0 && delivery.unreachableOrder == delivery.orders)
     {
-      string code = "unreachable";
-      if (delivery.stage != "to_site") code = "stuck";
-      string way = string.Format("the game found no way for the truck to the goal, %1 m short of it and %2 m below it", Math.Round(distance), Math.Round(delivery.target[1] - delivery.truck.GetOrigin()[1]));
-      Halt(delivery, way);
-      Unavailable(delivery, code, way);
+      Unreachable(delivery, distance);
       return;
     }
     // A drive goes on with a squad driver and the real leader in this truck.
@@ -2810,6 +2826,21 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // soldier left behind on foot gets stuck on his own way.
     if (distance > NEAR_SITE && !Pending(delivery, delivery.current))
     {
+      // It may also have found no way, for him or for the whole squad. The
+      // next order goes with him as one of the crew: ended so too, time and
+      // again before the truck moves, there is no way for the truck.
+      vector spot = delivery.truck.GetOrigin();
+      if (delivery.refusedOrder != delivery.orders || vector.DistanceXZ(spot, delivery.refusedAt) > STALL_PROGRESS) delivery.refusals = 0;
+      if (delivery.refusedOrder == delivery.orders)
+      {
+        delivery.refusedAt = spot;
+        delivery.refusals++;
+      }
+      if (delivery.refusals >= REFUSALS)
+      {
+        Unreachable(delivery, distance);
+        return;
+      }
       delivery.along = true;
       Again(delivery, "the game ended the drive order " + Math.Round(distance).ToString() + " m from the goal");
       return;
