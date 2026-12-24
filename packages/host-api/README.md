@@ -85,6 +85,15 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   is not running, and optional, so that the reply of an older agent still
   decodes: the app and the CLI then say nothing of errors. What counts is in
   `host/agent/README.md`, "Script errors".
+- **`ServerStatus.restarts` (agent 0.8.0) is how often Podman started the server
+  again by itself**, after a crash, since somebody last started it: a start,
+  restart or install through the agent and a boot set it to 0. The state is
+  `running` after such a start, so this number is the only sign that every
+  player was dropped and a new mission began. It stays when Podman has given
+  up and the server is `failed`. It is `null` when there is no container or
+  Podman does not say, and optional, so that the reply of an older agent still
+  decodes: the app, the CLI and the alarm then say nothing of it.
+  `restartsTitle` and `RESTARTS_COST` are the words for it.
 - **`installAddon` installs a build that is already on the host** (by `build`
   id, under the agent's builds directory), restarts the server and waits up to
   `wait_seconds` (default 90, at most 300) for the bridge to connect.

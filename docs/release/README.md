@@ -118,6 +118,11 @@ In this order. 1 to 4 need no preparation.
 
 ## Things that can spoil a public match
 
+- **A crashed server is started again at once, five times.** Every player is dropped
+  and a new mission begins, which a grant for one mission does not cover. The server
+  then runs, so only the Host page, `pnpm stavka host status` and, for 15 minutes,
+  the alarm say that it happened. The sixth crash since the last start by hand leaves
+  it down ([host/README.md](../../host/README.md), "The game server").
 - **A restart can resume a saved match.** The stock `-config` server saved its
   world when it stopped, and by default the next start loads that save. The bridge
   has never met a resumed world. The proposed configuration turns saving off. Not

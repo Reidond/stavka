@@ -299,6 +299,7 @@ export const HostLive = Layer.effect(
           bridge: null,
           bridges: null,
           script_errors: null,
+          restarts: null,
           checked_at_ms: now,
         };
       }
@@ -356,6 +357,7 @@ export const HostLive = Layer.effect(
           errors === undefined
             ? null
             : { count: errors.count, partial: errors.partial, last: errors.last },
+        restarts: info.restarts,
         checked_at_ms: now,
       };
     });
