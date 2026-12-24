@@ -567,7 +567,9 @@ that pulls back would find every defended base empty. The rule commander:
   300 m, or it reads `contested`) only when that attacker is not itself in
   contact, takes no base and is no farther than 1,000 m;
 - raises no squad where a known enemy is within 300 m of where it would appear,
-  and none at a base that reads `contested`.
+  and none at a base that reads `contested`. Only a side with no quiet base and no
+  squad above half strength does, one at a time, at the held base with the fewest
+  known enemies. The general is told the same.
 
 *Away decision, 2026-12-11.* Before it, the rule commander sent squads of one
 soldier out of six against a defended base, and called a squad in contact back
@@ -579,7 +581,10 @@ was worn down alone. To undo it, set `UNSEEN_DEFENDERS` to 0. *Away decision,
 withdrawn from a base at 70%, and one enemy near an empty base called a sound one
 out of it. A capture takes about a minute and the rules decide every 45 seconds,
 so worn squads never finished one. To undo it, let `isTaking` in
-`brain/orders.ts` return false.
+`brain/orders.ts` return false. *Away decision, 2026-12-24:* a side without squads
+raises one beside the enemy. Before it, one player who stayed near its last base
+kept it without a squad for the rest of the match. To undo it, make `raiseAt` in
+`brain/rules.ts` the quiet bases and nothing else.
 
 A base of the side's own that reads `contested` (the planner's checks above) is
 held and threatened for the rules too, whether or not a squad sees the enemy in
@@ -593,7 +598,7 @@ and counts as nobody's garrison. *Away decision, 2026-12-24.*
 
 **A spent squad makes room for a new one.** A squad never gets a soldier back,
 and the cap counts squads, not soldiers. With the cap reached, manpower for a
-squad and a quiet base for it to appear at, the rule commander sends the weakest
+squad and a base for it to appear at, the rule commander sends the weakest
 squad at or below half strength away (`despawn_group`), and the reinforcement
 follows. Only a squad that this Commander raised, that is at a held objective or
 has stood still for two minutes, with no known enemy within 300 m, and none at a

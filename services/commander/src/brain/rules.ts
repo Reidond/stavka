@@ -278,8 +278,9 @@ export const retirement = ({ id, strength }: GroupState): OrderDraft => ({
  * it are outnumbered while no capture runs; until then the squads gather at
  * the held objective nearest to it. A squad fighting elsewhere is not called
  * home, nor one farther than `RECALL_RANGE_METERS`. No reinforcement appears
- * where a known enemy is within the threat range, and with the cap reached a
- * spent squad is retired to make room for one (`spentSquad`).
+ * where a known enemy is within the threat range, unless no held objective is
+ * quiet and no squad is above half strength, and with the cap reached a spent
+ * squad is retired to make room for one (`spentSquad`).
  *
  * A group is not sent to an objective it could not get to lately
  * (`brain/setbacks.ts`): after its attack or hold there ended
@@ -307,7 +308,8 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   const held = heldObjectives(objectives);
   const heldIds = new Set(held.map((objective) => objective.id));
   // A held base that reads `contested` has an enemy in it, seen by a squad or
-  // not: it is defended, and no squad is raised or retired there.
+  // not: it is defended, no squad is retired there, and one is raised there
+  // only for want of a better place (`raiseAt`).
   const uncontested = held.filter((objective) => objective.status === "friendly");
   // What is not held, and of that what can be taken now: an objective out of
   // radio range of the faction's network is nobody's target until it is in it.
@@ -431,7 +433,11 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
     resources.reinforcement_cooldown_seconds === 0;
   const full = resources !== null && world.groups.length >= resources.max_active_units;
   const quiet = uncontested.filter((objective) => !enemyWithin(objective.position));
-  const spent = affordable && full && quiet.length > 0 ? spentSquad(input, held) : undefined;
+  // A side with no quiet base and no squad above half strength raises one at a
+  // held base all the same: otherwise one enemy who stays near its last base
+  // keeps it without squads for the rest of the match.
+  const raiseAt = quiet.length > 0 ? quiet : controllable.every(isWeak) ? held : [];
+  const spent = affordable && full && raiseAt.length > 0 ? spentSquad(input, held) : undefined;
 
   const tasks = new Map<string, Task>();
   const assign = (group: GroupState, task: Task) => {
@@ -536,7 +542,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   const sound = controllable.filter((group) => !isWeak(group));
   const company =
     spent !== undefined ||
-    (affordable && !full && quiet.length > 0) ||
+    (affordable && !full && raiseAt.length > 0) ||
     input.pendingSpawns > 0 ||
     world.groups.some((group) => group.status === "initializing") ||
     sound.some((group) => kept.get(group.id)?.type === "attack_group") ||
@@ -648,12 +654,13 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   }
 
   // 4. One reinforcement at a time, at the held objective farthest from
-  //    trouble that has no known enemy within the threat range, and only when
-  //    the squads already there have work. With the cap reached the weakest
+  //    trouble that has no known enemy within the threat range (or, for want of
+  //    one, at the one with the fewest: `raiseAt`), and only when the squads
+  //    already there have work. With the cap reached the weakest
   //    spent squad goes first, and the reinforcement follows.
   if (spent !== undefined) drafts.push(retirement(spent));
   const template = SPAWN_TEMPLATES[0];
-  if (template !== undefined && quiet.length > 0) {
+  if (template !== undefined && raiseAt.length > 0) {
     if (affordable && !full) {
       const dangers: ReadonlyArray<Vector3> = [
         ...objectives
@@ -665,6 +672,12 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
         dangers.length === 0
           ? 0
           : Math.min(...dangers.map((danger) => distance(danger, objective.position)));
+      /** Enemies known there; one that only its `contested` tells of counts too. */
+      const enemiesAt = (objective: ObjectiveState): number =>
+        Math.max(
+          enemiesNear(world.contacts, objective.position, input.threatRangeMeters),
+          objective.status === "contested" ? 1 : 0,
+        );
       // A squad that stands there and could get to no target says that the next
       // one would not get out either (issue 73).
       const shut = (objective: ObjectiveState): boolean =>
@@ -675,8 +688,9 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
             !targets.some((target) => reachable(group, target)),
         );
       const base = sorted(
-        quiet,
+        raiseAt,
         (left, right) =>
+          enemiesAt(left) - enemiesAt(right) ||
           Number(shut(left)) - Number(shut(right)) ||
           safety(right) - safety(left) ||
           byId(left, right),

@@ -1,8 +1,8 @@
 // Pass 1. "The rules fight by strength" (`PRODUCT.md` section 5.3): no squad
 // at or below half strength goes into an assault, a defended base is attacked
 // only by twice the defenders ever seen there, what is held keeps a garrison,
-// and one squad at a time is raised, where no enemy is within 300 m and only
-// from what the reserve leaves.
+// and one squad at a time is raised, only from what the reserve leaves and
+// where no enemy is within 300 m, unless every squad is that weak (`last-base`).
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -132,10 +132,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     );
     const raised = rows.filter((row) => row.order.command.type === "spawn_group");
     const now = raised.filter((row) => !state.judged.includes(row.command_id));
+    const fit = state.squads.some((squad) => squad.strength.current > 3);
     assert(
-      raised.length <= 1 && (now.length === 0 || (!state.atHome && state.manpower >= 18)),
+      raised.length <= 1 && (now.length === 0 || (!(state.atHome && fit) && state.manpower >= 18)),
       "a-reinforcement-is-safe-and-paid-for",
-      `${raised.length} squad(s) are being raised, ${now.map((row) => sequence(row.command_id)).join(", ")} of them now, with ${state.manpower} manpower and ${state.atHome ? "an" : "no"} enemy near the headquarters`,
+      `${raised.length} squad(s) are being raised, ${now.map((row) => sequence(row.command_id)).join(", ")} of them now, with ${state.manpower} manpower and ${state.atHome ? "an" : "no"} enemy near the headquarters, ${fit ? "a" : "no"} squad above half strength`,
     );
   },
 });

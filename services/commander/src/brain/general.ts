@@ -62,7 +62,7 @@ Reading your squads:
 
 Reading the rest:
 - "reinforcements_left" is how many "reinforce" orders are accepted now, with the squads already on the way counted; any more are rejected ("manpower_reserve"). At 0 do not order one; manpower returns over time with each base you hold.
-- A new squad appears at once where you raise it. Do not raise one where an enemy is known within 300 m: raise it at the nearest quiet base you hold and send it.
+- A new squad appears at once where you raise it. Do not raise one where an enemy is known within 300 m: raise it at the nearest quiet base you hold and send it. Only when no base you hold is quiet and no squad of yours is above half strength, raise one all the same, at the base you hold with the fewest enemies near.
 - "contacts" holds at most the 64 nearest to your groups; "more_contacts_farther_away", when it is there, counts the others. The counts near a base and a squad are of all of them.
 - "friendly_players" counts the players on your side. How many play for the enemy is never known.
 - A group with "player_controlled": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.
