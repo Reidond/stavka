@@ -18,6 +18,7 @@ import {
 import type { Command, GroupState, HqState, ObjectiveState, Vector3 } from "@stavka/protocol";
 
 import { clock, dateTime, duration, span } from "./format";
+import { KEY_REJECTED_REASON, pauseCause, SPEND_CAP_REASON } from "./pause-view";
 
 /** A disconnected mission may resume. Only an explicit mission end is final. */
 export const sessionGroups = (rows: ReadonlyArray<SessionSummary>) => ({
@@ -1118,25 +1119,17 @@ export interface PauseNotice {
 const KEY_REJECTED =
   "Inference rejected the key for this tier. Retries will keep failing until the credential is fixed: check the tier on the Models page.";
 
-/** The Commander's reason for a tier whose daily spend cap is reached. */
-const SPEND_CAP = "limited (spend_cap)";
 const CAP_REACHED =
   "Calls to this tier are refused until 00:00 UTC or until a higher cap is saved on the Models page. After saving one, renew the grant to go on at once.";
 
-const causeOf = (pause: ModelPause): string =>
-  pause.reason === SPEND_CAP ? "daily spend cap reached" : pause.reason;
-
 /** What the operator can do about it; `null` when only time helps. */
 const adviceOf = (pause: ModelPause): string | null =>
-  pause.flagged ? KEY_REJECTED : pause.reason === SPEND_CAP ? CAP_REACHED : null;
+  pause.flagged ? KEY_REJECTED : pause.reason === SPEND_CAP_REASON ? CAP_REACHED : null;
 
 const retry = (pause: ModelPause, now: number, what: string): string =>
   pause.until_ms > now
     ? `${what} is tried again in ${duration(pause.until_ms - now)}.`
     : `${what} is being retried: its next call decides.`;
-
-/** The Commander's reason for a key the provider rejects. */
-const UNAUTHENTICATED = "unauthenticated";
 
 /**
  * Why no model plays a running mission although a grant was given, for the
@@ -1242,27 +1235,24 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
   });
   const mends = (pause: ModelPause) =>
     ({
-      label: pause.reason === SPEND_CAP ? "Raise the cap" : "Open Models",
+      label: pause.reason === SPEND_CAP_REASON ? "Raise the cap" : "Open Models",
       opens: "models",
     }) as const;
   if (degraded != null) {
     const waiting = summary.mode === "degraded";
-    // In words while the session waits; the retry that follows names the Commander's reason.
+    const cause = pauseCause(degraded, "commander");
+    // A sentence of its own while the session waits for the owner.
     const plain = !waiting
       ? null
-      : degraded.reason === SPEND_CAP
-        ? `The model is out of money for today: ${causeOf(degraded)}`
-        : degraded.reason === UNAUTHENTICATED
-          ? "The provider rejects the key for the commander tier"
+      : degraded.reason === SPEND_CAP_REASON
+        ? `The model is out of money for today: ${cause}`
+        : degraded.reason === KEY_REJECTED_REASON
+          ? `${cause.charAt(0).toUpperCase()}${cause.slice(1)}`
           : null;
     notices.push({
       kind: "degraded",
       tone: degraded.flagged ? "error" : "alert",
-      title:
-        plain ??
-        (waiting
-          ? `Degraded: ${causeOf(degraded)}`
-          : `Retrying after degraded: ${causeOf(degraded)}`),
+      title: plain ?? (waiting ? `Degraded: ${cause}` : `Retrying after degraded: ${cause}`),
       reason: plain === null ? null : degraded.reason,
       ...words(
         waiting
@@ -1278,14 +1268,11 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
     });
   }
   if (sergeants != null) {
-    const rejected = sergeants.reason === UNAUTHENTICATED;
     notices.push({
       kind: "sergeants",
       tone: sergeants.flagged ? "error" : "alert",
-      title: `Sergeants suspended: ${
-        rejected ? "the provider rejects the key for the sergeant tier" : causeOf(sergeants)
-      }`,
-      reason: rejected ? sergeants.reason : null,
+      title: `Sergeants suspended: ${pauseCause(sergeants, "sergeant")}`,
+      reason: sergeants.reason === KEY_REJECTED_REASON ? sergeants.reason : null,
       ...words(
         "The general keeps deciding and urgent events go to it directly.",
         retry(sergeants, now, "The sergeant tier"),

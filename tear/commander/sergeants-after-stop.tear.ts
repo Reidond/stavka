@@ -14,7 +14,7 @@
 // - the-grant-counts-what-reached-the-provider: a grant that stands (none was
 //   stopped, or the session went to rule mode) has used as many requests as
 //   the provider got calls, once the round is over.
-import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, STOP_ALL, stavkaHost } from "../support/host.ts";
 import { group, OBJECTIVES } from "../support/wire.ts";
@@ -46,7 +46,6 @@ interface State {
   waits: number;
 }
 
-const ISSUE = "https://github.com/Reidond/stavka/issues/399";
 /** Two requests of six squads and a third of one. */
 const SQUADS = 13;
 const REQUESTS = 3;
@@ -129,9 +128,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { atStop, stopped, waits } = w.state;
     const { scripted, detail } = w.snapshots.stavka;
     if (atStop !== null) {
-      if (asked(scripted) > atStop) {
-        knownBug("a-stop-lets-the-waiting-sergeants-leave", { issue: ISSUE });
-      }
       expect(asked(scripted), "no-call-starts-after-the-stop").toEqual(atStop);
     }
     if (waits < ROUND_OVER_WAITS) return;

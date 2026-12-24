@@ -200,6 +200,11 @@ class StavkaHqDelivery
   int unreachableOrder = -1;
   // Is the crewed truck getting anywhere at all on its way.
   ref StavkaHqTruckJam jam = new StavkaHqTruckJam();
+  // The truck waits for a soldier at a gate; where, and the seconds it has
+  // waited at that place.
+  bool atGate;
+  vector gatePlace;
+  int gateWaited;
   // Game time the current drive order was issued (-1: none).
   float issuedAt = -1;
   // Where the truck stood then; whether it has moved since; and whether the
@@ -313,7 +318,8 @@ class StavkaHqBerth
   ref array<vector> places = {};
   int next = -1;
   ref StavkaHqSiteWay way;
-  bool told;
+  // Why it stays for now, each said once.
+  string told;
   bool done;
 
   void Read(vector place)
@@ -362,6 +368,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // driver's path, the handbrake and the engine come first).
   static const float START_METRES = 1;
   static const float START_SECONDS = 20;
+  // The most a truck waits at one gate, over all tries. The game prefers a
+  // soldier on foot to one in the truck, from up to about 400 m away.
+  static const int GATE_SECONDS = 120;
   static const float STOPPED_SPEED = 0.5;
   static const float STOPPED_SECONDS = 3;
   // Standstill samples further apart than this are a missing sample.
@@ -785,22 +794,24 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     if (!Allowed(berth.faction)) return;
     Vehicle other = berth.others[berth.next];
-    string kept = "";
-    if (Manned(berth.truck) || Manned(other)) kept = "somebody is in it or in the vehicle whose place is better";
-    else if (PlayerOwned(berth.truck) || PlayerOwned(other)) kept = "a player has it or the vehicle whose place is better";
-    else if (PlayerNear(berth.truck, SEEN_METRES) || PlayerNear(other, SEEN_METRES)) kept = "a player is within " + SEEN_METRES.ToString() + " m";
-    // Until a delivery takes the truck it is tried again.
-    if (kept != "")
-    {
-      if (!berth.told) Print(place + " stands shut in, and stays there for now: " + kept + ".", LogLevel.WARNING);
-      berth.told = true;
-      return;
-    }
-    berth.done = true;
     vector mine[4];
     vector better[4];
     berth.truck.GetTransform(mine);
     other.GetTransform(better);
+    string kept = "";
+    if (Manned(berth.truck) || Manned(other)) kept = "somebody is in it or in the vehicle whose place is better";
+    else if (PlayerOwned(berth.truck) || PlayerOwned(other)) kept = "a player has it or the vehicle whose place is better";
+    else if (PlayerNear(berth.truck, SEEN_METRES) || PlayerNear(other, SEEN_METRES)) kept = "a player is within " + SEEN_METRES.ToString() + " m";
+    else if (!Fits(berth.truck, better, other) || !Fits(other, mine, berth.truck)) kept = "another vehicle or somebody stands where one of the two would go";
+    // Until a delivery takes the truck it is tried again.
+    if (kept != "")
+    {
+      if (berth.told.Contains(kept)) return;
+      berth.told += kept;
+      Print(place + " stands shut in, and stays there for now: " + kept + ".", LogLevel.WARNING);
+      return;
+    }
+    berth.done = true;
     PutDown(berth.truck, better);
     PutDown(other, mine);
     Print(place + " stood shut in; it changed places with " + other.GetPrefabData().GetPrefabName() + " at " + berth.way.at.ToString() + ", from where a way leads out.", LogLevel.NORMAL);
@@ -822,8 +833,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   // Would the truck stand there clear of everything but itself, FIT_METRES to
   // spare on each side? What is lower than its wheels are high does not count.
-  protected static bool Fits(Vehicle truck, vector at[4])
+  // To change places with `other` it need only be clear of other vehicles and
+  // people: the game chose both places, but not what came to stand there since.
+  protected static bool Fits(Vehicle truck, vector at[4], Vehicle other = null)
   {
+    float spare = FIT_METRES;
+    if (other) spare = 0;
     vector mins, maxs;
     truck.GetBounds(mins, maxs);
     TraceOBB trace = new TraceOBB();
@@ -831,16 +846,29 @@ class StavkaHqLogistics : StavkaHqTruckSource
     trace.Mat[1] = at[1];
     trace.Mat[2] = at[2];
     trace.Start = at[3];
-    trace.Mins = Vector(mins[0] - FIT_METRES, FIT_ABOVE, mins[2] - FIT_METRES);
-    trace.Maxs = Vector(maxs[0] + FIT_METRES, maxs[1], maxs[2] + FIT_METRES);
+    trace.Mins = Vector(mins[0] - spare, FIT_ABOVE, mins[2] - spare);
+    trace.Maxs = Vector(maxs[0] + spare, maxs[1], maxs[2] + spare);
     trace.Flags = TraceFlags.ENTS;
     trace.LayerMask = EPhysicsLayerPresets.Projectile;
     array<IEntity> own = {};
     own.Insert(truck);
     SCR_EntityHelper.GetHierarchyEntityList(truck, own);
+    if (other)
+    {
+      own.Insert(other);
+      SCR_EntityHelper.GetHierarchyEntityList(other, own);
+    }
     trace.ExcludeArray = own;
-    GetGame().GetWorld().TracePosition(trace, null);
+    if (other) GetGame().GetWorld().TracePosition(trace, CameThere);
+    else GetGame().GetWorld().TracePosition(trace, null);
     return trace.TraceEnt == null;
+  }
+
+  // A vehicle, or somebody alive on foot.
+  protected static bool CameThere(notnull IEntity entity, vector start = "0 0 0", vector dir = "0 0 0")
+  {
+    IEntity root = entity.GetRootParent();
+    return Vehicle.Cast(root) || Alive(root);
   }
 
   protected static AIPathfindingComponent Paths(Vehicle truck)
@@ -2552,6 +2580,26 @@ class StavkaHqLogistics : StavkaHqTruckSource
       delivery.driveLogAt = now;
       if (distance < delivery.driveLogBest) delivery.driveLogBest = distance;
     }
+    // Standing at a gate is no jam, no stall and no crew that left.
+    bool waited = delivery.atGate;
+    delivery.atGate = AtGate(delivery);
+    if (delivery.atGate)
+    {
+      if (vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.gatePlace) > StavkaHqTruckJam.FREE_METRES)
+      {
+        delivery.gatePlace = delivery.truck.GetOrigin();
+        delivery.gateWaited = 0;
+      }
+      if (!waited) Print(string.Format("[Stavka] Logistics: %1 task %2: the truck waits at %3 for a soldier to open a gate, %4 m from the goal.", delivery.faction, delivery.taskId, delivery.truck.GetOrigin(), Math.Round(distance)), LogLevel.NORMAL);
+      if (delivery.gateWaited < GATE_SECONDS)
+      {
+        delivery.gateWaited += TICK_SECONDS;
+        delivery.jam.Restart();
+        delivery.noDriver = 0;
+        if (delivery.windowAt >= 0) delivery.windowAt += TICK_SECONDS;
+        return;
+      }
+    }
     // No squad member at the wheel: not a navigation problem. One new
     // boarding after NO_DRIVER_SECONDS, then stuck.
     if (!driver)
@@ -2677,6 +2725,27 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     Print(string.Format("[Stavka] Logistics: %1 task %2: no progress at %3 m with a squad driver at the wheel; one new move.", delivery.faction, delivery.taskId, Math.Round(distance)), LogLevel.WARNING);
     DriveTo(delivery, delivery.stage, delivery.target, delivery.targetRadius);
+  }
+
+  // The game stops a truck at a closed gate on its way, sends a soldier to open
+  // it, waits until he is back in his seat and drives on
+  // (HandleFailedNavlinkDoor.bt). A new order in that time calls it all off and
+  // leaves him behind.
+  protected static bool AtGate(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group) return false;
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent) continue;
+      SCR_AIUtilityComponent member = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      if (!member) continue;
+      if (member.HasActionOfType(SCR_AIPerformActionBehavior)) return true;
+      // The gate is open and he gets in again.
+      if (delivery.atGate && member.HasActionOfType(SCR_AIGetInVehicle)) return true;
+    }
+    return false;
   }
 
   // A jammed truck backs off: a Move to a point close behind it, which the

@@ -3,7 +3,15 @@
   "name": "stavka-inference-v2",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-05",
-  "compatibility_flags": ["nodejs_compat"],
+  // `durable_object_io_tasks_prevent_eviction`: a model call that is open keeps
+  // the object in memory until it ends, for at most 15 minutes, also when its
+  // caller has gone. Without it the object can go 70 to 140 s after its last
+  // request: the call's answer is then lost to a repeat, and the call counts
+  // as the most it can cost, marked `lost`, instead of as what it cost
+  // (README, "Calls open at a restart"). The flag is the default from
+  // compatibility date 2026-10-01; alone it changes nothing else. Cost: the
+  // object's duration is charged while a call is open.
+  "compatibility_flags": ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"],
   // Private service: no route, no workers.dev and no preview origin. Commander
   // and the app reach it through their `INFERENCE` service binding.
   "workers_dev": false,

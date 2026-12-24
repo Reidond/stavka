@@ -327,7 +327,10 @@ every `classify` and `decide` answers `failed`.
   most is therefore a row of `open_call` from before the call starts until its
   cost is recorded. A row still there when the object starts is added to the
   usage of its day as one call without tokens that cost the most it can, and
-  is kept, marked `lost`.
+  is kept, marked `lost`. Silence alone does not stop the object: an open call
+  keeps it in memory for up to 15 minutes, also when its caller has gone
+  (`durable_object_io_tasks_prevent_eviction` in `wrangler.jsonc`), and that
+  time is charged as the object's duration.
 - **Calls that time out.** A cancelled call reports no tokens, and neither
   Anthropic nor AI Gateway documents whether it is billed. The binding names
   only the log of its latest call (`aiGatewayLogId`), which with calls side by
