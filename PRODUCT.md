@@ -415,10 +415,13 @@ what that group's sergeant may do.
 - Only a hard event's call may run ahead of the grant's pace. For the rest, once
   a share of the grant's time has passed, the requests used may not exceed the
   same share of the budget plus six.
-- When hard events have run so far ahead that the general's next call is more
-  than one interval (45 s) away, the rules command the squads until then, as
-  after a call that failed: every 45 s, and only when something is new since the
-  general's last decision. A hard event is still the general's. The mode stays
+- The general's next call can be more than one interval (45 s) away: when hard
+  events have run ahead of the pace, and between any two calls under a grant of
+  fewer than about 40 requests an hour. Until then the rules command the squads
+  that have no order, and raise a new one when there is room: every 45 s, and
+  only when something is new since the general's last decision. A squad with an
+  order keeps it, so the general's plan stands; a worn one is not withdrawn from
+  it before his next call. A hard event is still the general's. The mode stays
   `llm`. The owner sees one line in the session's notes, `the rules command for
   the general until 21:14:05 UTC: …` with the requests used, and the rules'
   decisions in the log with the trigger `paced`. *Away decision, 2026-12-24.*

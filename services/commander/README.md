@@ -251,7 +251,8 @@ calls are paced so a grant lasts its time (`PRODUCT.md` section 5.3):
   ignores it. A grant for later missions is paced over its whole time, not
   per mission. When a look that has something new to ask about finds the
   general's next call more than an interval away (`outOfPace`), the rules get
-  the cycle (`rulesMeanwhile`, trigger `paced`).
+  the cycle (`rulesMeanwhile`, trigger `paced`) for the squads without an
+  order; the others keep theirs.
 - `nextAlarmAt` sets the alarm to the first of these times, not to every tick.
 
 The scripted session `under-fire` (`eval/scenarios.ts`) is the measure: ten
